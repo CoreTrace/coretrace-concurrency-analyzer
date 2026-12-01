@@ -5,12 +5,14 @@
 #include "held_member_analysis.hpp"
 #include "ir_utils.hpp"
 #include "llvm_function_analysis_provider.hpp"
+#include "parameter_footprints.hpp"
 
 #include <llvm/ADT/ArrayRef.h>
 #include <llvm/ADT/MapVector.h>
 #include <llvm/ADT/STLExtras.h>
 #include <llvm/ADT/STLFunctionalExtras.h>
 #include <llvm/ADT/SmallPtrSet.h>
+#include <llvm/Analysis/AliasAnalysis.h>
 #include <llvm/Analysis/CFG.h>
 #include <llvm/Analysis/LoopInfo.h>
 #include <llvm/Analysis/ValueTracking.h>
@@ -148,47 +150,44 @@ namespace ctrace::concurrency::internal::analysis
             }
             return nullptr;
         }
+    } // namespace
 
-        /// The value the pointer `address` is a constant number of bytes past, and that number,
-        /// `extra` added: through the locals unoptimized code keeps a pointer in, as
-        /// `invariantValue` follows them, and the in-bounds offsets the data layout computes
-        /// exactly. Any step LLVM cannot compute exactly stops there, so the value found is the
-        /// pointer that step produces; a sum that overflows, or locals forwarding a pointer around
-        /// a cycle, give nothing.
-        std::optional<std::pair<const llvm::Value*, std::int64_t>>
-        constantOffsetFrom(const llvm::Value& address, std::int64_t extra,
-                           const llvm::DataLayout& layout)
+    std::optional<std::pair<const llvm::Value*, std::int64_t>>
+    constantOffsetFrom(const llvm::Value& address, std::int64_t extra,
+                       const llvm::DataLayout& layout)
+    {
+        if (!address.getType()->isPointerTy())
+            return std::nullopt;
+        llvm::APInt offset(layout.getIndexTypeSizeInBits(address.getType()),
+                           static_cast<std::uint64_t>(extra), /*isSigned=*/true);
+        const llvm::Value* value = &address;
+        llvm::SmallPtrSet<const llvm::Value*, 8> visited;
+        while (true)
         {
-            if (!address.getType()->isPointerTy())
+            if (!visited.insert(value).second)
                 return std::nullopt;
-            llvm::APInt offset(layout.getIndexTypeSizeInBits(address.getType()),
-                               static_cast<std::uint64_t>(extra), /*isSigned=*/true);
-            const llvm::Value* value = &address;
-            llvm::SmallPtrSet<const llvm::Value*, 8> visited;
-            while (true)
-            {
-                if (!visited.insert(value).second)
-                    return std::nullopt;
-                const llvm::Value* forwarded = invariantValue(value);
-                if (forwarded == nullptr || !forwarded->getType()->isPointerTy())
-                    return std::nullopt;
-                llvm::APInt step(offset.getBitWidth(), 0);
-                const llvm::Value* base = forwarded->stripAndAccumulateConstantOffsets(
-                    layout, step, /*AllowNonInbounds=*/false);
-                bool overflow = false;
-                offset = offset.sadd_ov(step, overflow);
-                if (overflow)
-                    return std::nullopt;
-                if (base == value)
-                    break;
-                value = base;
-            }
-            const std::optional<std::int64_t> bytes = offset.trySExtValue();
-            if (!bytes)
+            const llvm::Value* forwarded = invariantValue(value);
+            if (forwarded == nullptr || !forwarded->getType()->isPointerTy())
                 return std::nullopt;
-            return std::pair{value, *bytes};
+            llvm::APInt step(offset.getBitWidth(), 0);
+            const llvm::Value* base = forwarded->stripAndAccumulateConstantOffsets(
+                layout, step, /*AllowNonInbounds=*/false);
+            bool overflow = false;
+            offset = offset.sadd_ov(step, overflow);
+            if (overflow)
+                return std::nullopt;
+            if (base == value)
+                break;
+            value = base;
         }
+        const std::optional<std::int64_t> bytes = offset.trySExtValue();
+        if (!bytes)
+            return std::nullopt;
+        return std::pair{value, *bytes};
+    }
 
+    namespace
+    {
         /// A call that waits for the thread whose handle is one of its operands: a join, or a
         /// call to a helper that joins that parameter on every normal return.
         struct JoinSite
@@ -455,17 +454,166 @@ namespace ctrace::concurrency::internal::analysis
             /// a caller can rely on: the analyses that follow a call do not follow one through a
             /// pointer-to-member, so a thread it starts would go unseen once its join is known.
             const std::unordered_set<const llvm::Function*>& possibleStarters;
+            /// What the unit's functions do to the objects they are handed, for a thread started
+            /// on a storage that holds its own handle.
+            ParameterFootprints& footprints;
             std::unordered_map<const llvm::Function*, std::vector<MemberJoin>> byFunction;
         };
+
+        bool overlapsAt(const ParameterFootprint::Range& range, std::int64_t offset,
+                        const ParameterFootprint::Range& handle)
+        {
+            return range.begin + offset < handle.end && handle.begin < range.end + offset;
+        }
+
+        /// Whether a thread started on `entry`, handed a pointer `offset` bytes into an object,
+        /// may write some of `handle`'s bytes there, itself or through the functions it calls.
+        /// Whatever its footprint does not place counts as a write anywhere: an escape, the object
+        /// handed on to a function that may keep its address, to a synchronization call, or to a
+        /// thread it starts, which may outlive it and write the handle later. The locks it takes
+        /// are written where their type places them, and anywhere when it takes the pointer it is
+        /// handed as a lock.
+        bool threadMayWrite(const llvm::Function& entry, std::int64_t offset,
+                            const ParameterFootprint::Range& handle,
+                            ParameterFootprints& footprints)
+        {
+            if (entry.arg_empty())
+                return true;
+            const ParameterFootprint footprint = footprints.of(entry, 0);
+            if (footprint.all.writesWholeObject || footprint.handedOn ||
+                footprint.locks.wholeObject)
+                return true;
+            for (const auto* written : {&footprint.all.writes, &footprint.locks.ranges})
+            {
+                for (const ParameterFootprint::Range& range : *written)
+                {
+                    if (overlapsAt(range, offset, handle))
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        /// Whether the address of the local `storage` may be read back from somewhere: stored as a
+        /// value, or handed to a call other than as the handle `creation` fills.
+        bool localAddressEscapes(const llvm::AllocaInst& storage, const llvm::CallBase& creation)
+        {
+            llvm::SmallPtrSet<const llvm::Value*, 16> seen;
+            std::vector<const llvm::Value*> pending{&storage};
+            while (!pending.empty())
+            {
+                const llvm::Value* pointer = pending.back();
+                pending.pop_back();
+                if (!seen.insert(pointer).second)
+                    continue;
+                for (const llvm::Use& use : pointer->uses())
+                {
+                    const llvm::User* user = use.getUser();
+                    if (llvm::isa<llvm::GEPOperator>(user) ||
+                        llvm::isa<llvm::BitCastOperator>(user) || llvm::isa<llvm::PHINode>(user) ||
+                        llvm::isa<llvm::SelectInst>(user))
+                        pending.push_back(user);
+                    else if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(user))
+                    {
+                        if (store->getValueOperand() == pointer)
+                            return true;
+                    }
+                    else if (const auto* call = llvm::dyn_cast<llvm::CallBase>(user))
+                    {
+                        if (call != &creation || !call->isArgOperand(&use) ||
+                            call->getArgOperandNo(&use) != 0)
+                            return true;
+                    }
+                    else if (!llvm::isa<llvm::LoadInst>(user) && !llvm::isa<llvm::ICmpInst>(user))
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        /// Whether `object` may be, or lie in, the object `base` designates. A local overlaps no
+        /// other object a definition allocates, and nothing a function is handed designates one of
+        /// its locals; a pointer read from memory may, once the local's address has gone where it
+        /// can be read back. A parameter's object or a global is taken to be designated only
+        /// through itself: like the completion proof, which follows a parameter's object through
+        /// its own uses, this does not weigh another parameter or a pointer read from memory that
+        /// the caller made designate the same object.
+        bool mayAlias(const llvm::Value& object, const llvm::Value& base,
+                      const llvm::CallBase& creation)
+        {
+            if (&object == &base)
+                return true;
+            const auto* local = llvm::dyn_cast<llvm::AllocaInst>(&base);
+            if (local == nullptr || llvm::isa<llvm::Argument>(object) ||
+                llvm::isIdentifiedObject(&object) || llvm::isa<llvm::ConstantPointerNull>(object) ||
+                llvm::isa<llvm::UndefValue>(object))
+                return false;
+            return localAddressEscapes(*local, creation);
+        }
+
+        /// Whether `pointer`, which `creation` hands over, may point into the object `base`
+        /// designates: through any object it may come from, through selections and the pointers
+        /// local slots hold.
+        bool mayPointInto(const llvm::Value& pointer, const llvm::Value& base,
+                          const llvm::CallBase& creation, const llvm::DataLayout& layout)
+        {
+            llvm::SmallPtrSet<const llvm::Value*, 8> seen;
+            std::vector<const llvm::Value*> pending{&pointer};
+            while (!pending.empty())
+            {
+                const llvm::Value* value = pending.back();
+                pending.pop_back();
+                if (!seen.insert(value).second)
+                    continue;
+                llvm::SmallVector<const llvm::Value*, 4> objects;
+                llvm::getUnderlyingObjects(value, objects);
+                for (const llvm::Value* object : objects)
+                {
+                    // A pointer read back from a local slot is the one the slot holds.
+                    const auto place = constantOffsetFrom(*object, 0, layout);
+                    if (place.has_value() && place->first != object)
+                        pending.push_back(place->first);
+                    else if (mayAlias(*object, base, creation))
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        /// The bytes the handle at `address` occupies, from the type the address is formed with:
+        /// a field's type, the first field's included, or the whole local when the address is the
+        /// local itself.
+        std::optional<std::uint64_t> handleSize(const llvm::Value& address,
+                                                const llvm::DataLayout& layout)
+        {
+            const llvm::Value* place = invariantValue(&address);
+            if (place == nullptr)
+                return std::nullopt;
+            place = stripCastsKeepingIndexing(place);
+            if (const auto* field = llvm::dyn_cast<llvm::GEPOperator>(place))
+                return layout.getTypeStoreSize(field->getResultElementType()).getFixedValue();
+            if (const auto* local = llvm::dyn_cast<llvm::AllocaInst>(place))
+            {
+                if (const std::optional<llvm::TypeSize> size = local->getAllocationSize(layout))
+                    return size->getFixedValue();
+            }
+            return std::nullopt;
+        }
 
         /// What a join is proven to do to the storage of the thread it waits for: nothing it does
         /// before its joins may change the storage, or the proof is refused. Past its last join it
         /// may still change it, which matters to a caller making another join after it: a write
-        /// there may precede that join.
+        /// there may precede that join. A change may also come before any of its joins has
+        /// certainly waited, on a path reaching none of them or past one that failed: the thread
+        /// may still run there, which matters to whoever follows it into the function.
         enum class JoinProof
         {
             Refused,
             Unchanged,
+            /// Changed only where, on every path from the function's entry, a join has certainly
+            /// waited.
+            ChangedOnceWaited,
+            /// Changed past its joins, and on some path before any of them has certainly waited.
             ChangedAfter,
         };
 
@@ -501,12 +649,19 @@ namespace ctrace::concurrency::internal::analysis
         ///
         /// Two cases keep the refusal any such call met before effects were read: the local
         /// handed to a thread a creation starts, which may change the handle unseen, and a join
-        /// made by a function not proven to wait for the thread it is handed unchanged.
+        /// made by a function not proven to wait for the thread it is handed unchanged. Neither
+        /// applies to a direct join of a local no call but its creations is handed: that thread may
+        /// replace its handle unseen, and what follows the join is then missed (#210).
+        ///
+        /// `through`, when given, receives what the join is proven to do to the storage where that
+        /// proof was needed, and is left as it was otherwise. It means nothing when the storage is
+        /// not proven unchanged.
         bool arrayStorageUnchanged(const llvm::CallBase& writer, const JoinSite& join,
                                    const SpawnFills* fills, const llvm::DominatorTree& dominators,
                                    const ConcurrencySymbolClassifier& classifier,
                                    const MemberJoins& members,
-                                   LlvmFunctionAnalysisProvider& analyses)
+                                   LlvmFunctionAnalysisProvider& analyses,
+                                   JoinProof* through = nullptr)
         {
             const llvm::Value* base = llvm::getUnderlyingObject(writer.getArgOperand(0));
             if (!llvm::isa<llvm::AllocaInst>(base))
@@ -557,10 +712,13 @@ namespace ctrace::concurrency::internal::analysis
                             kind == CallKind::PThreadCreate || kind == CallKind::StdThreadCtor;
                         const bool stores = call == &writer || starts || buildsEmptyThread(*call) ||
                                             (fills != nullptr && fills->contains(call));
-                        // A creation handed the local as anything but the handle it fills gives
-                        // the thread it starts the local's address.
+                        // A creation handed the local as anything but the handle it fills or the
+                        // attributes it reads gives the thread it starts the local's address,
+                        // through which it may replace the handle before the join reads it.
                         if (starts &&
-                            (!call->isArgOperand(&use) || call->getArgOperandNo(&use) != 0))
+                            (!call->isArgOperand(&use) || call->getArgOperandNo(&use) != 0) &&
+                            threadMayReplaceHandle(*call, kind, entryNamedBy(*call), use,
+                                                   *writer.getArgOperand(0), members.footprints))
                             handedToThread = true;
                         // The join may be handed the local through more operands than its handle.
                         if (call == join.call && call->isArgOperand(&use))
@@ -589,14 +747,23 @@ namespace ctrace::concurrency::internal::analysis
             // anything else is handed the storage: neither the call, nor a thread handed the
             // storage. One handed the handle's value cannot change it. A change the join makes past
             // its own joins follows every one of them, the join of the handle proven among them.
+            // A direct join with no other call judged skips this check, `handedToThread` included:
+            // a thread handed the local that replaces its handle is not refused there (#210).
             const CallKind joinKind = classifier.classify(*join.call);
             const bool callHandedStorage = joinKind != CallKind::PThreadJoin &&
                                            joinKind != CallKind::StdThreadJoin &&
                                            !joinAliases.empty();
-            if ((!judged.empty() || callHandedStorage) &&
-                (handedToThread || waitsForUnchangedHandle(join, joinAliases, {}, members, analyses,
-                                                           classifier) == JoinProof::Refused))
-                return false;
+            if (!judged.empty() || callHandedStorage)
+            {
+                if (handedToThread)
+                    return false;
+                const JoinProof proof =
+                    waitsForUnchangedHandle(join, joinAliases, {}, members, analyses, classifier);
+                if (proof == JoinProof::Refused)
+                    return false;
+                if (through != nullptr)
+                    *through = proof;
+            }
             for (const auto& [call, argument] : judged)
             {
                 const ArgumentEffect effect = members.held.effectOn(*call, argument);
@@ -2851,6 +3018,44 @@ namespace ctrace::concurrency::internal::analysis
             return sites;
         }
 
+        /// The parameter of its function whose thread a join waits for, and where the handle lies
+        /// in what that parameter points to.
+        struct JoinedPlace
+        {
+            const llvm::Argument* parameter = nullptr;
+            std::int64_t offset = 0;
+            /// The handle is the parameter itself.
+            bool byValue = false;
+        };
+
+        /// Where the handle `site` joins lies. A handle travelling by value is the parameter
+        /// itself, or is read from a place a parameter points to: that place is then the handle
+        /// joined, as for one handed by address. One handed by address may lie at a constant
+        /// offset into the object a parameter points to, the offset of the helper the site calls
+        /// added. Nothing when the handle is not found from a parameter that way.
+        std::optional<JoinedPlace> joinedPlace(const JoinSite& site, const llvm::DataLayout& layout)
+        {
+            const llvm::Argument* parameter = nullptr;
+            const llvm::Value* address = &site.handle();
+            if (site.byValue)
+            {
+                const llvm::Value* read = invariantValue(&site.handle());
+                parameter = llvm::dyn_cast_or_null<llvm::Argument>(read);
+                address = parameter == nullptr && read != nullptr
+                              ? handleAddress(*read, /*byValue=*/true)
+                              : nullptr;
+            }
+            if (parameter != nullptr)
+                return JoinedPlace{.parameter = parameter, .byValue = true};
+            if (address == nullptr)
+                return std::nullopt;
+            const auto place = constantOffsetFrom(*address, site.offset, layout);
+            if (!place.has_value() || !llvm::isa<llvm::Argument>(place->first))
+                return std::nullopt;
+            return JoinedPlace{.parameter = llvm::cast<llvm::Argument>(place->first),
+                               .offset = place->second};
+        }
+
         /// Past this many calls deep, a chain of functions handing a thread on to the one joining
         /// it is not followed: the join it ends in is not trusted.
         constexpr std::size_t kMaxJoinDepth = 4;
@@ -2884,9 +3089,15 @@ namespace ctrace::concurrency::internal::analysis
         /// normal return is placed as any other. A pointer a call handed one of them returns is
         /// followed as they are. A use it cannot follow, a pair it is handed that its callers do
         /// not resolve, or a declaration refuses. Anything left past every join is told apart:
-        /// the joins a caller makes after this call are not covered by it.
+        /// the joins a caller makes after this call are not covered by it. So is a change some
+        /// path from the function's entry reaches before any of its joins has certainly waited,
+        /// itself or in a function making one of them: on a path that never returns, or past a
+        /// join that failed, the thread handed may still run when the storage changes. Only a
+        /// join of the handle counts there, which `joined`, the join a call to `function` makes,
+        /// places in what its parameter points to: a join of anything else the storage holds
+        /// waits for another thread.
         JoinProof joinsWithoutChanging(const llvm::Function& function,
-                                       llvm::ArrayRef<unsigned> parameters,
+                                       llvm::ArrayRef<unsigned> parameters, const JoinSite& joined,
                                        llvm::ArrayRef<const llvm::CallBase*> callers,
                                        const MemberJoins& members,
                                        LlvmFunctionAnalysisProvider& analyses,
@@ -2966,22 +3177,42 @@ namespace ctrace::concurrency::internal::analysis
             std::vector<const llvm::CallBase*> joins;
             // The joins that may still change the storage past their own joins.
             std::vector<const llvm::CallBase*> changingJoins;
-            const auto record = [&](const llvm::CallBase& call, JoinProof proof)
+            // Where a join of the handle has certainly waited, and the joins changing the storage
+            // where none has inside them: those of anything else the storage holds, and those of
+            // the handle changing it before any of their own has waited.
+            std::vector<JoinSuccess> waited;
+            std::vector<const llvm::CallBase*> uncovered;
+            const auto record = [&](const llvm::CallBase& call, JoinProof proof, bool ofTheHandle)
             {
                 joins.push_back(&call);
-                if (proof == JoinProof::ChangedAfter)
+                if (proof == JoinProof::ChangedOnceWaited || proof == JoinProof::ChangedAfter)
                     changingJoins.push_back(&call);
+                if (proof == JoinProof::ChangedAfter ||
+                    (proof == JoinProof::ChangedOnceWaited && !ofTheHandle))
+                    uncovered.push_back(&call);
                 return proof != JoinProof::Refused;
+            };
+            // Whether `site` joins the handle itself, and not something else the storage holds.
+            const llvm::DataLayout& layout = function.getParent()->getDataLayout();
+            const auto joinsTheHandle = [&](const JoinSite& site)
+            {
+                const std::optional<JoinedPlace> place = joinedPlace(site, layout);
+                return place.has_value() && place->parameter->getArgNo() == joined.operand &&
+                       place->offset == joined.offset && place->byValue == joined.byValue;
             };
             for (const JoinSite& site :
                  joinSites(function, classifier, members.helpers, &members, /*atOffsets=*/true))
             {
                 if (!handedTo(site))
                     continue;
+                const bool ofTheHandle = joinsTheHandle(site);
                 if (!record(*site.call,
                             waitsForUnchangedHandle(site, aliasesAt(*site.call), callers, members,
-                                                    analyses, classifier)))
+                                                    analyses, classifier),
+                            ofTheHandle))
                     return JoinProof::Refused;
+                if (ofTheHandle && site.success.has_value())
+                    waited.push_back(*site.success);
             }
             // A pair the function is handed names what its callers resolve it to.
             for (const llvm::Instruction& instruction : llvm::instructions(function))
@@ -2996,7 +3227,8 @@ namespace ctrace::concurrency::internal::analysis
                                                                      .operand = invocation.operand,
                                                                      .object = invocation.object},
                                                             aliasesAt(*call), callers, members,
-                                                            analyses, classifier)))
+                                                            analyses, classifier),
+                                    /*ofTheHandle=*/false))
                             return JoinProof::Refused;
                     }
             if (joins.empty())
@@ -3020,6 +3252,13 @@ namespace ctrace::concurrency::internal::analysis
                         llvm::isPotentiallyReachable(changing, join, nullptr, &dominators))
                         return JoinProof::Refused;
             }
+            // Whether some path from the entry reaches `point` before any join of the handle has
+            // certainly waited.
+            const auto beforeEveryWait = [&](const llvm::Instruction& point)
+            { return !completedOnEveryPath(function.getEntryBlock().front(), waited, &point); };
+            bool unwaited = false;
+            for (const llvm::CallBase* join : uncovered)
+                unwaited = unwaited || beforeEveryWait(*join);
             bool changedAfter = !changingJoins.empty();
             for (const auto& [call, argument] : calls)
             {
@@ -3031,14 +3270,18 @@ namespace ctrace::concurrency::internal::analysis
                 if (beforeAJoin(*call))
                     return JoinProof::Refused;
                 changedAfter = true;
+                unwaited = unwaited || beforeEveryWait(*call);
             }
             for (const llvm::Instruction* change : changes)
             {
                 if (beforeAJoin(*change))
                     return JoinProof::Refused;
                 changedAfter = true;
+                unwaited = unwaited || beforeEveryWait(*change);
             }
-            return changedAfter ? JoinProof::ChangedAfter : JoinProof::Unchanged;
+            if (!changedAfter)
+                return JoinProof::Unchanged;
+            return unwaited ? JoinProof::ChangedAfter : JoinProof::ChangedOnceWaited;
         }
 
         /// Whether `join`, made in the function the last of `callers` calls or, without any, in the
@@ -3080,13 +3323,14 @@ namespace ctrace::concurrency::internal::analysis
                     return JoinProof::Refused;
                 if (isThreadJoin(*member))
                     return JoinProof::Unchanged;
-                return joinsWithoutChanging(*member, handed, through, members, analyses,
+                return joinsWithoutChanging(*member, handed, join, through, members, analyses,
                                             classifier);
             }
             const llvm::Function* callee = join.call->getCalledFunction();
             if (callee == nullptr)
                 return JoinProof::Refused;
-            return joinsWithoutChanging(*callee, handed, through, members, analyses, classifier);
+            return joinsWithoutChanging(*callee, handed, join, through, members, analyses,
+                                        classifier);
         }
 
         /// Records that `function` joins every thread of the vector at `container`, past
@@ -3645,31 +3889,8 @@ namespace ctrace::concurrency::internal::analysis
                 for (const JoinSite& site :
                      joinSites(function, classifier, helpers, nullptr, /*atOffsets=*/true))
                 {
-                    // A handle travelling by value is the parameter itself, or is read from a place
-                    // a parameter points to: that place is then the handle joined, as for one
-                    // handed by address. One handed by address may lie at a constant offset into
-                    // the object a parameter points to, the offset of the helper the site calls
-                    // added.
-                    const llvm::Argument* parameter = nullptr;
-                    std::int64_t offset = 0;
-                    bool byValue = site.byValue;
-                    const llvm::Value* address = &site.handle();
-                    if (site.byValue)
-                    {
-                        const llvm::Value* read = invariantValue(&site.handle());
-                        parameter = llvm::dyn_cast_or_null<llvm::Argument>(read);
-                        byValue = parameter != nullptr;
-                        address = parameter == nullptr && read != nullptr
-                                      ? handleAddress(*read, /*byValue=*/true)
-                                      : nullptr;
-                    }
-                    if (parameter == nullptr && address != nullptr)
-                        if (const auto place = constantOffsetFrom(*address, site.offset, layout))
-                        {
-                            parameter = llvm::dyn_cast<llvm::Argument>(place->first);
-                            offset = place->second;
-                        }
-                    if (parameter == nullptr || !completionCoversReturns(entry, *site.call))
+                    const std::optional<JoinedPlace> place = joinedPlace(site, layout);
+                    if (!place.has_value() || !completionCoversReturns(entry, *site.call))
                         continue;
                     const bool ended =
                         site.success.has_value() && completionCoversReturns(entry, *site.success);
@@ -3678,7 +3899,8 @@ namespace ctrace::concurrency::internal::analysis
                     JoinedParameter* summary = nullptr;
                     for (JoinedParameter& existing : joined)
                     {
-                        if (existing.index == parameter->getArgNo() && existing.offset == offset)
+                        if (existing.index == place->parameter->getArgNo() &&
+                            existing.offset == place->offset)
                             summary = &existing;
                     }
                     if (summary == nullptr)
@@ -3687,9 +3909,9 @@ namespace ctrace::concurrency::internal::analysis
                         // end: past the bound, a join is not summarised.
                         if (joined.size() >= kMaxJoinedParameters)
                             continue;
-                        joined.push_back({.index = parameter->getArgNo(),
-                                          .byValue = byValue,
-                                          .offset = offset,
+                        joined.push_back({.index = place->parameter->getArgNo(),
+                                          .byValue = place->byValue,
+                                          .offset = place->offset,
                                           .ended = ended,
                                           .reported = reported});
                         changed = true;
@@ -3705,6 +3927,62 @@ namespace ctrace::concurrency::internal::analysis
         }
         return helpers;
     }
+    const llvm::Function* entryNamedBy(const llvm::CallBase& creation)
+    {
+        return creation.arg_size() > 2
+                   ? llvm::dyn_cast<llvm::Function>(creation.getArgOperand(2)->stripPointerCasts())
+                   : nullptr;
+    }
+
+    bool threadMayReplaceHandle(const llvm::CallBase& creation, CallKind kind,
+                                const llvm::Function* entry, const llvm::Use& handed,
+                                const llvm::Value& handle, ParameterFootprints& footprints)
+    {
+        if (!creation.isArgOperand(&handed))
+            return true;
+        const unsigned operand = creation.getArgOperandNo(&handed);
+        if (isThreadAttributes(kind, operand))
+            return false;
+        if (kind != CallKind::PThreadCreate || operand != 3)
+            return true;
+        if (entry == nullptr || entry->isDeclaration())
+            return true;
+        const llvm::DataLayout& layout = creation.getModule()->getDataLayout();
+        const auto handedPlace = constantOffsetFrom(*handed.get(), 0, layout);
+        const auto handlePlace = constantOffsetFrom(handle, 0, layout);
+        const std::optional<std::uint64_t> size = handleSize(handle, layout);
+        if (!handedPlace.has_value() || !handlePlace.has_value() || !size.has_value() ||
+            handedPlace->first != handlePlace->first)
+            return true;
+        const ParameterFootprint::Range bytes{.begin = handlePlace->second,
+                                              .end = handlePlace->second +
+                                                     static_cast<std::int64_t>(*size),
+                                              .isAtomic = false};
+        return threadMayWrite(*entry, handedPlace->second, bytes, footprints);
+    }
+
+    bool creationMayReplaceOwnHandle(const llvm::CallBase& creation, CallKind kind,
+                                     const llvm::Function* entry, ParameterFootprints& footprints)
+    {
+        if (creation.arg_empty())
+            return false;
+        const llvm::Value& handle = *creation.getArgOperand(0);
+        const llvm::DataLayout& layout = creation.getModule()->getDataLayout();
+        const auto handlePlace = constantOffsetFrom(handle, 0, layout);
+        if (!handlePlace.has_value())
+            return true;
+        for (const llvm::Use& argument : creation.args())
+        {
+            if (creation.getArgOperandNo(&argument) == 0 ||
+                !argument.get()->getType()->isPointerTy())
+                continue;
+            if (mayPointInto(*argument.get(), *handlePlace->first, creation, layout) &&
+                threadMayReplaceHandle(creation, kind, entry, argument, handle, footprints))
+                return true;
+        }
+        return false;
+    }
+
     ThreadCompletionMap collectThreadCompletions(const llvm::Module& module,
                                                  const ConcurrencySymbolClassifier& classifier,
                                                  LlvmFunctionAnalysisProvider& analyses,
@@ -3714,9 +3992,11 @@ namespace ctrace::concurrency::internal::analysis
         const HeldMemberAnalysis held(module);
         const std::unordered_set<const llvm::Function*> possibleStarters =
             possibleThreadStarters(module, classifier);
+        ParameterFootprints footprints(classifier, module.getDataLayout());
         MemberJoins members{.held = held,
                             .helpers = helpers,
                             .possibleStarters = possibleStarters,
+                            .footprints = footprints,
                             .byFunction = {}};
         collectMemberJoins(module, members);
         const VectorHelpers joining =
@@ -3888,13 +4168,18 @@ namespace ctrace::concurrency::internal::analysis
                              constantOffsetFrom(*storedAddress, 0, layout) == created))
                             overwritten = true;
                     }
+                    JoinProof through = JoinProof::Unchanged;
                     if (!overwritten && (named || located) &&
                         arrayStorageUnchanged(writer, join, nullptr, dominators, classifier,
-                                              members, analyses) &&
+                                              members, analyses, &through) &&
                         dominators.dominates(&writer, join.call) &&
                         completionCoversReturns(*create, *join.call))
                     {
                         ThreadCompletion completion;
+                        // The thread is followed into a function making the join only where that
+                        // function changes the storage once a join of it has certainly waited.
+                        if (through != JoinProof::ChangedAfter)
+                            completion.joinedBy = join.call;
                         if (join.success.has_value() &&
                             completionCoversReturns(*create, *join.success))
                             completion.ended = join.success;

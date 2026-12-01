@@ -1,17 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "coretrace_concurrency_analysis.hpp"
 #include "coretrace_concurrency_analyzer.hpp"
+#include "internal/analysis/concurrency_symbol_classifier.hpp"
+#include "internal/analysis/cross_tu/program_symbol_index.hpp"
+#include "internal/analysis/facts.hpp"
 #include "internal/analysis/held_member_analysis.hpp"
+#include "internal/analysis/parameter_footprints.hpp"
 #include "internal/analysis/thread_completion_analysis.hpp"
 #include "internal/diagnostics/diagnostic_catalog.hpp"
 
 #include <llvm/IR/Constants.h>
+#include <llvm/IR/DataLayout.h>
+#include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/InstIterator.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
@@ -20,6 +27,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <variant>
 #include <vector>
 
@@ -367,25 +375,11 @@ namespace
                           "the race is main against detachedReader alone, never joinedReader");
     }
 
-    /// In each fixture an instance of `first` runs beside one of `second`, which an order the two
-    /// entries have elsewhere must not hide: the race between them is checked, not only a race on
-    /// the symbol, which `first` racing with itself would also give (#224).
-    bool testEntriesOrderedElsewhereStillRaceFirstAgainstSecond()
+    /// Whether each data-race fixture named reports a race between `first` and `second`, in either
+    /// order: the pair is checked, not only a race on the symbol, which `first` racing with itself
+    /// would also give.
+    bool fixturesRaceFirstAgainstSecond(const std::vector<std::string_view>& fixtures)
     {
-        const std::vector<std::string_view> fixtures = {
-            "data_race_entry_started_again_beside_other_race.c",
-            "data_race_entry_started_by_other_entry_race.c",
-            "data_race_entries_ordered_by_helpers_then_overlapping_race.c",
-            "data_race_entry_started_again_by_helper_beside_other_race.c",
-            "data_race_entries_ordered_by_worker_started_twice_race.c",
-            "data_race_entries_ordered_at_each_level_of_recursion_race.c",
-            "data_race_entry_started_again_through_select_race.c",
-            "data_race_entry_started_again_through_entry_array_race.c",
-            "data_race_entry_started_by_recursive_thread_entry_race.c",
-            "data_race_entries_ordered_by_root_called_indirectly_race.c",
-            "data_race_entries_ordered_by_helper_also_called_indirectly_race.c",
-            "cpp_pthread_thread_left_by_exception_caught_in_helper_race.cpp",
-        };
         bool passed = true;
         for (const std::string_view fixture : fixtures)
         {
@@ -412,6 +406,433 @@ namespace
             passed = assertTrue(firstAgainstSecond, path + " should report first against second") &&
                      passed;
         }
+        return passed;
+    }
+
+    /// In each fixture an instance of `first` runs beside one of `second`, which an order the two
+    /// entries have elsewhere must not hide (#224).
+    bool testEntriesOrderedElsewhereStillRaceFirstAgainstSecond()
+    {
+        return fixturesRaceFirstAgainstSecond({
+            "data_race_entry_started_again_beside_other_race.c",
+            "data_race_entry_started_by_other_entry_race.c",
+            "data_race_entries_ordered_by_helpers_then_overlapping_race.c",
+            "data_race_entry_started_again_by_helper_beside_other_race.c",
+            "data_race_entries_ordered_by_worker_started_twice_race.c",
+            "data_race_entries_ordered_at_each_level_of_recursion_race.c",
+            "data_race_entry_started_again_through_select_race.c",
+            "data_race_entry_started_again_through_entry_array_race.c",
+            "data_race_entry_started_by_recursive_thread_entry_race.c",
+            "data_race_entries_ordered_by_root_called_indirectly_race.c",
+            "data_race_entries_ordered_by_helper_also_called_indirectly_race.c",
+            "cpp_pthread_thread_left_by_exception_caught_in_helper_race.cpp",
+        });
+    }
+
+    /// In each fixture `first` is handed the object holding its own handle, and something may
+    /// replace that handle before finish joins it: the join may wait for another thread, so it
+    /// does not order `first` before `second` (#201).
+    bool testThreadHandedItsStorageStillRacesFirstAgainstSecond()
+    {
+        return fixturesRaceFirstAgainstSecond({
+            "data_race_thread_rewriting_handle_in_its_storage_race.c",
+            "data_race_child_rewriting_handle_in_parent_storage_race.c",
+            "data_race_grandchild_rewriting_handle_in_storage_race.c",
+            "data_race_child_started_through_callee_rewriting_handle_race.c",
+            "data_race_thread_rewriting_handle_through_callee_race.c",
+            "data_race_thread_handing_storage_to_unknown_function_race.c",
+            "data_race_thread_letting_its_storage_escape_race.c",
+            "data_race_thread_handed_pointer_onto_handle_race.c",
+            "data_race_thread_handed_pointer_chosen_at_run_time_race.c",
+            "data_race_child_of_handed_thread_on_unresolved_entry_race.c",
+            "data_race_join_result_written_into_handle_in_storage_race.c",
+            "data_race_thread_handing_storage_to_declared_reader_race.c",
+            "data_race_thread_handed_storage_holding_its_attributes_replacing_handle_race.c",
+            "data_race_child_started_with_attributes_in_parent_storage_rewriting_handle_race.c",
+        });
+    }
+
+    /// The places a data-race fixture's races join, one `function:line ~ function:line` per pair,
+    /// the two ends in order so that a pair reads the same whichever end the report starts from.
+    std::optional<std::vector<std::string>> racingPlacesIn(std::string_view fixture)
+    {
+        const std::optional<DiagnosticReport> report =
+            analyzeFixture("tests/fixtures/concurrency/data-race/" + std::string(fixture),
+                           AnalysisOptions{.enabledRules = {RuleId::DataRaceGlobal}});
+        if (!report.has_value())
+            return std::nullopt;
+
+        std::vector<std::string> places;
+        for (const Diagnostic& diagnostic : report->diagnostics)
+            for (const ctrace::concurrency::RelatedLocation& related : diagnostic.relatedLocations)
+            {
+                std::string one =
+                    diagnostic.location.function + ":" + std::to_string(diagnostic.location.line);
+                std::string other =
+                    related.location.function + ":" + std::to_string(related.location.line);
+                if (other < one)
+                    std::swap(one, other);
+                places.push_back(one + " ~ " + other);
+            }
+        std::sort(places.begin(), places.end());
+        places.erase(std::unique(places.begin(), places.end()), places.end());
+        return places;
+    }
+
+    /// A thread whose entry reaches its spawn as a parameter runs on the object the same call
+    /// hands it. One helper called with two entries and two objects, directly or through
+    /// launchers, keeps each entry on its own object, which the counts alone would not tell from
+    /// the entries swapped. A helper writing the object races with its thread, and nothing after
+    /// its join does. A direct spawn keeps its object when a call settles its entry on another,
+    /// so main's race with the direct thread stays reported (#235).
+    bool testEntryParameterThreadsKeepTheObjectOfTheirCall()
+    {
+        const std::optional<std::vector<std::string>> oneHelper =
+            racingPlacesIn("data_race_entry_parameter_two_entries_two_objects_race.c");
+        const std::optional<std::vector<std::string>> twoLaunchers =
+            racingPlacesIn("data_race_entry_parameter_settled_by_two_launchers_race.c");
+        const std::optional<std::vector<std::string>> helperWrites =
+            racingPlacesIn("data_race_entry_parameter_helper_writes_handed_object_race.c");
+        const std::optional<std::vector<std::string>> directAndSettled =
+            racingPlacesIn("data_race_entry_started_directly_and_through_parameter_race.c");
+        if (!oneHelper.has_value() || !twoLaunchers.has_value() || !helperWrites.has_value() ||
+            !directAndSettled.has_value())
+            return false;
+
+        const std::vector<std::string> oneHelperPlaces = {"add:18 ~ main:39", "main:40 ~ peek:25"};
+        const std::vector<std::string> twoLaunchersPlaces = {"add:17 ~ main:48",
+                                                             "main:49 ~ peek:24"};
+        const std::vector<std::string> helperWritesPlaces = {"add:17 ~ runWith:24"};
+        const bool directKept = std::find(directAndSettled->begin(), directAndSettled->end(),
+                                          "main:34 ~ write_value:19") != directAndSettled->end();
+        return assertTrue(*oneHelper == oneHelperPlaces,
+                          "one helper keeps add on first and peek on second") &&
+               assertTrue(*twoLaunchers == twoLaunchersPlaces,
+                          "two launchers keep add on first and peek on second") &&
+               assertTrue(*helperWrites == helperWritesPlaces,
+                          "the helper's write races with add, and main's read after its join "
+                          "with nothing") &&
+               assertTrue(directKept, "main's read of a still races with the direct thread on a");
+    }
+
+    /// Whether every place `wanted` names is among the races `fixture` reports, and none of
+    /// `unwanted`: the races a fixture also reports beside them are not pinned.
+    bool racesInclude(std::string_view fixture, const std::vector<std::string>& wanted,
+                      const std::vector<std::string>& unwanted)
+    {
+        const std::optional<std::vector<std::string>> places = racingPlacesIn(fixture);
+        if (!assertTrue(places.has_value(), std::string(fixture) + " should be analyzed"))
+            return false;
+        bool passed = true;
+        for (const std::string& place : wanted)
+            passed = assertTrue(std::find(places->begin(), places->end(), place) != places->end(),
+                                std::string(fixture) + " should race at " + place) &&
+                     passed;
+        for (const std::string& place : unwanted)
+            passed = assertTrue(std::find(places->begin(), places->end(), place) == places->end(),
+                                std::string(fixture) + " should not race at " + place) &&
+                     passed;
+        return passed;
+    }
+
+    /// A thread its helper starts on a pointer read out of the object the helper is handed runs
+    /// on what that pointer holds, not on the object handed. Where the caller's store is proven,
+    /// the race is on the object stored there and never on the one passed; where it is not, the
+    /// object passed is kept for lack of proof, and the race on it, which the field may well
+    /// designate, stays. The counts alone would not tell the two objects apart (#242). Kept, the
+    /// object names none of the locks its thread holds and grants it no exemption, which would
+    /// hide the races of the object the thread may hold instead.
+    bool testThreadsOnAPointerReadOutOfAHandedObjectRunOnWhatItHolds()
+    {
+        struct ExpectedPlaces
+        {
+            std::string_view fixture;
+            std::vector<std::string> places;
+        };
+        // The store is proven: main's read of the object stored races, that of the object passed,
+        // when it is another one, does not.
+        const std::vector<ExpectedPlaces> proven = {
+            {"data_race_object_read_from_handed_object_race.c", {"main:35 ~ writer:19"}},
+            {"data_race_entry_parameter_object_read_from_handed_object_race.c",
+             {"main:34 ~ writer:18"}},
+            {"data_race_object_read_from_handed_object_pointing_to_itself_race.c",
+             {"main:33 ~ writer:18"}},
+            {"data_race_entry_parameter_object_read_from_handed_object_pointing_to_itself_race.c",
+             {"main:33 ~ writer:18"}},
+            {"data_race_object_read_from_handed_object_last_store_race.c", {"main:34 ~ writer:18"}},
+            {"data_race_object_read_from_handed_object_two_frames_race.c", {"main:38 ~ writer:18"}},
+            {"data_race_object_read_from_handed_object_store_after_call_race.c",
+             {"main:33 ~ writer:17"}},
+            {"data_race_object_read_from_member_of_handed_object_race.c", {"main:40 ~ writer:23"}},
+        };
+        // Nothing proves what the field holds, and it may hold the object passed: the object passed
+        // is kept, and main's read of it still races.
+        const std::vector<ExpectedPlaces> kept = {
+            {"data_race_object_read_from_handed_object_stored_on_one_path_race.c",
+             {"main:35 ~ writer:18"}},
+            {"data_race_object_read_from_handed_object_address_copied_race.c",
+             {"main:34 ~ writer:18"}},
+            {"data_race_object_read_from_handed_object_repointed_by_helper_race.c",
+             {"main:37 ~ writer:17"}},
+            {"data_race_object_read_from_handed_object_repointed_by_spawning_helper_race.c",
+             {"main:33 ~ writer:17"}},
+            {"data_race_object_read_from_handed_object_repointed_by_outer_helper_race.c",
+             {"main:37 ~ writer:17"}},
+            {"data_race_object_read_from_handed_object_struct_copied_over_race.c",
+             {"main:35 ~ writer:18"}},
+            {"data_race_object_read_from_handed_object_store_not_on_every_path_race.c",
+             {"main:35 ~ writer:17"}},
+            {"data_race_object_read_from_handed_object_own_address_read_back_race.c",
+             {"main:36 ~ writer:18"}},
+            {"data_race_object_read_from_handed_object_own_address_copied_out_race.c",
+             {"main:35 ~ writer:17"}},
+            {"data_race_object_read_from_handed_object_own_address_stored_at_unknown_place_race.c",
+             {"main:35 ~ writer:18"}},
+        };
+        // Kept, the object passed names none of the locks the thread holds, which may be those of
+        // another object: main's read of shared under task's lock races with writer's write under
+        // other's, a frame or two above the spawn. The lock around the accesses the thread is
+        // taken to make to the object kept is still named after it: they race with main's only
+        // if the thread holds that object, whose lock it then takes.
+        const std::vector<ExpectedPlaces> keptLocks = {
+            {"data_race_object_read_from_handed_object_under_its_own_lock_race.c",
+             {"main:41 ~ writer:24"}},
+            {"data_race_entry_parameter_object_read_from_handed_object_under_its_own_lock_race.c",
+             {"main:49 ~ writer:26"}},
+            {"data_race_object_read_from_handed_object_under_its_own_lock_no_fp.c", {}},
+        };
+        bool passed = true;
+        for (const std::vector<ExpectedPlaces>* group : {&proven, &kept, &keptLocks})
+            for (const ExpectedPlaces& expected : *group)
+            {
+                const std::optional<std::vector<std::string>> places =
+                    racingPlacesIn(expected.fixture);
+                passed = assertTrue(places.has_value() && *places == expected.places,
+                                    std::string(expected.fixture) +
+                                        " should race exactly at its expected places") &&
+                         passed;
+            }
+        // Kept too, beside races these fixtures also report: the field race with the thread
+        // repointing it, and the second thread's on the object passed. The loop's first thread
+        // runs on other, a race the kept object misses.
+        passed = racesInclude("data_race_object_read_from_handed_object_repointed_by_thread_race.c",
+                              {"main:40 ~ repoint:30", "main:43 ~ writer:19"}, {}) &&
+                 passed;
+        passed = racesInclude("data_race_object_read_from_handed_object_repointed_in_loop_race.c",
+                              {"main:36 ~ writer:19"}, {}) &&
+                 passed;
+        // A write where only the run knows leaves the read unproven: writer is not taken to run on
+        // other, the object the field held before it. It runs on moved, a race this misses.
+        passed = racesInclude("data_race_object_read_from_handed_object_written_at_unknown_place.c",
+                              {}, {"main:39 ~ writer:20"}) &&
+                 passed;
+        // Kept, the elements passed grant their readers no exemption: the readers, which all run
+        // on common, race with each other. Reported on the elements they are kept on, the pair is
+        // pinned so that it is not dropped; nodes is a conservative attribution, not the object
+        // they share. start's write of an element races with the worker on it; the readers' races
+        // with both are false.
+        passed = racesInclude("data_race_object_read_from_each_handed_element_race.c",
+                              {"reader:35 ~ reader:35", "start:41 ~ worker:28"}, {}) &&
+                 passed;
+        return passed;
+    }
+
+    bool hasPlace(const std::vector<std::string>& places, std::string_view place)
+    {
+        return std::find(places.begin(), places.end(), place) != places.end();
+    }
+
+    /// Whether a pair among `places` joins a place in function `one` to one in function `other`.
+    bool placesJoin(const std::vector<std::string>& places, std::string_view one,
+                    std::string_view other)
+    {
+        for (const std::string_view place : places)
+        {
+            const std::string_view first = place.substr(0, place.find(':'));
+            const std::string_view second = place.substr(place.find(" ~ ") + 3);
+            const std::string_view secondFunction = second.substr(0, second.find(':'));
+            if ((first == one && secondFunction == other) ||
+                (first == other && secondFunction == one))
+                return true;
+        }
+        return false;
+    }
+
+    /// A helper joining a thread before starting another on its handle does not end the one it
+    /// leaves running: main races with it, and never with the thread the helper joined, even
+    /// when the new one takes its entry from a parameter. A helper handed an entry that may
+    /// rewrite the handle keeps that thread running past its join, whatever entry another call
+    /// hands it, and so does one other units may call (#201, #235).
+    bool testRestartedThreadsRaceWithMainAndNotWithTheJoinedOne()
+    {
+        const std::optional<std::vector<std::string>> restarted =
+            racingPlacesIn("data_race_thread_restarted_by_helper_read_before_second_join_race.c");
+        const std::optional<std::vector<std::string>> rewriting =
+            racingPlacesIn("data_race_thread_restarted_on_entry_parameter_rewriting_handle_race.c");
+        const std::optional<std::vector<std::string>> other =
+            racingPlacesIn("data_race_thread_restarted_on_other_entry_parameter_race.c");
+        const std::optional<std::vector<std::string>> external = racingPlacesIn(
+            "data_race_thread_restarted_by_external_helper_on_rewriting_entry_race.c");
+        const std::optional<std::vector<std::string>> safeAndRewriting =
+            racingPlacesIn("data_race_helper_handed_safe_and_rewriting_entries_race.c");
+        if (!restarted.has_value() || !rewriting.has_value() || !other.has_value() ||
+            !external.has_value() || !safeAndRewriting.has_value())
+            return false;
+
+        return assertTrue(hasPlace(*restarted, "main:34 ~ run:19"),
+                          "main's read races with the thread restart leaves running") &&
+               assertTrue(
+                   !placesJoin(*restarted, "run", "run"),
+                   "run never races with itself: restart joined the first before the second") &&
+               assertTrue(hasPlace(*rewriting, "main:51 ~ rewriting:34") &&
+                              hasPlace(*rewriting, "main:52 ~ rewriting:35"),
+                          "main races with rewriting on the handle and on value") &&
+               assertTrue(!placesJoin(*rewriting, "main", "run"),
+                          "main never races with run, which restart joined before rewriting") &&
+               assertTrue(hasPlace(*other, "main:41 ~ other:26"),
+                          "main's read races with the entry restart was handed") &&
+               assertTrue(!placesJoin(*other, "main", "run"),
+                          "main never races with run, which restart joined before other") &&
+               assertTrue(hasPlace(*external, "main:53 ~ rewriting:34") &&
+                              hasPlace(*external, "main:54 ~ rewriting:35") &&
+                              !placesJoin(*external, "main", "run"),
+                          "a helper other units may call keeps rewriting running past its join") &&
+               assertTrue(
+                   hasPlace(*safeAndRewriting, "main:52 ~ rewriting:35"),
+                   "main's read races with rewriting despite the safe entry of another call");
+    }
+
+    /// A callee fills again the handle of a thread still running, then hands it to a function that
+    /// joins it: that join waits for the new thread. The first runs on beside what the function
+    /// writes past its join, and beside a thread the function starts there on the entry it is
+    /// handed.
+    bool testThreadWhoseHandleACalleeFillsAgainOutlivesLaterJoinsOfIt()
+    {
+        const bool besideTheWrite =
+            racesInclude("data_race_thread_refilled_in_callee_then_joined_by_nested_helper_race.c",
+                         {"finish:30 ~ run:18", "run:18 ~ run:18"}, {});
+        const bool besideTheStart = racesInclude(
+            "data_race_thread_refilled_in_callee_then_nested_helper_starts_handed_entry_race.c",
+            {"run:19 ~ run:19"}, {});
+        return besideTheWrite && besideTheStart;
+    }
+
+    /// A callee joins the thread its caller started, then starts another on the same handle. The
+    /// first ends at that join alone: what the callee writes before it runs beside the thread.
+    /// Where the join does not wait for the caller's thread, or not on every path, that thread
+    /// runs on: a handle overwritten, swapped, rewritten through another pointer or filled again
+    /// before the join, a thread started beside it, a join on one path, a join that failed, a
+    /// thread replacing its own handle, and a function overwriting the handle before joining it
+    /// on a path that exits (#201).
+    bool testThreadJoinedByACalleeBeforeItsRestartEndsAtThatJoinAlone()
+    {
+        struct ExpectedRaces
+        {
+            std::string_view fixture;
+            std::vector<std::string> wanted;
+            std::vector<std::string> unwanted;
+        };
+        const std::vector<ExpectedRaces> expectations = {
+            {"data_race_callee_writing_before_its_join_and_its_restart_race.c",
+             {"restart:23 ~ run:17"},
+             {}},
+            {"data_race_callee_overwriting_handle_before_its_join_and_restart_race.c",
+             {"main:43 ~ run:18", "run:18 ~ run:18"},
+             {}},
+            {"data_race_callee_swapping_handle_before_its_join_and_restart_race.c",
+             {"main:45 ~ run:18", "run:18 ~ run:18"},
+             {}},
+            {"data_race_callee_rewriting_handle_through_alias_before_its_join_race.c",
+             {"main:43 ~ run:18", "run:18 ~ run:18"},
+             {}},
+            {"data_race_callee_starting_into_handle_before_its_join_race.c",
+             {"main:33 ~ run:18", "run:18 ~ run:18"},
+             {}},
+            {"data_race_callee_refilling_handle_then_joining_by_nested_helper_race.c",
+             {"finish:26 ~ run:19", "run:19 ~ run:19"},
+             {}},
+            {"data_race_callee_starting_another_thread_before_its_join_race.c",
+             {"run:19 ~ run:19"},
+             {}},
+            {"data_race_callee_joining_on_one_path_before_its_restart_race.c",
+             {"main:36 ~ run:18", "run:18 ~ run:18"},
+             {}},
+            {"data_race_callee_restarting_without_joining_race.c",
+             {"main:32 ~ run:17", "run:17 ~ run:17"},
+             {}},
+            {"data_race_thread_rewriting_handle_joined_then_restarted_by_callee_race.c",
+             {"main:50 ~ rewriting:33", "rewriting:33 ~ run:25"},
+             {}},
+            {"data_race_restart_reporting_join_status_read_on_failure_race.c",
+             {"main:36 ~ run:19"},
+             {}},
+            {"data_race_handle_swapped_and_joined_on_path_that_never_returns_race.c",
+             {"run:20 ~ swap_and_join:36"},
+             {"run:20 ~ run:20"}},
+        };
+        bool passed = true;
+        for (const ExpectedRaces& expected : expectations)
+            passed = racesInclude(expected.fixture, expected.wanted, expected.unwanted) && passed;
+        return passed;
+    }
+
+    /// The thread a caller started is followed into the callee restarting its handle only where
+    /// that callee changes the handle once a join of it has certainly waited. On a path that
+    /// never returns a change may come first, and a helper joining on some of its paths only
+    /// then joins another thread: what it writes or reads past that join runs beside the caller's
+    /// thread. The handle is overwritten by that helper, by the callee itself, past the callee's
+    /// own join that failed, or by a thread the callee starts once it has published the object;
+    /// the callee may be reached through another function, and its own write may be the only
+    /// change. A join of another handle the object holds, made by the callee or by a function
+    /// overwriting this one, has waited for another thread and covers no change, whether the
+    /// helper is then called by the callee or by that function itself; nor does a join of
+    /// another object's thread, made through another parameter with the handle at the same place
+    /// in it. The access is named with its place: a count alone would not tell it from the races
+    /// these fixtures also report. On the other path the callee's join still ends the thread for
+    /// main, whose read past its own join races with nothing (#201).
+    bool testThreadOutlivesAJoinPastAChangeOfItsHandleOnAPathThatNeverReturns()
+    {
+        struct ExpectedRaces
+        {
+            std::string_view fixture;
+            std::vector<std::string> wanted;
+            std::vector<std::string> unwanted;
+        };
+        const std::vector<ExpectedRaces> expectations = {
+            {"data_race_callee_exit_path_helper_overwriting_then_joining_handle_race.c",
+             {"maybe:38 ~ run:20"},
+             {"main:59 ~ run:20"}},
+            {"data_race_callee_exit_path_overwriting_handle_joined_by_helper_race.c",
+             {"maybe_join:35 ~ run:20"},
+             {"main:59 ~ run:20"}},
+            {"data_race_callee_failed_join_path_helper_overwriting_then_joining_handle_race.c",
+             {"maybe:38 ~ run:20"},
+             {"main:57 ~ run:20"}},
+            {"data_race_callee_exit_path_publishing_handle_overwritten_by_thread_race.c",
+             {"maybe_join:49 ~ run:24"},
+             {}},
+            {"data_race_callee_exit_path_helper_overwriting_handle_through_outer_helper_race.c",
+             {"maybe:38 ~ run:20"},
+             {"main:64 ~ run:20"}},
+            {"data_race_callee_exit_path_overwriting_handle_read_past_helper_join_race.c",
+             {"maybe_join:38 ~ run:23"},
+             {"main:62 ~ run:23"}},
+            {"data_race_callee_exit_path_overwriting_handle_past_join_of_other_handle_race.c",
+             {"maybe_join:37 ~ run:22"},
+             {"main:63 ~ run:22"}},
+            {"data_race_callee_exit_path_helper_joining_other_handle_overwriting_handle_race.c",
+             {"maybe_join:45 ~ run:22"},
+             {"main:69 ~ run:22"}},
+            {"data_race_callee_exit_path_helper_joining_other_handle_then_joining_this_one_race.c",
+             {"maybe_join:38 ~ run:23"},
+             {"main:70 ~ run:23"}},
+            {"data_race_callee_exit_path_overwriting_handle_past_join_of_other_object_race.c",
+             {"maybe_join:43 ~ run:28"},
+             {"main:69 ~ run:28"}},
+        };
+        bool passed = true;
+        for (const ExpectedRaces& expected : expectations)
+            passed = racesInclude(expected.fixture, expected.wanted, expected.unwanted) && passed;
         return passed;
     }
 
@@ -514,6 +935,105 @@ namespace
              ok;
         ok = effectIs("llvm.memcpy.p0.p0.i64", 1, false, false,
                       "a copy neither writes nor keeps its source") &&
+             ok;
+        return ok;
+    }
+
+    /// Whether a thread started on an object holding its own handle may replace that handle when
+    /// it takes a lock there (#201). The proof reads the lock's bytes from the lock's type, keeps
+    /// them out of the accesses that report races, and refuses where the lock's type, place or
+    /// extent is unknown, where the lock overlaps the handle, and where a call the classifier
+    /// does not recognize is handed the lock. Several of these programs are invalid, so no race
+    /// could show the refusal: the proof is asked directly.
+    bool testLocksInHandleStorageLeaveTheHandleOnlyWhenTyped()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        llvm::LLVMContext context;
+        CompileRequest request;
+        request.inputFile = fixturePath("tests/fixtures/lock_footprints.c").string();
+        request.format = IRFormat::BC;
+        CompileResult compiled = InMemoryIRCompiler().compile(request, context);
+        if (!assertTrue(compiled.module != nullptr, "the lock footprints fixture compiles"))
+            return false;
+
+        const llvm::Module& module = *compiled.module;
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module.getDataLayout());
+        const auto mayReplace = [&](llvm::StringRef start) -> std::optional<bool>
+        {
+            const llvm::Function* function = module.getFunction(start);
+            if (function == nullptr)
+                return std::nullopt;
+            for (const llvm::Instruction& instruction : llvm::instructions(*function))
+            {
+                const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+                if (call != nullptr &&
+                    classifier.classify(*call) == analysis::CallKind::PThreadCreate)
+                    return analysis::creationMayReplaceOwnHandle(
+                        *call, analysis::CallKind::PThreadCreate, analysis::entryNamedBy(*call),
+                        footprints);
+            }
+            return std::nullopt;
+        };
+
+        struct Case
+        {
+            llvm::StringRef start;
+            bool refused;
+            std::string_view message;
+        };
+        constexpr Case kCases[] = {
+            {"first_start", false, "a typed lock declared first leaves the handle"},
+            {"valued_start", false, "a typed lock past the handle, beside data, leaves it"},
+            {"handed_start", false, "a helper locking the typed lock it is handed leaves it"},
+            {"overlapping_start", true, "a lock sharing the handle's bytes is refused"},
+            {"overlapping_helper_start", true, "so is one a helper handed it takes"},
+            {"overlapping_object_helper_start", true, "so is one a helper handed the object takes"},
+            {"beyond_start", true, "a lock a helper reaches past the one it is handed is refused"},
+            {"inside_start", true, "a lock reached inside a typed one, past its start, is refused"},
+            {"untyped_start", true, "a lock in bytes whose type names no lock is refused"},
+            {"whole_start", true, "the object locked as a whole, untyped, is refused"},
+            {"loaded_start", true, "a lock read out of the object is refused"},
+            {"indexed_start", true, "a lock at a place read at run time is refused"},
+            {"indexed_helper_start", true, "so is one handed to a helper"},
+            {"guards_start", true, "so is a guard handed to a helper locking inside it"},
+            {"spinning_start", true, "a spinlock, whose type names no lock, is refused"},
+            {"unrecognized_start", true, "an unrecognized call handed the lock is refused"},
+        };
+        bool ok = true;
+        for (const Case& expected : kCases)
+            ok = assertTrue(mayReplace(expected.start) == std::optional<bool>(expected.refused),
+                            std::string(expected.message)) &&
+                 ok;
+
+        // The lock's bytes are synchronization: no access the data-race rule reads shows them,
+        // and a write of data beside them keeps its own place.
+        const llvm::Function* first = module.getFunction("first_entry");
+        const llvm::Function* valued = module.getFunction("valued_entry");
+        if (!assertTrue(first != nullptr && valued != nullptr, "the lock entries are found"))
+            return false;
+        const analysis::ParameterFootprint locked = footprints.of(*first, 0);
+        ok = assertTrue(!locked.all.readsAnything() && !locked.all.writesAnything() &&
+                            !locked.unshown.readsAnything() && !locked.unshown.writesAnything() &&
+                            !locked.handedOn,
+                        "taking a typed lock adds no access and hands nothing on") &&
+             ok;
+
+        llvm::StructType* valuedType = llvm::StructType::getTypeByName(context, "struct.Valued");
+        if (!assertTrue(valuedType != nullptr, "the object holding a value is typed"))
+            return false;
+        const llvm::DataLayout& layout = module.getDataLayout();
+        const auto valueBegin =
+            static_cast<std::int64_t>(layout.getStructLayout(valuedType)->getElementOffset(2));
+        const auto valueSize = static_cast<std::int64_t>(
+            layout.getTypeStoreSize(valuedType->getElementType(2)).getFixedValue());
+        const analysis::ParameterFootprint written = footprints.of(*valued, 0);
+        ok = assertTrue(written.all.writes.size() == 1 && !written.all.writesWholeObject &&
+                            written.all.writes.front().begin == valueBegin &&
+                            written.all.writes.front().end == valueBegin + valueSize &&
+                            !written.all.readsAnything() && !written.unshown.writesAnything() &&
+                            !written.handedOn,
+                        "a value written under the lock is the only write, at its own place") &&
              ok;
         return ok;
     }
@@ -1021,6 +1541,249 @@ namespace
                           "taken (#136)");
     }
 
+    /// The places a deadlock joins, as `function:line`, in order.
+    std::vector<std::string> sortedPlaces(const Diagnostic& diagnostic)
+    {
+        std::vector<std::string> places = {diagnostic.location.function + ":" +
+                                           std::to_string(diagnostic.location.line)};
+        for (const ctrace::concurrency::RelatedLocation& related : diagnostic.relatedLocations)
+            places.push_back(related.location.function + ":" +
+                             std::to_string(related.location.line));
+        std::sort(places.begin(), places.end());
+        return places;
+    }
+
+    /// A thread on a handed entry, kept for lack of proof on the object its helper reads its own
+    /// out of, takes its object's lock around first then second, and main takes the lock of the
+    /// object passed around the opposite order. The lock named after the kept object is no gate:
+    /// the inversion of first and second stays reported between writer and main, which a count
+    /// alone would not tell from another cycle. Where the store is proven, the thread's lock is
+    /// main's, and still gates the inversion (#242).
+    bool testKeptObjectLockIsNoGate()
+    {
+        const AnalysisOptions deadlocks{.enabledRules = {RuleId::DeadlockLockOrder}};
+        const std::optional<DiagnosticReport> kept = analyzeFixture(
+            "tests/fixtures/concurrency/deadlock/deadlock_gate_of_object_read_from_handed_object.c",
+            deadlocks);
+        const std::optional<DiagnosticReport> proven =
+            analyzeFixture("tests/fixtures/concurrency/deadlock/"
+                           "deadlock_gate_of_proven_object_read_from_handed_object_no_diagnostic.c",
+                           deadlocks);
+        if (!kept.has_value() || !proven.has_value())
+            return false;
+
+        const Diagnostic* diagnostic = findFirstDiagnosticForRule(*kept, RuleId::DeadlockLockOrder);
+        const std::vector<std::string> inversion = {"main:47", "writer:27"};
+        return assertTrue(kept->diagnostics.size() == 1 && diagnostic != nullptr,
+                          "a gate named after a kept object should hide no deadlock") &&
+               assertTrue(stringPropertyOf(*diagnostic, "firstLock") == "first" &&
+                              stringPropertyOf(*diagnostic, "secondLock") == "second",
+                          "the deadlock should invert first and second") &&
+               assertTrue(sortedPlaces(*diagnostic) == inversion,
+                          "the deadlock should join writer and main") &&
+               assertTrue(proven->diagnostics.empty(),
+                          "the lock of the object a thread is proven to hold should gate");
+    }
+
+    /// A direct call runs an entry its spawns bind to an object on what the call passes: the call
+    /// takes the entry's orders, and those of the entry's calls, on that object's locks, under the
+    /// locks it holds and beside the threads running at the call. The thread takes its own orders
+    /// on its object. A kept object names the locks its thread holds at its calls, and gates none
+    /// of the orders taken there. Every order the entry takes reaches the call, however many, and
+    /// so does every order a plain helper takes, and every order a recursion brings on the locks
+    /// they name: only what a recursion brings on a lock of its own is bounded. Each deadlock is
+    /// pinned by its locks and places, which a count alone would not tell from another cycle
+    /// (#235, #242).
+    bool testEachRunOfABoundEntryTakesItsOwnOrders()
+    {
+        struct Cycle
+        {
+            std::string fixture;
+            std::string firstLock;
+            std::string secondLock;
+            std::vector<std::string> places;
+        };
+        const std::vector<Cycle> cycles = {
+            {"deadlock_entry_called_directly_on_other_object.c",
+             "gate",
+             "other",
+             {"main:51", "reverser:34"}},
+            {"deadlock_handed_entry_called_directly_on_other_object.c",
+             "gate",
+             "other",
+             {"main:52", "reverser:35"}},
+            {"deadlock_handed_entry_called_directly_orders_in_helper.c",
+             "gate",
+             "other",
+             {"main:57", "reverser:40"}},
+            {"deadlock_handed_entry_called_directly_under_its_argument_lock.c",
+             "first",
+             "second",
+             {"main:58", "reverser:41"}},
+            {"deadlock_handed_entry_called_directly_keeps_thread_order.c",
+             "gate",
+             "task",
+             {"reverser:36", "writer:26"}},
+            {"deadlock_nested_order_through_kept_object.c",
+             "gate",
+             "task",
+             {"main:50", "writer:34"}},
+            {"deadlock_gate_of_kept_object_at_nested_call.c",
+             "first",
+             "second",
+             {"main:53", "writer:36"}},
+            {"deadlock_handed_entry_called_after_its_thread_takes_eleven_locks.c",
+             "gate",
+             "task",
+             {"main:73", "reverse:60"}},
+            {"deadlock_handed_entry_called_through_helper_takes_eleven_locks.c",
+             "gate",
+             "task",
+             {"main:79", "reverse:61"}},
+            {"deadlock_helper_takes_eleven_parameter_locks_before_gate.c",
+             "gate",
+             "task",
+             {"main:69", "reverse:59"}},
+            {"deadlock_handed_entry_recursion_under_recursive_lock_takes_first_lock_last.c",
+             "outer",
+             "task",
+             {"main:85", "reverse:68"}},
+        };
+
+        bool ok = true;
+        for (const Cycle& cycle : cycles)
+        {
+            const std::string path = "tests/fixtures/concurrency/deadlock/" + cycle.fixture;
+            const std::optional<DiagnosticReport> report =
+                analyzeFixture(path, AnalysisOptions{.enabledRules = {RuleId::DeadlockLockOrder}});
+            if (!report.has_value())
+            {
+                ok = false;
+                continue;
+            }
+
+            const Diagnostic* diagnostic =
+                findFirstDiagnosticForRule(*report, RuleId::DeadlockLockOrder);
+            ok = assertTrue(report->diagnostics.size() == 1 && diagnostic != nullptr,
+                            cycle.fixture + " should report one deadlock") &&
+                 assertTrue(stringPropertyOf(*diagnostic, "firstLock") == cycle.firstLock &&
+                                stringPropertyOf(*diagnostic, "secondLock") == cycle.secondLock,
+                            cycle.fixture + " should invert " + cycle.firstLock + " and " +
+                                cycle.secondLock) &&
+                 assertTrue(sortedPlaces(*diagnostic) == cycle.places,
+                            cycle.fixture + " should join " + cycle.places.front() + " and " +
+                                cycle.places.back()) &&
+                 ok;
+        }
+        return ok;
+    }
+
+    /// A spawn binds an entry handed to its helper to the object the call hands only where
+    /// nothing else in the unit may run the entry. A call through a copy of its address, a helper
+    /// calling it, a table or a global holding it, code the unit does not define, a copy no call
+    /// settles, a spawn on an object no call names, helpers handing it down past those followed,
+    /// whichever shorter way down reaches the same helpers first, an object passed down past the
+    /// callers followed, or a recursion handing the entry back with another object, with one no
+    /// proof settles, or as it found it for one spawn only, run it on another object, under
+    /// another lock: the entry is then bound to none, and its races with reader and with its other
+    /// run, and its inversion under another lock, stay reported. A copy carrying the entry to its spawn, a comparison, as many helpers
+    /// or callers as are followed along every way down, and a recursion passing the object back
+    /// down leave it bound. Each race is pinned by its places, and the deadlock by its locks and
+    /// places (#235).
+    bool testHandedEntryRunElsewhereIsBoundToNothing()
+    {
+        struct ExpectedPlaces
+        {
+            std::string_view fixture;
+            std::vector<std::string> places;
+        };
+        const std::vector<ExpectedPlaces> expectations = {
+            {"data_race_handed_entry_also_run_through_local_pointer_race.c",
+             {"reader:34 ~ writer:25"}},
+            {"data_race_handed_entry_also_run_by_helper_parameter_race.c",
+             {"reader:34 ~ writer:25"}},
+            {"data_race_handed_entry_also_run_by_spawning_helper_race.c",
+             {"reader:33 ~ writer:24"}},
+            {"data_race_handed_entry_also_run_through_table_race.c", {"reader:34 ~ writer:25"}},
+            {"data_race_handed_entry_also_started_on_unnamed_object_race.c",
+             {"reader:34 ~ writer:25", "writer:25 ~ writer:25"}},
+            {"data_race_handed_entry_also_started_through_five_helpers_race.c",
+             {"reader:34 ~ writer:25", "writer:25 ~ writer:25"}},
+            {"data_race_handed_entry_also_started_through_five_helpers_after_two_race.c",
+             {"reader:34 ~ writer:25", "writer:25 ~ writer:25"}},
+            {"data_race_handed_entry_also_started_through_five_helpers_before_two_race.c",
+             {"reader:34 ~ writer:25", "writer:25 ~ writer:25"}},
+            {"data_race_handed_entry_started_by_recursion_swapping_objects_race.c",
+             {"reader:35 ~ writer:26"}},
+            {"data_race_handed_entry_started_by_recursion_rereading_object_race.c",
+             {"reader:35 ~ writer:26"}},
+            {"data_race_handed_entry_started_by_recursion_changing_one_object_race.c",
+             {"reader:36 ~ writer:27"}},
+            {"data_race_handed_entry_also_started_on_object_from_five_frames_up_race.c",
+             {"reader:34 ~ writer:25", "writer:25 ~ writer:25"}},
+            {"data_race_handed_entry_also_run_through_global_pointer_race.c",
+             {"reader:34 ~ writer:25"}},
+            {"data_race_handed_entry_also_handed_to_undefined_code_race.c",
+             {"reader:34 ~ writer:25"}},
+            {"data_race_handed_entry_also_started_through_ambiguous_copy_race.c",
+             {"reader:34 ~ writer:25"}},
+            {"data_race_handed_entry_also_started_on_unnamed_object_a_helper_down_race.c",
+             {"reader:34 ~ writer:25", "writer:25 ~ writer:25"}},
+            {"data_race_handed_entry_handed_through_local_copy_no_fp.c", {}},
+            {"data_race_handed_entry_also_compared_no_fp.c", {}},
+            {"data_race_handed_entry_handed_through_four_helpers_no_fp.c", {}},
+            {"data_race_handed_entry_handed_through_two_and_four_helpers_no_fp.c", {}},
+            {"data_race_handed_entry_started_on_object_from_four_frames_up_no_fp.c", {}},
+            {"data_race_handed_entry_started_on_object_passed_back_down_no_fp.c", {}},
+        };
+        bool passed = true;
+        for (const ExpectedPlaces& expected : expectations)
+        {
+            const std::optional<std::vector<std::string>> places = racingPlacesIn(expected.fixture);
+            passed = assertTrue(places.has_value() && *places == expected.places,
+                                std::string(expected.fixture) +
+                                    " should race exactly at its expected places") &&
+                     passed;
+        }
+
+        const std::optional<DiagnosticReport> report =
+            analyzeFixture("tests/fixtures/concurrency/deadlock/"
+                           "deadlock_handed_entry_also_run_through_local_pointer_under_its_lock.c",
+                           AnalysisOptions{.enabledRules = {RuleId::DeadlockLockOrder}});
+        if (!report.has_value())
+            return false;
+
+        const Diagnostic* diagnostic =
+            findFirstDiagnosticForRule(*report, RuleId::DeadlockLockOrder);
+        const std::vector<std::string> inversion = {"reverser:39", "writer:27"};
+        return assertTrue(report->diagnostics.size() == 1 && diagnostic != nullptr,
+                          "a run through a copy of the entry's address should keep its deadlock") &&
+               assertTrue(stringPropertyOf(*diagnostic, "firstLock") == "first" &&
+                              stringPropertyOf(*diagnostic, "secondLock") == "second",
+                          "the deadlock should invert first and second") &&
+               assertTrue(sortedPlaces(*diagnostic) == inversion,
+                          "the deadlock should join writer and reverser") &&
+               passed;
+    }
+
+    /// A function is in several units only when two units show it, declared or defined: the
+    /// same unit added again, as a reanalysis of it would be, is still one unit (#235).
+    bool testProgramIndexCountsEachUnitOnce()
+    {
+        ctrace::concurrency::internal::analysis::TUFacts facts;
+        facts.program.functionSymbolsById.emplace("writer", "writer");
+        ctrace::concurrency::internal::analysis::ProgramSymbolIndex index;
+        index.addUnit(0, facts);
+        index.addUnit(0, facts);
+        const bool oneUnit = !index.appearsInSeveralUnits("writer");
+        index.addUnit(1, facts);
+        return assertTrue(oneUnit, "a unit added twice should show writer in one unit") &&
+               assertTrue(index.appearsInSeveralUnits("writer"),
+                          "two units showing writer should show it in several") &&
+               assertTrue(!index.appearsInSeveralUnits("reader"),
+                          "a function no unit shows should be in no unit");
+    }
+
     bool testConsistentLockOrderHasNoDeadlock()
     {
         const std::optional<DiagnosticReport> report = analyzeFixture(
@@ -1167,11 +1930,15 @@ namespace
         bool requiresCxx20 = false;
         /// The fixture is kept to exercise the compiler error path and is never analyzed.
         bool expectCompileFailure = false;
-        /// Counts are lower bounds rather than exact values. Reserved for fixtures whose
-        /// diagnostics depend on how a standard library lowers its own templates: libc++ and
-        /// libstdc++ expose a different number of intermediate accesses for the same source, and
-        /// pinning one of them would fail the other. What must not regress is that the race is
-        /// still found at all.
+        /// Counts are lower bounds rather than exact values. For fixtures whose diagnostics
+        /// depend on how a standard library lowers its own templates: libc++ and libstdc++ expose
+        /// a different number of intermediate accesses for the same source, and pinning one of
+        /// them would fail the other. Also for fixtures that report, beside the races they pin, a
+        /// false one an open issue tracks, which an exact count would pin: a test then names the
+        /// pairs that must race and those that must not, so that the extra diagnostic cannot hide
+        /// a wrong attribution. What must not regress is that the race is still found at all. And
+        /// for a fixture whose race the analysis misses, which an exact count of zero would pin:
+        /// the test then names the false race it must not report in its stead.
         bool countsAreMinimums = false;
         /// False missing joins open issues track, each excusing one diagnostic reported where it
         /// says. The missing-join count still covers every other one, and an entry no longer
@@ -2188,6 +2955,15 @@ namespace
              .intent = "hand-over-hand locking by a recursion moving its pointer, one direction "
                        "(#114)"},
             {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_mutual_recursion_moving_pointer_no_diagnostic.c",
+             .intent = "hand-over-hand locking by two functions calling each other on the next "
+                       "node, one direction, ends (#242)"},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_helper_takes_eleven_parameter_locks_before_gate.c",
+             .intent = "a helper outside a recursion keeps every order it takes on what it is "
+                       "handed, however many (#242)",
+             .deadlock = 1},
+            {.path = "tests/fixtures/concurrency/deadlock/"
                      "deadlock_transfer_helper_gated_calls_no_diagnostic.c",
              .intent = "the gate held at both concurrent calls serializes the helper's orders "
                        "(#114)"},
@@ -2381,6 +3157,95 @@ namespace
             {.path = "tests/fixtures/concurrency/deadlock/"
                      "deadlock_gate_held_at_every_call_no_diagnostic.c",
              .intent = "a gate held at every call to the helpers (#136)"},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_gate_of_object_read_from_handed_object.c",
+             .intent = "a lock named after an object a thread is kept on for lack of proof is no "
+                       "gate (#242)",
+             .deadlock = 1},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_gate_of_proven_object_read_from_handed_object_no_diagnostic.c",
+             .intent = "the lock of the object a thread is proven to hold is a gate (#242)"},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_gate_of_kept_object_at_nested_call.c",
+             .intent = "a lock named after a kept object is no gate at the thread's calls either "
+                       "(#242)",
+             .deadlock = 1},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_gate_of_proven_object_at_nested_call_no_diagnostic.c",
+             .intent = "the lock of a proven object is a gate at the thread's calls (#242)"},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_nested_order_through_kept_object.c",
+             .intent = "a kept object names the locks its thread holds at its calls, for the "
+                       "cycles they close (#242)",
+             .deadlock = 1},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_entry_called_directly_on_other_object.c",
+             .intent = "a direct call of a bound entry takes its orders on what it passes (#235)",
+             .deadlock = 1},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_entry_called_directly_on_other_object_in_order_no_diagnostic.c",
+             .intent = "a direct call of a bound entry taking its orders in another thread's "
+                       "order closes no cycle (#235)"},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_handed_entry_called_directly_on_other_object.c",
+             .intent = "a direct call of an entry a helper starts takes its orders on what it "
+                       "passes (#235)",
+             .deadlock = 1},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_handed_entry_called_directly_on_other_object_in_order_no_diagnostic"
+                     ".c",
+             .intent = "a direct call of an entry a helper starts, taking its orders in another "
+                       "thread's order, closes no cycle (#235)"},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_handed_entry_called_directly_orders_in_helper.c",
+             .intent = "a direct call of a bound entry takes its calls' orders on what it passes "
+                       "(#235)",
+             .deadlock = 1},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_handed_entry_called_directly_under_its_argument_lock.c",
+             .intent = "a direct call of a bound entry holds the lock of what it passes, not the "
+                       "thread's (#235)",
+             .deadlock = 1},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_handed_entry_called_directly_under_thread_object_lock_no_diagnostic"
+                     ".c",
+             .intent = "a direct call passing a bound entry's object holds its lock, a gate the "
+                       "thread shares (#235)"},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_handed_entry_called_directly_keeps_thread_order.c",
+             .intent = "a bound entry's thread keeps its orders on its object beside the entry's "
+                       "direct calls (#235)",
+             .deadlock = 1},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_handed_entry_called_after_its_thread_takes_eleven_locks.c",
+             .intent = "a direct call of a bound entry takes every order the entry takes, however "
+                       "many, outside a recursion (#235, #242)",
+             .deadlock = 1},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_handed_entry_called_through_helper_takes_eleven_locks.c",
+             .intent = "a helper calling a bound entry outside a recursion passes on every order "
+                       "it takes (#235, #242)",
+             .deadlock = 1},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_handed_entry_recursion_under_recursive_lock_takes_first_lock_last"
+                     ".c",
+             .intent = "a recursion naming only the locks its function names brings every order "
+                       "it takes, the last one too (#235, #242)",
+             .deadlock = 1},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_entry_called_directly_after_its_thread_joined_no_diagnostic.c",
+             .intent = "a bound entry's thread takes its orders alone, not main, which calls the "
+                       "entry (#235)"},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_entry_called_directly_reacquires_lock_by_name.c",
+             .intent = "a lock a bound entry reacquires by name, or hands on, is one "
+                       "reacquisition, whichever runs take it (#235)",
+             .deadlock = 2},
+            {.path = "tests/fixtures/concurrency/deadlock/"
+                     "deadlock_handed_entry_also_run_through_local_pointer_under_its_lock.c",
+             .intent = "a call through a copy of a handed entry's address holds the lock of what "
+                       "it passes, not the thread's (#235)",
+             .deadlock = 1},
             {.path = "tests/fixtures/concurrency/deadlock/"
                      "deadlock_helper_order_kept_where_taken.c",
              .intent = "calls that add no lock leave the helper's order where it is taken (#136)",
@@ -4187,6 +5052,431 @@ namespace
              .intent = "a call whose exception a helper catches does not end its thread",
              .dataRace = 1,
              .racingSymbol = "_ZL6shared"},
+            // --- a thread handed the storage holding its own handle (#201) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_handed_its_storage_writing_value_joined_no_fp.c",
+             .intent = "a thread handed its handle's storage and writing elsewhere ends at its join"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_handed_pointer_away_from_handle_joined_no_fp.c",
+             .intent = "so does one handed a pointer into that storage away from the handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_rewriting_handle_in_its_storage_race.c",
+             .intent = "a thread replacing its own handle is not ended by a join of that handle",
+             .dataRace = 3,
+             .threadArgumentEscape = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_child_rewriting_handle_in_parent_storage_race.c",
+             .intent = "nor is one whose child replaces it, though its own accesses show nothing",
+             .dataRace = 2,
+             .threadArgumentEscape = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_grandchild_rewriting_handle_in_storage_race.c",
+             .intent = "nor one whose grandchild replaces it",
+             .dataRace = 2,
+             .threadArgumentEscape = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_child_started_through_callee_rewriting_handle_race.c",
+             .intent = "nor one whose child, started by a function it calls, replaces it",
+             .dataRace = 2,
+             .threadArgumentEscape = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_rewriting_handle_through_callee_race.c",
+             .intent = "nor one replacing it through a function it calls; main's join of spare "
+                       "against the call's whole effect is not pinned",
+             .dataRace = 3,
+             .threadArgumentEscape = 1,
+             .racingSymbol = "shared",
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_handing_storage_to_unknown_function_race.c",
+             .intent = "nor one handing the storage to a function the unit does not define",
+             .dataRace = 3,
+             .threadArgumentEscape = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_letting_its_storage_escape_race.c",
+             .intent = "nor one letting the storage's address escape",
+             .dataRace = 2,
+             .threadArgumentEscape = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_handed_pointer_onto_handle_race.c",
+             .intent = "nor one handed a pointer into the storage at the handle, writing there",
+             .dataRace = 3,
+             .threadArgumentEscape = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_handed_pointer_chosen_at_run_time_race.c",
+             .intent = "nor one handed a pointer whose place in the storage a condition picks",
+             .dataRace = 2,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_child_of_handed_thread_on_unresolved_entry_race.c",
+             .intent = "nor one handing it on to a child on an entry read from a variable",
+             .dataRace = 2,
+             .threadArgumentEscape = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_join_result_written_into_handle_in_storage_race.c",
+             .intent = "nor one making a join write its result over the handle",
+             .dataRace = 2,
+             .threadArgumentEscape = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_handing_storage_to_declared_reader_race.c",
+             .intent = "nor one handing the storage to a declared function that only reads it",
+             .dataRace = 3,
+             .threadArgumentEscape = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_handed_on_to_detached_child.c",
+             .intent = "a thread handing its handle's storage on may leave it in use past its join",
+             .threadArgumentEscape = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_restarted_by_helper_read_before_second_join_race.c",
+             .intent = "a helper's join before the thread it leaves running does not end it, and "
+                       "ends the one main started (#201)",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_restarted_on_entry_parameter_rewriting_handle_race.c",
+             .intent = "a restarted thread on a handed entry rewriting its handle races with main; "
+                       "its race with run #233 tracks is not pinned",
+             .dataRace = 2,
+             .missingJoin = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_restarted_on_other_entry_parameter_race.c",
+             .intent = "a restarted thread on a handed entry races with main, not the joined one; "
+                       "its race with run #233 tracks is not pinned",
+             .dataRace = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_handed_safe_and_rewriting_entries_race.c",
+             .intent = "a helper handed an entry rewriting its handle leaves it running past its "
+                       "join, whatever another call hands it",
+             .dataRace = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restarted_thread_handed_pointer_chosen_at_run_time_race.c",
+             .intent = "a thread handed a pointer a condition may point at its handle's storage is "
+                       "not ended by a join of that handle",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_handed_its_storage_read_back_from_memory_race.c",
+             .intent = "nor one handed the storage's address read back from memory",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_writing_its_storage_at_unknown_place_race.c",
+             .intent = "nor one writing the storage at a place a variable picks",
+             .dataRace = 3,
+             .threadArgumentEscape = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_restarted_by_external_helper_on_rewriting_entry_race.c",
+             .intent = "a helper other units may call, handed an entry rewriting its handle, "
+                       "leaves it running; its race with run #233 tracks is not pinned",
+             .dataRace = 2,
+             .missingJoin = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_entry_parameter_external_helper_joined_no_fp.c",
+             .intent = "a helper other units may call ends its thread at a join when it hands the "
+                       "thread nothing of its handle's storage"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_handed_pointer_read_from_memory_joined_no_fp.c",
+             .intent = "a pointer read from memory leads nowhere near a local the address of which "
+                       "goes nowhere, so the join ends the thread"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_handed_storage_holding_handle_first_joined_no_fp.c",
+             .intent = "a handle declared first has the first field's bytes, which a write of the "
+                       "value leaves alone"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_replacing_handle_declared_first_in_its_storage_race.c",
+             .intent = "a thread replacing its handle declared first is not ended by its join",
+             .dataRace = 2,
+             .threadArgumentEscape = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_started_with_attributes_in_its_storage_no_fp.c",
+             .intent = "the attributes a thread is started with, stored beside its handle, hand "
+                       "it nothing: its join ends it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_started_with_attributes_in_its_local_storage_no_fp.c",
+             .intent = "nor do they in a local object"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_handed_storage_holding_its_attributes_writing_value_no_fp.c",
+             .intent = "a thread also handed that storage, writing only its value, is still ended "
+                       "by its join"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_handed_storage_holding_its_attributes_replacing_handle_race.c",
+             .intent = "one replacing its handle there is not, whatever attributes it is started "
+                       "with",
+             .dataRace = 3,
+             .threadArgumentEscape = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_starting_child_with_attributes_in_its_storage_no_fp.c",
+             .intent = "a child started with the attributes of its parent's storage is handed "
+                       "nothing of it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_child_started_with_attributes_in_parent_storage_rewriting_handle_"
+                     "race.c",
+             .intent = "a child also handed that storage, replacing its parent's handle, keeps "
+                       "the parent running past its join",
+             .dataRace = 2,
+             .threadArgumentEscape = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_joining_child_held_in_its_storage_no_fp.c",
+             .intent = "a handle read out of the storage and joined by value names a thread, not "
+                       "the storage"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_detaching_child_held_in_its_storage_no_fp.c",
+             .intent = "nor does one detached by value"},
+            // --- a thread whose handle a callee fills again, then has joined ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_refilled_in_callee_then_joined_by_nested_helper_race.c",
+             .intent = "a join made once a callee has filled the handle again waits for the new "
+                       "thread: the first runs on beside what follows that join; main outliving it, "
+                       "unreported, is not pinned",
+             .dataRace = 2,
+             .missingJoin = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_refilled_in_callee_then_nested_helper_starts_handed_entry_race.c",
+             .intent = "nor does that join order the first thread before one started past it",
+             .dataRace = 1,
+             .missingJoin = 1,
+             .countsAreMinimums = true},
+            // --- a thread a callee joins before starting another on its handle (#201) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_joined_then_restarted_by_callee_no_fp.c",
+             .intent = "a callee joining the thread its caller started before starting another on "
+                       "the handle ends the first at that join (#201)"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_joined_then_restarted_through_outer_helper_no_fp.c",
+             .intent = "so does a function the callee hands the object on to"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_writing_between_its_join_and_its_restart_no_fp.c",
+             .intent = "what the callee writes between its join and its start runs beside neither "
+                       "thread"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_joined_by_nested_helper_before_callee_restart_no_fp.c",
+             .intent = "nor does what a function handed the object writes past its join, made before "
+                       "the callee fills the handle again"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_writing_before_its_join_and_its_restart_race.c",
+             .intent = "what the callee writes before its join runs beside the thread it then "
+                       "joins; the race of run with itself, false (#252), is not pinned",
+             .dataRace = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_overwriting_handle_before_its_join_and_restart_race.c",
+             .intent = "a callee overwriting the handle before its join waits for another thread, "
+                       "and the first runs on; main outliving it, unreported, is not pinned",
+             .dataRace = 2,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_swapping_handle_before_its_join_and_restart_race.c",
+             .intent = "so does one swapping it with another thread's",
+             .dataRace = 2,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_rewriting_handle_through_alias_before_its_join_race.c",
+             .intent = "so does one overwriting it through a second pointer to the object",
+             .dataRace = 2,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_starting_into_handle_before_its_join_race.c",
+             .intent = "a callee starting a thread into the handle before its join waits for that "
+                       "thread, and the first runs on",
+             .dataRace = 2,
+             .missingJoin = 1,
+             .threadArgumentEscape = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_refilling_handle_then_joining_by_nested_helper_race.c",
+             .intent = "so does one handing the handle it filled again to a function that joins it",
+             .dataRace = 2,
+             .missingJoin = 1,
+             .threadArgumentEscape = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_starting_another_thread_before_its_join_race.c",
+             .intent = "a thread the callee starts before its join runs beside the one it then joins",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_joining_on_one_path_before_its_restart_race.c",
+             .intent = "a callee joining on one path only leaves the first thread running on the "
+                       "other; that thread, never joined there and outliving main, unreported, is "
+                       "not pinned",
+             .dataRace = 2,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_restarting_without_joining_race.c",
+             .intent = "a callee starting into the handle without joining it leaves the first thread "
+                       "running; main outliving it, unreported, is not pinned",
+             .dataRace = 2,
+             .missingJoin = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_rewriting_handle_joined_then_restarted_by_callee_race.c",
+             .intent = "a thread replacing its own handle is not ended by the callee's join of it; "
+                       "that thread never joined, unreported, is not pinned",
+             .dataRace = 3,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_reporting_join_status_read_on_failure_race.c",
+             .intent = "a callee's join that failed ended nothing: main's read on that branch races "
+                       "with the thread; the race of run with itself, false (#253), is not pinned",
+             .dataRace = 1,
+             .threadArgumentEscape = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_swapped_and_joined_on_path_that_never_returns_race.c",
+             .intent = "the thread is taken to end at the callee's join alone: a function "
+                       "overwriting the handle and joining it on a path that exits waits for "
+                       "another; the missing join of the spare thread, false (#255), is not pinned",
+             .dataRace = 1,
+             .countsAreMinimums = true},
+            // --- ... unless the callee may change the handle before a join of it has waited ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_exit_path_helper_overwriting_then_joining_handle_race.c",
+             .intent = "a helper overwriting the handle on a path of the callee that exits joins "
+                       "another thread: what it writes runs beside the first; the race of run with "
+                       "itself (#256) and the spare's missing join (#255), false, are not pinned",
+             .dataRace = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_exit_path_overwriting_handle_joined_by_helper_race.c",
+             .intent = "so does a helper joining the handle the callee overwrote there; the same "
+                       "two false diagnostics are not pinned",
+             .dataRace = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_failed_join_path_helper_overwriting_then_joining_handle_race.c",
+             .intent = "so does one overwriting it past the callee's own join that failed; the "
+                       "same two false diagnostics are not pinned",
+             .dataRace = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_exit_path_publishing_handle_overwritten_by_thread_race.c",
+             .intent = "so does one joining a handle a thread overwrote through the address the "
+                       "callee published there; the race of run with itself (#256) and the spare's "
+                       "missing join, false, are not pinned",
+             .dataRace = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_exit_path_helper_overwriting_handle_through_outer_helper_race.c",
+             .intent = "nor is the thread followed through a function calling such a callee; the "
+                       "same two false diagnostics are not pinned",
+             .dataRace = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_exit_path_overwriting_handle_read_past_helper_join_race.c",
+             .intent = "the callee's own write of the handle is enough, the helper changing nothing; "
+                       "the same two false diagnostics are not pinned",
+             .dataRace = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_exit_path_overwriting_handle_past_join_of_other_handle_race.c",
+             .intent = "a join of another handle the object holds waited for another thread: a "
+                       "change past it still comes while the first runs; the same two false "
+                       "diagnostics are not pinned",
+             .dataRace = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_exit_path_helper_joining_other_handle_overwriting_handle_race.c",
+             .intent = "nor does a function joining that other handle before it overwrites this "
+                       "one cover its change; the same two false diagnostics are not pinned",
+             .dataRace = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_exit_path_helper_joining_other_handle_then_joining_this_one_race.c",
+             .intent = "nor when that function itself calls the helper joining this handle, so "
+                       "that nothing the callee does past it is left to weigh; the same two false "
+                       "diagnostics are not pinned",
+             .dataRace = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_exit_path_overwriting_handle_past_join_of_other_object_race.c",
+             .intent = "nor does a join of another object's thread, made through another parameter "
+                       "with the handle at the same place in it; the same two false diagnostics "
+                       "are not pinned",
+             .dataRace = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_exiting_on_path_changing_nothing_no_fp.c",
+             .intent = "a callee exiting on a path where it changes nothing of the object still "
+                       "ends the first thread at its join"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_callee_changing_then_exiting_past_its_join_no_fp.c",
+             .intent = "so does one writing the object and exiting once its join has waited"},
+            // --- ... and taking a lock in that storage (#201) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_locking_first_field_of_its_storage_no_fp.c",
+             .intent = "a typed lock declared first in its handle's storage leaves the handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_locking_field_after_its_handle_no_fp.c",
+             .intent = "so does one past the handle, at a nonzero offset"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_trylocking_its_storage_no_fp.c",
+             .intent = "so does a trylock"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_rwlocking_its_storage_no_fp.c",
+             .intent = "so does a read-write lock, taken for writing and for reading"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_locking_its_storage_through_helper_no_fp.c",
+             .intent = "so does a lock helpers take in the whole object they are handed"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_locking_its_storage_through_lock_helper_no_fp.c",
+             .intent = "so does the typed lock handed to helpers locking what they are given"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_locking_nested_guard_through_helper_no_fp.c",
+             .intent = "a helper's lock in a guard nested past the handle lies where the guard does"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_threads_locking_their_storage_through_helper_no_fp.c",
+             .intent = "two threads taking the lock of the storage of both handles through a helper "
+                       "race on neither the lock nor what it guards"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_locking_local_storage_joined_by_helper_no_fp.c",
+             .intent = "a typed lock in a local storage joined through a helper leaves the handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_locking_its_storage_racing_on_value_race.c",
+             .intent = "data written under the lock still races with an unlocked read",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_locking_in_its_storage_and_replacing_handle_race.c",
+             .intent = "a thread taking a lock in its storage and replacing its handle there is not "
+                       "ended by a join of that handle",
+             .dataRace = 3,
+             .threadArgumentEscape = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_handing_its_lock_to_unknown_function_race.c",
+             .intent = "nor is one handing its lock's address to code the unit does not define",
+             .dataRace = 2,
+             .threadArgumentEscape = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "cpp_pthread_thread_waiting_with_predicate_replacing_handle_race.cpp",
+             .intent = "nor one whose wait runs a predicate, no lock operation, replacing the handle",
+             .dataRace = 3,
+             .racingSymbol = "_ZL6shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "cpp_pthread_thread_locking_std_mutex_in_its_storage_no_fp.cpp",
+             .intent = "a std::mutex beside a pthread handle leaves the handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "cpp_pthread_thread_trying_shared_mutex_in_its_storage_no_fp.cpp",
+             .intent = "so does a std::shared_mutex, tried and taken shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "cpp_thread_locking_std_mutex_beside_its_std_thread_no_fp.cpp",
+             .intent = "a std::mutex beside the std::thread joined through it leaves the thread"},
             // --- a thread whose entry reaches its spawn as a parameter (#123) ---
             {.path = "tests/fixtures/concurrency/data-race/data_race_entry_parameter.c",
              .intent = "a thread started on an entry handed as a parameter races with main",
@@ -4292,6 +5582,287 @@ namespace
              .intent = "a helper writing while its thread on a handed entry runs races with it",
              .dataRace = 1,
              .racingSymbol = "shared"},
+            // --- the object a thread on an entry handed as a parameter is handed (#235) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_entry_parameter_on_handed_object_race.c",
+             .intent = "a thread on a handed entry reaches the object its call hands it",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_entry_parameter_two_entries_two_objects_race.c",
+             .intent = "two calls of one helper keep each entry on the object they hand it",
+             .dataRace = 2},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_entry_parameter_on_handed_object_two_frames_race.c",
+             .intent = "an entry and an object handed on through two helpers stay together",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_entry_parameter_on_global_object_race.c",
+             .intent = "a thread on a handed entry reaches the global its helper hands it",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_entry_parameter_helper_writes_handed_object_race.c",
+             .intent = "a helper writing the object it hands its thread on a handed entry races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_entry_parameter_settled_by_two_launchers_race.c",
+             .intent = "entries settled a frame above the spawn keep the objects of their calls",
+             .dataRace = 2},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_entry_parameter_on_one_object_in_loop_race.c",
+             .intent = "two threads a loop starts through a helper on one object race",
+             .dataRace = 2},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_entry_parameter_handed_object_only_read_no_fp.c",
+             .intent = "a thread only reading the object its call hands it races with no read"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_entry_parameter_handed_object_joined_in_helper_no_fp.c",
+             .intent = "a helper joining its thread on a handed entry ends its use of the object"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_entry_started_directly_and_through_parameter_race.c",
+             .intent = "a direct spawn keeps its object when a call settles its entry on another; "
+                       "the self-race #239 tracks is not pinned",
+             .dataRace = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_entry_parameter_through_recursive_helper_race.c",
+             .intent = "an entry handed on through a recursive helper is settled at the outer call",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_called_directly_under_its_argument_lock_race.c",
+             .intent = "a direct call of a bound entry holds the lock of what it passes, which "
+                       "excludes neither the thread nor reader",
+             .dataRace = 2,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_also_run_through_local_pointer_race.c",
+             .intent = "a call through a copy of a handed entry's address runs it where no spawn "
+                       "names its object (#235)",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_also_run_by_helper_parameter_race.c",
+             .intent = "a helper calling the entry it is handed runs it where no spawn names its "
+                       "object (#235)",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_also_run_by_spawning_helper_race.c",
+             .intent = "a helper starting the entry it is handed and calling it too runs it on "
+                       "another object (#235)",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_also_run_through_table_race.c",
+             .intent = "a handed entry kept in a table may run wherever the table is read (#235)",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_also_started_on_unnamed_object_race.c",
+             .intent = "a handed entry also started on an object no call names is bound to none "
+                       "(#235)",
+             .dataRace = 2,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_also_started_through_five_helpers_race.c",
+             .intent = "a handed entry also started past the helpers followed is bound to none "
+                       "(#235)",
+             .dataRace = 2,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_also_started_through_five_helpers_after_two_race.c",
+             .intent = "a shorter way down to the same helpers, followed first, does not vouch "
+                       "for a handed entry started past the helpers followed (#235)",
+             .dataRace = 2,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_also_started_through_five_helpers_before_two_race.c",
+             .intent = "a shorter way down to the same helpers, followed last, does not vouch for "
+                       "a handed entry started past the helpers followed (#235)",
+             .dataRace = 2,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_started_by_recursion_swapping_objects_race.c",
+             .intent = "a recursion handing a handed entry back with another object settles it "
+                       "there too (#235)",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_started_by_recursion_rereading_object_race.c",
+             .intent = "a recursion handing itself the object it read settles a handed entry on "
+                       "no proven object (#235)",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_started_by_recursion_changing_one_object_race.c",
+             .intent = "a recursion handing a handed entry back as it found it for one spawn only "
+                       "is a helper more for the other (#235)",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_also_run_through_global_pointer_race.c",
+             .intent = "a handed entry's address stored in a global may be called wherever the "
+                       "global is read (#235)",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_also_handed_to_undefined_code_race.c",
+             .intent = "code the unit does not define may run a handed entry it is handed "
+                       "(#235)",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_also_started_through_ambiguous_copy_race.c",
+             .intent = "a copy that may hold a handed entry starts it where no call settles it "
+                       "(#235)",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_also_started_on_unnamed_object_a_helper_down_race.c",
+             .intent = "a helper handing an entry down to a spawn on an object no call names "
+                       "binds it to none (#235)",
+             .dataRace = 2,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_handed_through_local_copy_no_fp.c",
+             .intent = "a copy carrying a handed entry to its spawn leaves it bound (#235)"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_also_compared_no_fp.c",
+             .intent = "comparing a handed entry runs nothing and leaves it bound (#235)"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_handed_through_four_helpers_no_fp.c",
+             .intent = "an entry handed down as many helpers as are followed stays bound (#235)"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_handed_through_two_and_four_helpers_no_fp.c",
+             .intent = "an entry handed down two ways, each within the helpers followed, stays "
+                       "bound (#235)"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_also_started_on_object_from_five_frames_up_race.c",
+             .intent = "a handed entry also started on an object passed down past the callers "
+                       "followed is bound to none (#235)",
+             .dataRace = 2,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_started_on_object_from_four_frames_up_no_fp.c",
+             .intent = "an object passed down as many callers as are followed binds the entry "
+                       "(#235)"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handed_entry_started_on_object_passed_back_down_no_fp.c",
+             .intent = "an object a recursion passes back down binds the entry (#235)"},
+            // --- the object a thread reaches when its helper reads it out of the object the
+            // helper is handed (#242) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_race.c",
+             .intent = "a thread runs on the object its helper reads out of the one it is handed",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_entry_parameter_object_read_from_handed_object_race.c",
+             .intent = "a thread on a handed entry runs on the object read out of the handed one",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_pointing_to_itself_race.c",
+             .intent = "a field pointing back at the handed object keeps the thread on it",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_entry_parameter_object_read_from_handed_object_pointing_to_itself_race.c",
+             .intent = "a thread on a handed entry stays on the object its field points back at",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_last_store_race.c",
+             .intent = "the last store before the call is what the helper reads",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_two_frames_race.c",
+             .intent = "a read is settled through an outer helper that writes nothing first",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_store_after_call_race.c",
+             .intent = "a store after the call leaves what the helper read",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_member_of_handed_object_race.c",
+             .intent = "the field read is the member's own, not the outer object's",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_stored_on_one_path_race.c",
+             .intent = "a store on one path keeps the object passed, and its race",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_address_copied_race.c",
+             .intent = "a store through a copied address keeps the object passed",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_repointed_by_helper_race.c",
+             .intent = "a helper repointing the field before the call keeps the object passed",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_repointed_by_spawning_helper_race.c",
+             .intent = "a helper repointing the field before its read keeps the object passed",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_repointed_by_thread_race.c",
+             .intent = "a thread repointing the field while it is read keeps the object passed",
+             .dataRace = 2},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_repointed_in_loop_race.c",
+             .intent = "a helper repointing the field after its read, called in a loop, keeps "
+                       "the object passed; the threads racing with each other or with the call "
+                       "are not pinned",
+             .dataRace = 1,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_repointed_by_outer_helper_race.c",
+             .intent = "an outer helper repointing the field keeps the object passed",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_struct_copied_over_race.c",
+             .intent = "a struct copied over the object keeps the object passed",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_store_not_on_every_path_race.c",
+             .intent = "a store missing from one path keeps the object passed",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_own_address_read_back_race.c",
+             .intent = "the object's own address read back keeps the object passed",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_own_address_copied_out_race.c",
+             .intent = "the object copied out with its own address keeps the object passed",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_own_address_stored_at_unknown_place_race.c",
+             .intent = "the object's address stored where only the run knows keeps the object "
+                       "passed",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_written_at_unknown_place.c",
+             .intent = "a write where only the run knows keeps the object passed; the race on "
+                       "moved it misses is not pinned",
+             .dataRace = 0,
+             .countsAreMinimums = true},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_under_its_own_lock_race.c",
+             .intent = "a thread kept on the object passed takes no lock named after it",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_entry_parameter_object_read_from_handed_object_under_its_own_lock_race.c",
+             .intent = "a thread on a handed entry kept on the object passed two frames up takes "
+                       "no lock named after it",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_handed_object_under_its_own_lock_no_fp.c",
+             .intent = "a thread kept on the object passed accesses it under the lock named after "
+                       "it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_object_read_from_each_handed_element_race.c",
+             .intent = "threads kept on the elements passed are not exempt from racing with each "
+                       "other, a race attributed conservatively to the elements; their false "
+                       "races with the elements' other users are not pinned",
+             .dataRace = 2,
+             .countsAreMinimums = true},
             // --- a thread the copy of a std::thread argument starts (#200) ---
             {.path = "tests/fixtures/concurrency/data-race/"
                      "cpp_thread_argument_copy_starts_thread_joined_race.cpp",
@@ -5530,16 +7101,56 @@ namespace
         return ok;
     }
 
-    bool testFixtureExpectationTable()
+    /// The part of the suite one process runs, so that CTest can run the parts in parallel.
+    /// Shard `index` of `count` runs the tests, then the fixture rows, whose position is `index`
+    /// modulo `count`: the shards of one count run each of them exactly once between them.
+    struct Shard
     {
-        bool ok = true;
-        for (const FixtureExpectation& expectation : fixtureExpectations())
+        std::size_t index = 0;
+        std::size_t count = 1;
+
+        [[nodiscard]] bool runs(std::size_t position) const
         {
-            if (expectation.expectCompileFailure)
+            return position % count == index;
+        }
+    };
+
+    bool parseCount(std::string_view text, std::size_t& value)
+    {
+        const char* const end = text.data() + text.size();
+        const auto [stop, error] = std::from_chars(text.data(), end, value);
+        return error == std::errc{} && stop == end;
+    }
+
+    /// Reads `[<shard index> <shard count>]`; without them, the whole suite. Anything else, a
+    /// count of zero or an index past the count included, is refused rather than run as a shard
+    /// that would check nothing and pass.
+    std::optional<Shard> parseShard(int argc, char** argv)
+    {
+        if (argc == 1)
+            return Shard{};
+
+        Shard shard;
+        if (argc != 3 || !parseCount(argv[1], shard.index) || !parseCount(argv[2], shard.count) ||
+            shard.index >= shard.count)
+            return std::nullopt;
+        return shard;
+    }
+
+    /// Checks the rows of the table `shard` runs, and counts them in `checkedRows`.
+    bool testFixtureExpectationTable(const Shard& shard, std::size_t& checkedRows)
+    {
+        const std::vector<FixtureExpectation>& expectations = fixtureExpectations();
+        bool ok = true;
+        for (std::size_t row = 0; row < expectations.size(); ++row)
+        {
+            const FixtureExpectation& expectation = expectations[row];
+            if (!shard.runs(row) || expectation.expectCompileFailure)
                 continue;
 
             ok = checkFixtureExpectation(expectation) && ok;
             ok = checkEveryRuleAloneMatchesAllRules(expectation) && ok;
+            ++checkedRows;
         }
 
         return ok;
@@ -5682,61 +7293,95 @@ namespace
     }
 } // namespace
 
-int main()
+int main(int argc, char** argv)
 {
-    bool ok = true;
+    const std::optional<Shard> shard = parseShard(argc, argv);
+    if (!shard.has_value())
+    {
+        std::cerr << "usage: coretrace_concurrency_analysis_tests [<shard index> <shard count>]\n";
+        return 2;
+    }
 
-    ok = testDataRaceBasicIsReported() && ok;
-    ok = testEveryRuleIsDescribedThroughThePublicApi() && ok;
-    ok = testDataRaceBasicReportsDirectAliasHighConfidence() && ok;
-    ok = testAtomicVsNonAtomicReportsSharedState() && ok;
-    ok = testMemberPointerCallsKeepTheirOwnContext() && ok;
-    ok = testEntriesOrderedElsewhereStillRaceFirstAgainstSecond() && ok;
-    ok = testMemberPointerResolverRefusesAnAdjustment() && ok;
-    ok = testJoinSummariesKeepTheirOffsets() && ok;
-    ok = testArgumentEffectsTellWritesFromKeeping() && ok;
-    ok = testClassDataRaceReportsGlobalCounter() && ok;
-    ok = testSharedObjectByRefReportsGlobalCounter() && ok;
-    ok = testMutexProtectedFixtureHasNoDiagnostics() && ok;
-    ok = testTwoGlobalFixtureOnlyReportsRacySymbol() && ok;
-    ok = testThreadLocalClassHasNoDiagnostics() && ok;
-    ok = testMoveSemanticsRaceUsesUserLocations() && ok;
-    ok = testCallsiteLockProtectedHelperHasNoRace() && ok;
-    ok = testAliasGlobalPointerReportsLowConfidenceRace() && ok;
-    ok = testAliasAmbiguousPointerHasNoFalsePositive() && ok;
-    ok = testUnprotectedCallsiteHelperReportsRace() && ok;
-    ok = testPartialCallsiteLockReportsRace() && ok;
-    ok = testNestedCallsiteLockProtectedHelperHasNoRace() && ok;
-    ok = testPThreadJoinAllHasNoMissingJoin() && ok;
-    ok = testPThreadDetachAllHasNoMissingJoin() && ok;
-    ok = testPThreadHandlePointerJoinHasNoMissingJoin() && ok;
-    ok = testStdThreadJoinHasNoMissingJoin() && ok;
-    ok = testStdThreadMoveJoinHasNoMissingJoin() && ok;
-    ok = testMissingJoinBasicReportsOutstandingPThread() && ok;
-    ok = testMissingJoinDetachMixReportsOnlyOutstandingThread() && ok;
-    ok = testPThreadJoinMixReportsOnlyUnresolvedHandle() && ok;
-    ok = testStdThreadMissingJoinReportsJoinableHandle() && ok;
-    ok = testDetachedStdThreadFixtureHasNoMissingJoin() && ok;
-    ok = testDeadlockBasicReportsLockOrderCycle() && ok;
-    ok = testRecursiveDeadlockReportsReacquiredLock() && ok;
-    ok = testHelperOrderReportedWhereTaken() && ok;
-    ok = testConsistentLockOrderHasNoDeadlock() && ok;
-    ok = testOppositeLockOrderOutsideThreadsHasNoDeadlock() && ok;
-    ok = testIndependentLocksHaveNoDeadlock() && ok;
-    ok = testLockOrderSearchLimitIsANoticeNotAFinding() && ok;
-    ok = testCompleteLockOrderSearchGivesNoNotice() && ok;
-    ok = testOwnerAccessToLocalObjectNamesSharedObjectNotGlobal() && ok;
-    ok = testOwnerAccessToGlobalObjectStillNamesGlobal() && ok;
-    ok = testDefaultOptionsEnableEveryAvailableRule() && ok;
-    ok = testAccessCountsDistinguishNotComputedFromZero() && ok;
-    ok = testOptimizationRequestDoesNotChangeFindings() && ok;
-    ok = testFixtureExpectationTable() && ok;
-    ok = testTrackedMissingJoinsExcuseOnlyWhatTheyName() && ok;
-    ok = testEveryConcurrencyFixtureIsCovered() && ok;
+    using Test = bool (*)();
+    constexpr Test kTests[] = {
+        testDataRaceBasicIsReported,
+        testEveryRuleIsDescribedThroughThePublicApi,
+        testDataRaceBasicReportsDirectAliasHighConfidence,
+        testAtomicVsNonAtomicReportsSharedState,
+        testMemberPointerCallsKeepTheirOwnContext,
+        testEntriesOrderedElsewhereStillRaceFirstAgainstSecond,
+        testEntryParameterThreadsKeepTheObjectOfTheirCall,
+        testThreadsOnAPointerReadOutOfAHandedObjectRunOnWhatItHolds,
+        testRestartedThreadsRaceWithMainAndNotWithTheJoinedOne,
+        testThreadWhoseHandleACalleeFillsAgainOutlivesLaterJoinsOfIt,
+        testThreadJoinedByACalleeBeforeItsRestartEndsAtThatJoinAlone,
+        testThreadOutlivesAJoinPastAChangeOfItsHandleOnAPathThatNeverReturns,
+        testThreadHandedItsStorageStillRacesFirstAgainstSecond,
+        testMemberPointerResolverRefusesAnAdjustment,
+        testJoinSummariesKeepTheirOffsets,
+        testArgumentEffectsTellWritesFromKeeping,
+        testLocksInHandleStorageLeaveTheHandleOnlyWhenTyped,
+        testClassDataRaceReportsGlobalCounter,
+        testSharedObjectByRefReportsGlobalCounter,
+        testMutexProtectedFixtureHasNoDiagnostics,
+        testTwoGlobalFixtureOnlyReportsRacySymbol,
+        testThreadLocalClassHasNoDiagnostics,
+        testMoveSemanticsRaceUsesUserLocations,
+        testCallsiteLockProtectedHelperHasNoRace,
+        testAliasGlobalPointerReportsLowConfidenceRace,
+        testAliasAmbiguousPointerHasNoFalsePositive,
+        testUnprotectedCallsiteHelperReportsRace,
+        testPartialCallsiteLockReportsRace,
+        testNestedCallsiteLockProtectedHelperHasNoRace,
+        testPThreadJoinAllHasNoMissingJoin,
+        testPThreadDetachAllHasNoMissingJoin,
+        testPThreadHandlePointerJoinHasNoMissingJoin,
+        testStdThreadJoinHasNoMissingJoin,
+        testStdThreadMoveJoinHasNoMissingJoin,
+        testMissingJoinBasicReportsOutstandingPThread,
+        testMissingJoinDetachMixReportsOnlyOutstandingThread,
+        testPThreadJoinMixReportsOnlyUnresolvedHandle,
+        testStdThreadMissingJoinReportsJoinableHandle,
+        testDetachedStdThreadFixtureHasNoMissingJoin,
+        testDeadlockBasicReportsLockOrderCycle,
+        testRecursiveDeadlockReportsReacquiredLock,
+        testHelperOrderReportedWhereTaken,
+        testKeptObjectLockIsNoGate,
+        testEachRunOfABoundEntryTakesItsOwnOrders,
+        testHandedEntryRunElsewhereIsBoundToNothing,
+        testProgramIndexCountsEachUnitOnce,
+        testConsistentLockOrderHasNoDeadlock,
+        testOppositeLockOrderOutsideThreadsHasNoDeadlock,
+        testIndependentLocksHaveNoDeadlock,
+        testLockOrderSearchLimitIsANoticeNotAFinding,
+        testCompleteLockOrderSearchGivesNoNotice,
+        testOwnerAccessToLocalObjectNamesSharedObjectNotGlobal,
+        testOwnerAccessToGlobalObjectStillNamesGlobal,
+        testDefaultOptionsEnableEveryAvailableRule,
+        testAccessCountsDistinguishNotComputedFromZero,
+        testOptimizationRequestDoesNotChangeFindings,
+        testTrackedMissingJoinsExcuseOnlyWhatTheyName,
+        testEveryConcurrencyFixtureIsCovered,
+    };
+
+    bool ok = true;
+    std::size_t testsRun = 0;
+    for (std::size_t position = 0; position < std::size(kTests); ++position)
+    {
+        if (!shard->runs(position))
+            continue;
+
+        ok = kTests[position]() && ok;
+        ++testsRun;
+    }
+
+    std::size_t fixturesChecked = 0;
+    ok = testFixtureExpectationTable(*shard, fixturesChecked) && ok;
 
     if (!ok)
         return 1;
 
-    std::cout << "[PASS] concurrency analysis tests\n";
+    std::cout << "[PASS] concurrency analysis tests, shard " << shard->index << " of "
+              << shard->count << ": " << testsRun << " tests, " << fixturesChecked << " fixtures\n";
     return 0;
 }
