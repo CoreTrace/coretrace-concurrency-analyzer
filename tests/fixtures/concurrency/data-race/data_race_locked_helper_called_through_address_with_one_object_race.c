@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // A helper whose address is taken, called through it with one object for both parameters, reads
-// shared after its own join. The thread replaces its handle under the lock every join reads the
-// handle under, so the handle itself does not race (#241).
+// shared after its own join. The thread swaps its handle and the spare's under the lock every join
+// reads the handles under, so neither handle races, and then signals. A join of the thread waits
+// for the signal before reading the handle: when the thread holds the handle's object, the join
+// ends the spare, and the final join of the spare's handle ends the thread (#241).
 // Expected: work's read of shared after its join races with rewriting, and nothing else.
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stddef.h>
 
 struct Task
@@ -16,6 +19,7 @@ struct Task
 
 static int shared;
 static pthread_mutex_t handles = PTHREAD_MUTEX_INITIALIZER;
+static atomic_int swapped;
 
 static void* idle(void* argument)
 {
@@ -27,13 +31,18 @@ static void* rewriting(void* argument)
     struct Task* task = argument;
     pthread_mutex_lock(&handles);
     task->thread = task->spare;
+    task->spare = pthread_self();
     pthread_mutex_unlock(&handles);
+    atomic_store_explicit(&swapped, 1, memory_order_release);
     shared += 1;
     return NULL;
 }
 static int work(struct Task* task, struct Task* other)
 {
     pthread_create(&task->thread, NULL, rewriting, other);
+    while (!atomic_exchange_explicit(&swapped, 0, memory_order_acquire))
+    {
+    }
     {
         pthread_mutex_lock(&handles);
         pthread_t joined = task->thread;
@@ -53,6 +62,11 @@ int main(void)
     work(&task, &other);
     call(&task, &task);
     int seen = 0;
-    pthread_join(task.spare, NULL);
+    {
+        pthread_mutex_lock(&handles);
+        pthread_t spare = task.spare;
+        pthread_mutex_unlock(&handles);
+        pthread_join(spare, NULL);
+    }
     return seen;
 }

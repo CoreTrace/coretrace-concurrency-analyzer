@@ -949,13 +949,13 @@ namespace
     }
 
     /// A helper starts a thread into the handle of its first parameter on its second, joins it and
-    /// reads shared; the thread installs the spare's handle in place of its own, under the lock the
-    /// helper reads the handle under before joining, so the handle itself does not race. Another
-    /// unit calls the helper, and only that unit shows what the call hands it: the unit defining the
-    /// helper reads it from the facts the other one reports, and is analysed a second time with
-    /// them. Handed one object for both parameters, the helper's join may wait for the spare, and
-    /// its read races with the thread, which is all that is reported; handed two, the join ends the
-    /// thread and nothing is (#241).
+    /// reads shared; the thread swaps its handle and the spare's, under the lock every join reads
+    /// the handles under, so neither handle races, and signals before the helper reads the handle.
+    /// Another unit calls the helper, and only that unit shows what the call hands it: the unit
+    /// defining the helper reads it from the facts the other one reports, and is analysed a second
+    /// time with them. Handed one object for both parameters, the helper's join ends the spare, and
+    /// its read races with the thread, which the caller joins last: that race is all that is
+    /// reported. Handed two, the join ends the thread and nothing is (#241).
     bool testHelperCalledByAnotherUnitOnOneObjectOutlivesItsJoin()
     {
         const std::string_view fixture = "own-handle-helper-defined-in-another-unit";
@@ -969,7 +969,7 @@ namespace
         bool ok =
             assertTrue(oneObject->diagnostics.size() == 1 &&
                            racesOn(*oneObject, "shared") ==
-                               std::vector<std::string>{"main.c:rewriting:27 ~ main.c:work:38"},
+                               std::vector<std::string>{"main.c:rewriting:32 ~ main.c:work:46"},
                        "the helper's read past its join races with the thread when another "
                        "unit hands it one object for both parameters, and nothing else");
         ok = assertTrue(twoObjects->diagnostics.empty(),
@@ -1012,10 +1012,10 @@ namespace
     /// The handle lies in a global, and the thread is handed a pointer read from another global,
     /// which a function of another unit sets. The unit of the thread keeps no global's address:
     /// only the other unit tells, in the facts it reports, that the global of the handle has its
-    /// address kept, so that the pointer may designate it and the thread replace its handle, which
-    /// it does under the lock main reads the handle under before joining. The race past main's
-    /// join is then found, and nothing else; when the other unit keeps another global's address,
-    /// nothing races (#241).
+    /// address kept, so that the pointer may designate it and the thread swap its handle and the
+    /// spare's, which it does under the lock main reads them under, signalling before main reads
+    /// the handle. The race past main's join is then found, and nothing else; when the other unit
+    /// keeps another global's address, nothing races (#241).
     bool testGlobalWhoseAddressAnotherUnitKeepsMayBeHandedToItsThread()
     {
         const std::string_view fixture = "own-handle-global-kept-by-another-unit";
@@ -1029,7 +1029,7 @@ namespace
         bool ok =
             assertTrue(holder->diagnostics.size() == 1 &&
                            racesOn(*holder, "shared") ==
-                               std::vector<std::string>{"main.c:main:45 ~ main.c:rewriting:32"},
+                               std::vector<std::string>{"main.c:main:53 ~ main.c:rewriting:37"},
                        "main's read past its join races with the thread when another unit "
                        "keeps the address of the handle's global, and nothing else");
         ok = assertTrue(other->diagnostics.empty(),
