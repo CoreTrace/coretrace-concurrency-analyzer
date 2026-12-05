@@ -1038,6 +1038,45 @@ namespace
         return ok;
     }
 
+    /// The single-unit fixture whose helper restarts the thread on the pointer a global holds,
+    /// which a function the unit only declares may set to the handle's object, run with the unit
+    /// defining both, which does: the program that runs. The thread then swaps its handle and the
+    /// spare's, and the race past main's join is found, and nothing else (#241).
+    bool testLocalWhoseAddressAnotherUnitKeepsMayBeHandedToItsThread()
+    {
+        struct Program
+        {
+            std::string unit;
+            int read = 0;
+            int write = 0;
+        };
+        bool ok = true;
+        for (const Program& program : std::vector<Program>{
+                 {"data_race_locked_handle_undefined_function_may_keep_address_race.c", 81, 45},
+             })
+        {
+            const std::string& unit = program.unit;
+            const std::string singleUnitFixture = "../../concurrency/data-race/" + unit;
+            const std::optional<DiagnosticReport> report = analyzeProject(
+                "own-handle-local-kept-by-another-unit", {singleUnitFixture, "keeper.c"});
+            if (!assertTrue(report.has_value(), unit + " and keeper.c compile"))
+            {
+                ok = false;
+                continue;
+            }
+            const std::string expected = unit + ":main:" + std::to_string(program.read) + " ~ " +
+                                         unit + ":rewriting:" + std::to_string(program.write);
+            ok = assertTrue(
+                     report->diagnostics.size() == 1 &&
+                         racesOn(*report, "shared") == std::vector<std::string>{expected},
+                     "main's read past its join in " + unit +
+                         " races with the thread when another unit keeps the address of "
+                         "main's task in the global the thread is handed, and nothing else") &&
+                 ok;
+        }
+        return ok;
+    }
+
     /// A helper defined in a header races with the thread it starts, and both units run their own
     /// copy: main's initial thread one, the thread main starts the other. Each unit finds the race
     /// inside the helper, which the program has once: the project reports it once, beside main's
@@ -1298,6 +1337,9 @@ namespace
              .compileArgs = cxx},
             {.units = {"own-handle-global-kept-by-another-unit/main.c",
                        "own-handle-global-kept-by-another-unit/publish_holder.c"}},
+            {.units = {"../concurrency/data-race/"
+                       "data_race_locked_handle_undefined_function_may_keep_address_race.c",
+                       "own-handle-local-kept-by-another-unit/keeper.c"}},
             {.units = {"own-handle-inline-helper-in-two-units/main_calls_only_helper.cpp",
                        "own-handle-inline-helper-in-two-units/helper_one_object.cpp"},
              .compileArgs = cxx},
@@ -2005,6 +2047,7 @@ int main()
     ok = testHelperCalledByAnotherUnitOnOneObjectOutlivesItsJoin() && ok;
     ok = testInlineHelperOnOneObjectOutlivesItsJoinWhereverItIsCopied() && ok;
     ok = testGlobalWhoseAddressAnotherUnitKeepsMayBeHandedToItsThread() && ok;
+    ok = testLocalWhoseAddressAnotherUnitKeepsMayBeHandedToItsThread() && ok;
     ok = testRaceTwoUnitsReachThroughTheirCopiesIsReportedOnce() && ok;
     ok = testInlineHelperHandedOneObjectByTheOtherUnitOutlivesItsJoin() && ok;
     ok = testFunctionAnotherUnitsInitialThreadCallsRunsOnThatThread() && ok;

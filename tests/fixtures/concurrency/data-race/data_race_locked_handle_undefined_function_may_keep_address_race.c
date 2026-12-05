@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// A helper restarts the thread on the pointer a global holds, which a function this unit does not
-// define may set to the handle's object. The thread swaps its handle and the spare's under the lock
-// every join reads the handles under, so neither handle races, and then signals. A join of the
-// thread waits for the signal before reading the handle: when the thread holds the handle's object,
-// the join ends the spare, and the final join of the spare's handle ends the thread (#241).
+// A helper restarts the thread on the pointer the global registry holds, which a function this unit
+// does not define may set to the handle's object: the unit keeper.c of the project fixture
+// own-handle-local-kept-by-another-unit defines both, and does. The thread swaps its handle and the
+// spare's under the lock every join reads the handles under, so neither handle races, and then
+// signals. A join of the thread waits for the signal before reading the handle: when the thread
+// holds the handle's object, the join ends the spare, and the final join of the spare's handle ends
+// the thread (#241).
 // Expected: main's read of shared after its join races with rewriting, and nothing else.
 #include <pthread.h>
 #include <stdatomic.h>
@@ -20,7 +22,7 @@ struct Task
 static int shared;
 static pthread_mutex_t handles = PTHREAD_MUTEX_INITIALIZER;
 static atomic_int swapped;
-static struct Task* registry;
+extern struct Task* registry;
 
 static void* idle(void* argument)
 {

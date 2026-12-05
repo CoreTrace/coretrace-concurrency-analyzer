@@ -890,7 +890,7 @@ namespace
             {"data_race_locked_handle_callee_keeps_address_before_creation_race.c",
              {"main:77 ~ rewriting:43"}},
             {"data_race_locked_handle_undefined_function_may_keep_address_race.c",
-             {"main:79 ~ rewriting:43"}},
+             {"main:81 ~ rewriting:45"}},
             {"data_race_locked_handle_address_in_local_written_twice_race.c",
              {"main:78 ~ rewriting:42"}},
             {"data_race_locked_handle_address_returned_by_function_race.c",
