@@ -909,6 +909,14 @@ namespace
              {"rewriting:37 ~ work:52"}},
             {"data_race_locked_function_called_through_global_pointer_with_one_object_race.c",
              {"rewriting:38 ~ work:53"}},
+            {"data_race_locked_handle_read_in_parameter_thread_handed_global_pointer_race.c",
+             {"rewriting:39 ~ start:62"}},
+            {"data_race_locked_handle_global_read_twice_around_its_write_race.c",
+             {"rewriting_next:39 ~ start:59"}},
+            {"data_race_locked_handle_callee_writes_parameter_object_before_reading_it_race.c",
+             {"rewriting:38 ~ start:61"}},
+            {"data_race_locked_handle_caller_writes_parameter_object_before_the_call_race.c",
+             {"rewriting:38 ~ start:60"}},
             {"data_race_function_address_in_unread_local_aliasing_parameters_race.c",
              {"rewriting:30 ~ work:38", "rewriting:31 ~ work:39"}},
         };
@@ -5729,6 +5737,9 @@ define void @volatile_start() {
                      "data_race_restart_after_join_reads_pointer_joined_thread_left_no_fp.c",
              .intent = "so is one read after joining a thread that writes elsewhere in the "
                        "object"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_join_result_written_into_field_read_next_no_fp.c",
+             .intent = "but not one a join writes the thread's result into"},
             // --- a handle filled once on either branch of a recursion ---
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_recursion_starting_once_on_either_branch_no_fp.c",
@@ -5803,6 +5814,24 @@ define void @volatile_start() {
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_locked_function_called_through_global_pointer_with_one_object_race.c",
              .intent = "a call through an address kept in a global may hand it anything",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_read_in_parameter_thread_handed_global_pointer_race.c",
+             .intent = "what a caller left in a parameter's object and a pointer read from a "
+                       "global are one object when a caller makes them so",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_global_read_twice_around_its_write_race.c",
+             .intent = "two reads of a global around a write to it are two pointers",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_callee_writes_parameter_object_before_reading_it_race.c",
+             .intent = "a read of a parameter's object after the function writes it is not "
+                       "what the caller left",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_caller_writes_parameter_object_before_the_call_race.c",
+             .intent = "nor after the caller writes its own parameter's object before the call",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_function_address_in_unread_local_aliasing_parameters_race.c",
