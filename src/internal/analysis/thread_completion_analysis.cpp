@@ -27,6 +27,7 @@
 #include <llvm/IR/Operator.h>
 #include <llvm/Support/CheckedArithmetic.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <iterator>
 #include <limits>
@@ -980,6 +981,98 @@ namespace ctrace::concurrency::internal::analysis
             std::optional<std::int64_t> readAt;
         };
 
+        /// The values the global `cell` may hold when a pointer is read from it whole: its
+        /// initializer and every value stored into it. Only for a cell no other unit can name
+        /// and whose address this unit uses for nothing but reading it and storing a pointer into
+        /// it, so that no write to it goes unseen; nothing otherwise.
+        std::optional<std::vector<const llvm::Value*>>
+        staticCellValues(const llvm::GlobalVariable& cell)
+        {
+            if (!cell.hasLocalLinkage() || !cell.hasDefinitiveInitializer() ||
+                !cell.getValueType()->isPointerTy())
+                return std::nullopt;
+            std::vector<const llvm::Value*> values{cell.getInitializer()};
+            for (const llvm::Use& use : cell.uses())
+            {
+                const llvm::User* user = use.getUser();
+                if (llvm::isa<llvm::LoadInst>(user) || llvm::isa<llvm::ICmpInst>(user))
+                    continue;
+                const auto* store = llvm::dyn_cast<llvm::StoreInst>(user);
+                if (store == nullptr || use.getOperandNo() != store->getPointerOperandIndex() ||
+                    !store->getValueOperand()->getType()->isPointerTy())
+                    return std::nullopt;
+                values.push_back(store->getValueOperand());
+            }
+            return values;
+        }
+
+        /// Whether `value`, a pointer stored into a static cell, may be based on `object`, a global
+        /// or a local or fresh allocation of the frame asking. Another global variable, a function
+        /// or a null is not, and neither is what the locals unoptimized code keeps a pointer in hold
+        /// unless the value stored there is. A parameter of a function no other unit can call, and
+        /// whose calls are all in sight, is so only when one of those calls passes a pointer that
+        /// may be, asked in turn a bounded number of frames up. Anything else may be.
+        bool storedMayBe(const llvm::Value& value, const llvm::Value& object,
+                         const llvm::DataLayout& layout, unsigned depth = 0)
+        {
+            constexpr unsigned kMaxCallerFrames = 4;
+            llvm::SmallVector<const llvm::Value*, 4> objects;
+            llvm::getUnderlyingObjects(&value, objects);
+            for (const llvm::Value* based : objects)
+            {
+                if (based == &object)
+                    return true;
+                if (const auto place = constantOffsetFrom(*based, 0, layout);
+                    place.has_value() && place->first != based)
+                {
+                    if (depth >= kMaxCallerFrames ||
+                        storedMayBe(*place->first, object, layout, depth + 1))
+                        return true;
+                    continue;
+                }
+                if (llvm::isa<llvm::GlobalVariable, llvm::Function, llvm::ConstantPointerNull,
+                              llvm::UndefValue>(based))
+                    continue;
+                const auto* parameter = llvm::dyn_cast<llvm::Argument>(based);
+                const llvm::Function* function =
+                    parameter != nullptr ? parameter->getParent() : nullptr;
+                const std::optional<std::vector<const llvm::CallBase*>> calls =
+                    function != nullptr && function->hasLocalLinkage() && depth < kMaxCallerFrames
+                        ? callsInSight(*function)
+                        : std::nullopt;
+                if (!calls.has_value())
+                    return true;
+                for (const llvm::CallBase* call : *calls)
+                {
+                    if (parameter->getArgNo() >= call->arg_size() ||
+                        storedMayBe(*call->getArgOperand(parameter->getArgNo()), object, layout,
+                                    depth + 1))
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        /// Whether a pointer read whole from a static cell, `read`, may be `object`, a global or a
+        /// local or fresh allocation of the frame asking: whether one of the values
+        /// `staticCellValues` lists for the cell may be based on it. Nothing for a read of
+        /// anything else.
+        std::optional<bool> staticCellMayHold(const llvm::Value& read, const llvm::Value& object)
+        {
+            const auto* load = llvm::dyn_cast<llvm::LoadInst>(&read);
+            const auto* cell = load != nullptr
+                                   ? llvm::dyn_cast<llvm::GlobalVariable>(load->getPointerOperand())
+                                   : nullptr;
+            if (cell == nullptr || !load->getType()->isPointerTy())
+                return std::nullopt;
+            const std::optional<std::vector<const llvm::Value*>> values = staticCellValues(*cell);
+            if (!values.has_value())
+                return std::nullopt;
+            const llvm::DataLayout& layout = load->getModule()->getDataLayout();
+            return std::any_of(values->begin(), values->end(), [&](const llvm::Value* value)
+                               { return storedMayBe(*value, object, layout); });
+        }
+
         /// Whether two objects, each the root of a pointer and known not to be the same value,
         /// may be one or overlap; a root with no object stands for a pointer read from memory or
         /// returned by a call. They are distinct only on proof. A function, a null or an
@@ -1042,6 +1135,13 @@ namespace ctrace::concurrency::internal::analysis
                 // What a caller left in a parameter's object is the caller's to name.
                 if (one == Named::ReadInParameter)
                     return Alias::AskCallers;
+                // A pointer read from a static cell is one of the values stored there. What a
+                // parameter designates may be any of them, which only its callers tell.
+                const llvm::Value* unnamed =
+                    first == firstRoot.object ? secondRoot.object : firstRoot.object;
+                if ((one == Named::Global || one == Named::Fresh) && unnamed != nullptr &&
+                    staticCellMayHold(*unnamed, *first) == false)
+                    return Alias::No;
                 if (kept.keeps(*first))
                     return Alias::Yes;
                 return one == Named::Parameter ? Alias::AskCallers : Alias::No;

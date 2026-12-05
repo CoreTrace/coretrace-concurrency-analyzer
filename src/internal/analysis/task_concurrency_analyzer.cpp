@@ -1539,16 +1539,16 @@ namespace ctrace::concurrency::internal::analysis
                 return false;
             }
 
-            /// What the judgment of an object's address knows of other units: nothing when the
-            /// unit is analysed alone, which takes its own code for the whole program; what the
-            /// program tells in a project; and, with `openWorld`, that another unit may keep the
-            /// address of any global it may name.
+            /// What the judgment of an object's address knows of other units: what the program
+            /// tells in a project. A unit analysed alone cannot tell what the others do with the
+            /// globals they may name, nor can a judgment made for every unit, with `openWorld`:
+            /// another unit may keep the address of any of them.
             [[nodiscard]] const GlobalAddressKeeping* globalsFor(bool openWorld) const
             {
                 static constexpr GlobalAddressKeeping kAnyKept{.assumeKept = true};
-                if (openWorld)
+                if (openWorld || program_ == nullptr)
                     return &kAnyKept;
-                return program_ != nullptr ? &globals_ : nullptr;
+                return &globals_;
             }
 
             /// Whether `call`, running `callee`, answers yes to one of `questions`, asked of the
