@@ -12,6 +12,7 @@
 
 namespace llvm
 {
+    class AllocaInst;
     class BasicBlock;
     class CallBase;
     class DataLayout;
@@ -51,6 +52,22 @@ namespace ctrace::concurrency::internal::analysis
     /// makes is read as that join, with `PThreadJoin` as its kind.
     [[nodiscard]] std::optional<JoinSuccess> joinSuccessOf(const llvm::CallBase& join,
                                                            CallKind kind);
+
+    /// Whether anything that may run before `at` in its function may write memory other than
+    /// the function's own locals: `at` included when a cycle brings it back.
+    [[nodiscard]] bool mayWriteOutsideLocalsBefore(const llvm::Instruction& at);
+
+    /// The pointer one store left in the `size` bytes `offset` bytes into `object`, a local of
+    /// the function making `call`, when `call` hands the local on. The local's address goes
+    /// nowhere but into its own bytes, never read back here, and to `call`: no instruction
+    /// unseen here, in this thread or another, can write it before the call. The store
+    /// covers those bytes exactly, comes ahead of `call` on every path, and no other write
+    /// to them can follow it before the call, which a cycle would bring back. Null otherwise.
+    [[nodiscard]] const llvm::Value* storedBefore(const llvm::AllocaInst& object,
+                                                  std::int64_t offset, std::uint64_t size,
+                                                  const llvm::CallBase& call,
+                                                  const llvm::DataLayout& layout,
+                                                  const llvm::DominatorTree& dominators);
 
     /// The value the pointer `address` is a constant number of bytes past, and that number,
     /// `extra` added: through the locals unoptimized code keeps a pointer in, as
