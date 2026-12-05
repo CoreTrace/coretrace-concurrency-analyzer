@@ -7,6 +7,7 @@
 #include "internal/analysis/held_member_analysis.hpp"
 #include "internal/analysis/parameter_footprints.hpp"
 #include "internal/analysis/thread_completion_analysis.hpp"
+#include "internal/ir_loader.hpp"
 #include "internal/diagnostics/diagnostic_catalog.hpp"
 
 #include <llvm/IR/Constants.h>
@@ -1034,6 +1035,96 @@ namespace
                             !written.all.readsAnything() && !written.unshown.writesAnything() &&
                             !written.handedOn,
                         "a value written under the lock is the only write, at its own place") &&
+             ok;
+        return ok;
+    }
+
+    /// Whether a thread is handed the storage of its own handle when the handle's object and the
+    /// pointer handed are two reads of one cell (#241). Two plain reads with nothing written
+    /// between them give one value: another thread writing the cell meanwhile would race. Two
+    /// atomic or volatile reads may give two, with no race, so the pointer handed may be the
+    /// handle's own address, which the thread then writes. No C or C++ source clang compiles reads
+    /// a pointer atomically, so the module is written by hand.
+    bool testTwoReadsOfOneCellAreOneObjectOnlyWhenPlain()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+target datalayout = "e-m:e-i64:64-n32:64-S128"
+%struct.Task = type { i32, i64, i64 }
+@current = internal global ptr null, align 8
+declare i32 @pthread_create(ptr, ptr, ptr, ptr)
+define internal ptr @valuing(ptr %task) {
+  store i32 1, ptr %task, align 8
+  ret ptr null
+}
+define void @plain_start() {
+  %task = load ptr, ptr @current, align 8
+  %handle = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 1
+  %handed = load ptr, ptr @current, align 8
+  %started = call i32 @pthread_create(ptr %handle, ptr null, ptr @valuing, ptr %handed)
+  ret void
+}
+define void @atomic_start() {
+  %task = load atomic ptr, ptr @current seq_cst, align 8
+  %handle = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 1
+  %handed = load atomic ptr, ptr @current seq_cst, align 8
+  %started = call i32 @pthread_create(ptr %handle, ptr null, ptr @valuing, ptr %handed)
+  ret void
+}
+define void @relaxed_start() {
+  %task = load atomic ptr, ptr @current monotonic, align 8
+  %handle = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 1
+  %handed = load atomic ptr, ptr @current monotonic, align 8
+  %started = call i32 @pthread_create(ptr %handle, ptr null, ptr @valuing, ptr %handed)
+  ret void
+}
+define void @volatile_start() {
+  %task = load volatile ptr, ptr @current, align 8
+  %handle = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 1
+  %handed = load volatile ptr, ptr @current, align 8
+  %started = call i32 @pthread_create(ptr %handle, ptr null, ptr @valuing, ptr %handed)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of two reads parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        const auto mayReplace = [&](llvm::StringRef start) -> std::optional<bool>
+        {
+            const llvm::Function* function = module->getFunction(start);
+            if (function == nullptr)
+                return std::nullopt;
+            for (const llvm::Instruction& instruction : llvm::instructions(*function))
+            {
+                const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+                if (call != nullptr &&
+                    classifier.classify(*call) == analysis::CallKind::PThreadCreate)
+                {
+                    const analysis::OwnHandleRewrite rewrite =
+                        analysis::ownHandleRewriteBy(*call, analysis::CallKind::PThreadCreate,
+                                                     analysis::entryNamedBy(*call), footprints);
+                    return rewrite.always || !rewrite.ifCallersAlias.empty();
+                }
+            }
+            return std::nullopt;
+        };
+
+        bool ok = assertTrue(mayReplace("plain_start") == std::optional<bool>(false),
+                             "two plain reads of one cell are one object, written past the handle");
+        ok = assertTrue(mayReplace("atomic_start") == std::optional<bool>(true),
+                        "two atomic reads of one cell may give the handle's own address") &&
+             ok;
+        ok = assertTrue(mayReplace("relaxed_start") == std::optional<bool>(true),
+                        "so may two relaxed ones") &&
+             ok;
+        ok = assertTrue(mayReplace("volatile_start") == std::optional<bool>(true),
+                        "so may two volatile ones") &&
              ok;
         return ok;
     }
@@ -7321,6 +7412,7 @@ int main(int argc, char** argv)
         testJoinSummariesKeepTheirOffsets,
         testArgumentEffectsTellWritesFromKeeping,
         testLocksInHandleStorageLeaveTheHandleOnlyWhenTyped,
+        testTwoReadsOfOneCellAreOneObjectOnlyWhenPlain,
         testClassDataRaceReportsGlobalCounter,
         testSharedObjectByRefReportsGlobalCounter,
         testMutexProtectedFixtureHasNoDiagnostics,
