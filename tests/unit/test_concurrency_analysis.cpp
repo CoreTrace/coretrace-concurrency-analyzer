@@ -5178,6 +5178,133 @@ namespace
              .threadArgumentEscape = 1,
              .racingSymbol = "shared"},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_storing_its_object_in_itself_joined_by_helper_no_fp.c",
+             .intent = "a thread storing its pointer in its own object hands the object to no "
+                       "one: a helper's join ends it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_storing_its_object_in_itself_read_before_join_race.c",
+             .intent = "though that store still races with a read before the join",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_thread_storing_its_object_in_global_peer_swaps_its_handle_"
+                     "race.c",
+             .intent = "a thread storing its pointer in a global may replace its own handle "
+                       "through it",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_whose_helper_stores_its_object_in_itself_joined_by_helper_"
+                     "no_fp.c",
+             .intent = "and so does a helper storing it there for the thread"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_thread_copying_its_stored_address_out_peer_swaps_its_"
+                     "handle_race.c",
+             .intent = "the address stored in the object escapes once its bytes are copied out",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_thread_whose_helper_copies_its_stored_address_out_race.c",
+             .intent = "by a helper of the thread",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_thread_copying_address_its_helper_stored_out_race.c",
+             .intent = "or by the thread, when a helper stored it",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_thread_reading_its_stored_address_as_number_race.c",
+             .intent = "or read back as a number",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_thread_exchanging_its_stored_address_out_race.c",
+             .intent = "or taken out by an atomic exchange",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_thread_handing_its_stored_address_to_undefined_copy_race.c",
+             .intent = "or copied by a function the unit does not define, keeping no pointer",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_thread_compare_exchanging_its_stored_address_out_race.c",
+             .intent = "or by a failed atomic compare-exchange",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_thread_copying_its_object_byte_by_byte_out_race.c",
+             .intent = "or byte by byte, at places a loop picks",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_thread_whose_helper_copies_its_object_byte_by_byte_out_"
+                     "race.c",
+             .intent = "by a helper of the thread",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_storing_its_global_object_in_itself_peer_swaps_handles_"
+                     "through_copy_race.c",
+             .intent = "the address stored in the object reaches any thread reaching the object: "
+                       "a global's hands it on",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_storing_its_object_in_itself_handed_to_peer_swapping_"
+                     "handles_race.c",
+             .intent = "and so does a local handed to another thread",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_storing_its_object_in_itself_kept_in_global_peer_swaps_"
+                     "handles_race.c",
+             .intent = "or a local whose address is kept in a global",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_storing_its_object_in_itself_creator_swaps_handles_through_"
+                     "copy_race.c",
+             .intent = "or a local whose creator reads the address back",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_storing_its_object_in_itself_creator_helper_swaps_handles_"
+                     "race.c",
+             .intent = "or a local whose creator rewrites the handle through a helper",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_storing_its_object_in_itself_creator_swaps_handles_in_"
+                     "place_race.c",
+             .intent = "or in place",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_storing_its_object_in_itself_creator_helper_starts_peer_on_"
+                     "it_race.c",
+             .intent = "or a local a helper of its creator starts another thread on",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_storing_its_object_in_itself_creator_helper_swaps_through_"
+                     "copy_race.c",
+             .intent = "or a local a helper of its creator reaches through the address",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_storing_its_object_in_itself_address_returned_by_creator_"
+                     "helper_race.c",
+             .intent = "or a local whose address a helper of its creator hands back to be kept",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_storing_its_object_in_itself_copied_out_by_creator_helper_"
+                     "race.c",
+             .intent = "or a local a helper of its creator copies the address out of",
+             .dataRace = 1,
+             .racingSymbol = "shared"},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_thread_restarted_by_external_helper_on_rewriting_entry_race.c",
              .intent = "a helper other units may call, handed an entry rewriting its handle, "
                        "leaves it running; its race with run #233 tracks is not pinned",
