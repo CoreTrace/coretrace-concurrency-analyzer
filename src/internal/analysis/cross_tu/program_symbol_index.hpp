@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include "internal/analysis/facts.hpp"
 #include "internal/analysis/ir_utils.hpp"
 #include "internal/analysis/lock_wrapper_summaries.hpp"
 #include "internal/analysis/thread_completion_analysis.hpp"
 
+#include <cstddef>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace llvm
 {
@@ -60,6 +65,32 @@ namespace ctrace::concurrency::internal::analysis
         /// unit defining it, another unit may run it. A function local to a unit is one per
         /// unit: its symbol names the unit's file.
         [[nodiscard]] bool appearsInSeveralUnits(const std::string& symbol) const;
+
+        /// What the calls units other than `unit` make to this function pass it. A unit reports
+        /// its calls to the functions it only declares, and to its copies of those another unit
+        /// may define too, as an inline function: the calls a unit makes to its own definition
+        /// are its own to judge (#241).
+        [[nodiscard]] std::vector<const CallArgumentAliasing*>
+        callsElsewhere(const std::string& symbol, std::size_t unit) const;
+
+        /// True when a unit other than `unit` uses this function's address otherwise than to
+        /// call it, so that it may call the function with anything where no call shows (#241).
+        [[nodiscard]] bool calledUnseenElsewhere(const std::string& symbol, std::size_t unit) const;
+
+        /// True when a unit other than `unit` calls this function, from where a call shows or not.
+        [[nodiscard]] bool calledElsewhere(const std::string& symbol, std::size_t unit) const;
+
+        /// The entries that may run where units other than `unit` call this function from their
+        /// initial thread, or nothing when none of them does: the function then runs on the
+        /// initial thread among those threads (#241).
+        [[nodiscard]] std::optional<ThreadEntrySet>
+        entriesWhereInitialThreadCallsElsewhere(const std::string& symbol, std::size_t unit) const;
+
+        /// The globals some unit keeps the address of where it can be read back (#241).
+        [[nodiscard]] const std::unordered_set<std::string>& globalsWithKeptAddress() const noexcept
+        {
+            return globalsWithKeptAddress_;
+        }
 
         /// True when some unit of the program starts a thread. A `fork` is judged against the
         /// whole program, not against the unit it happens to sit in: the unit that forks and the
@@ -125,6 +156,16 @@ namespace ctrace::concurrency::internal::analysis
         std::unordered_map<std::string, std::vector<ParameterLockEffect>> lockSummariesBySymbol_;
         std::unordered_set<std::string> resolvedHandleSymbols_;
         std::unordered_map<std::string, std::vector<JoinedParameter>> joiningHelpersBySymbol_;
+        struct UnitCall
+        {
+            std::size_t unit = 0;
+            CallArgumentAliasing call;
+        };
+        std::unordered_map<std::string, std::vector<UnitCall>> callsBySymbol_;
+        std::unordered_map<std::string, std::unordered_set<std::size_t>> unitsCallingUnseen_;
+        std::unordered_map<std::string, std::vector<std::pair<std::size_t, ThreadEntrySet>>>
+            initialThreadCallers_;
+        std::unordered_set<std::string> globalsWithKeptAddress_;
         bool reapsChildren_ = false;
     };
 } // namespace ctrace::concurrency::internal::analysis

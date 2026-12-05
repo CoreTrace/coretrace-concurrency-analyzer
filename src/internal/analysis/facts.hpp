@@ -513,6 +513,37 @@ namespace ctrace::concurrency::internal::analysis
         std::unordered_map<std::string, std::string> handleSymbolsByGroupId;
     };
 
+    /// What one call of this unit to a function another unit defines passes it, as far as the
+    /// objects its pointer arguments designate: what that unit needs to tell whether a thread
+    /// the function starts may be handed the storage of its own handle (#241). Arguments are
+    /// named by position; a pair or an argument no list names is one this unit proved apart.
+    struct CallArgumentAliasing
+    {
+        /// Two arguments a constant number of bytes into one object, and the bytes their types
+        /// give them when known.
+        struct SharedObject
+        {
+            unsigned first = 0;
+            unsigned second = 0;
+            std::int64_t firstOffset = 0;
+            std::int64_t secondOffset = 0;
+            std::optional<std::uint64_t> firstSize;
+            std::optional<std::uint64_t> secondSize;
+        };
+
+        /// The function called, by the id the other facts use.
+        std::string calleeFunctionId;
+        std::vector<SharedObject> sharedObjects;
+        /// The other pairs of arguments that may designate one object, smaller position first.
+        std::vector<std::pair<unsigned, unsigned>> mayAlias;
+        /// Arguments whose object a pointer read from memory or returned by a call may designate.
+        std::vector<unsigned> mayBeReadBack;
+        /// Arguments that may designate any global, and the globals, by program symbol, each of
+        /// the others may designate.
+        std::vector<unsigned> mayBeAnyGlobal;
+        std::vector<std::pair<unsigned, std::string>> mayBeGlobal;
+    };
+
     struct TUFacts
     {
         std::vector<SpawnFact> spawns;
@@ -543,6 +574,26 @@ namespace ctrace::concurrency::internal::analysis
         /// Handle group ids naming a global that this unit joins or detaches. A thread created
         /// in one unit and joined in another is resolved, and only the whole program sees it.
         std::unordered_set<std::string> resolvedGlobalHandleIds;
+        /// What this unit's calls to functions it only declares pass them, for the units that
+        /// define them (#241).
+        std::vector<CallArgumentAliasing> callArgumentAliasing;
+        /// Functions this unit only declares whose address it uses otherwise than to call them:
+        /// it may call them with anything, where no call shows (#241).
+        std::unordered_set<std::string> functionsCalledUnseen;
+        /// Functions this unit defines, other units may call, whose calls decided whether a
+        /// thread they start may replace its own handle: each was judged from the calls this
+        /// unit makes, and a call from another unit may change that (#241).
+        std::unordered_set<std::string> functionsJudgedFromTheirCalls;
+        /// Globals other units may name whose address this unit keeps where it can be read back,
+        /// and those it judged no unit keeps the address of, which another unit keeping it makes
+        /// this one analyse again, by program symbol (#241).
+        std::unordered_set<std::string> globalsWithKeptAddress;
+        std::unordered_set<std::string> globalsJudgedNotKept;
+        /// Functions another unit may define that this unit's initial thread calls, by function
+        /// id, each with the entries that may run at one of those calls, by program symbol. The
+        /// unit defining one runs it on the initial thread, among those threads, though it has
+        /// no caller there (#241).
+        std::unordered_map<std::string, ThreadEntrySet> initialThreadCallsToOtherUnits;
         std::unordered_map<std::string, ThreadEntrySet> reachableThreadEntriesByFunction;
         /// Locks whose runtime type or attributes allow recursive acquisition.
         std::unordered_set<std::string> recursiveLockIds;

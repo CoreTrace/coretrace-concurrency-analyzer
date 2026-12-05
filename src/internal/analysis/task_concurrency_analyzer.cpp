@@ -4,6 +4,7 @@
 #include "thread_completion_analysis.hpp"
 
 #include "concurrency_symbol_classifier.hpp"
+#include "cross_tu/program_symbol_index.hpp"
 #include "interprocedural_bindings.hpp"
 #include "ir_utils.hpp"
 #include "llvm_function_analysis_provider.hpp"
@@ -17,6 +18,7 @@
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/Dominators.h>
 #include <llvm/IR/Function.h>
+#include <llvm/IR/InstIterator.h>
 #include <llvm/IR/InstrTypes.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/IntrinsicInst.h>
@@ -53,6 +55,11 @@ namespace ctrace::concurrency::internal::analysis
         /// keeps descending into an object would otherwise name ever longer paths.
         // ponytail: fixed depth; follow recursive structures if deep object graphs need it.
         constexpr std::size_t kMaxHandleSteps = 16;
+
+        /// Bound on the callers followed up from a spawn to settle whether its thread is handed
+        /// the storage of its own handle.
+        // ponytail: fixed depth; a deeper chain of forwarding callers is taken to alias.
+        constexpr unsigned kMaxAliasFrames = 8;
 
         struct SpawnSite
         {
@@ -477,6 +484,48 @@ namespace ctrace::concurrency::internal::analysis
             return sites;
         }
 
+        /// The calls that may run `function`: those naming it, and those made through a local
+        /// written once with its address and only read to be called. Nothing when its address
+        /// goes anywhere else, from where it may be called with anything.
+        std::optional<std::vector<const llvm::CallBase*>>
+        callsInSight(const llvm::Function& function)
+        {
+            std::vector<const llvm::CallBase*> calls;
+            for (const llvm::Use& use : function.uses())
+            {
+                const llvm::User* user = use.getUser();
+                if (const auto* call = llvm::dyn_cast<llvm::CallBase>(user);
+                    call != nullptr && call->isCallee(&use))
+                {
+                    calls.push_back(call);
+                    continue;
+                }
+                const auto* store = llvm::dyn_cast<llvm::StoreInst>(user);
+                const auto* slot =
+                    store != nullptr && store->getValueOperand() == &function
+                        ? llvm::dyn_cast<llvm::AllocaInst>(store->getPointerOperand())
+                        : nullptr;
+                if (slot == nullptr)
+                    return std::nullopt;
+                for (const llvm::User* reader : slot->users())
+                {
+                    if (reader == store)
+                        continue;
+                    const auto* read = llvm::dyn_cast<llvm::LoadInst>(reader);
+                    if (read == nullptr)
+                        return std::nullopt;
+                    for (const llvm::Use& readUse : read->uses())
+                    {
+                        const auto* call = llvm::dyn_cast<llvm::CallBase>(readUse.getUser());
+                        if (call == nullptr || !call->isCallee(&readUse))
+                            return std::nullopt;
+                        calls.push_back(call);
+                    }
+                }
+            }
+            return calls;
+        }
+
         /// A handle a join can be matched on: no index the path leaves unknown, and not so deep
         /// that recursion built it.
         bool isNameableHandle(std::string_view handle)
@@ -574,11 +623,21 @@ namespace ctrace::concurrency::internal::analysis
         {
             std::string entryFunctionId;
             std::optional<std::string> handle;
+            /// Set for a thread the function starts itself, when only the objects a call passes
+            /// tell whether the thread may replace its own handle: the index of its spawn among
+            /// the function's. `handle` is then where the function holds it, and each call
+            /// settles whether its caller may name the thread by it.
+            std::optional<std::size_t> settledAtCall;
+            /// With `settledAtCall`: the function has joined the thread by every return unless
+            /// the thread replaced its handle, so only a call that lets it brings it out.
+            bool leavesOnlyRewritten = false;
 
             friend bool operator<(const ThreadInstance& lhs, const ThreadInstance& rhs)
             {
-                return std::tie(lhs.entryFunctionId, lhs.handle) <
-                       std::tie(rhs.entryFunctionId, rhs.handle);
+                return std::tie(lhs.entryFunctionId, lhs.handle, lhs.settledAtCall,
+                                lhs.leavesOnlyRewritten) < std::tie(rhs.entryFunctionId, rhs.handle,
+                                                                    rhs.settledAtCall,
+                                                                    rhs.leavesOnlyRewritten);
             }
 
             friend bool operator==(const ThreadInstance& lhs, const ThreadInstance& rhs) = default;
@@ -609,39 +668,52 @@ namespace ctrace::concurrency::internal::analysis
             return returns;
         }
 
+        /// Whether, in a project, another unit's initial thread calls `function`, which this unit
+        /// defines and no other: that unit reports the entries running at its calls (#241).
+        std::optional<ThreadEntrySet>
+        entriesWhereInitialThreadCallsElsewhere(const llvm::Function& function,
+                                                const ProgramSymbolIndex* program, std::size_t unit)
+        {
+            if (program == nullptr || function.isDeclaration() || function.hasLocalLinkage())
+                return std::nullopt;
+            return program->entriesWhereInitialThreadCallsElsewhere(programSymbol(function), unit);
+        }
+
+        /// The functions the initial thread runs: `main`, the functions another unit's initial
+        /// thread calls, and every function they call.
         std::unordered_set<std::string>
         collectRootTaskFunctions(const llvm::Module& module,
-                                 const std::vector<DirectCallSite>& directCallSites)
+                                 const std::vector<DirectCallSite>& directCallSites,
+                                 const ProgramSymbolIndex* program, std::size_t unit)
         {
             std::unordered_map<std::string, std::vector<std::string>> calleesByFunction;
             for (const DirectCallSite& site : directCallSites)
                 calleesByFunction[site.callerFunctionId].push_back(site.calleeFunctionId);
 
             std::unordered_set<std::string> rootTaskFunctions;
+            std::deque<std::string> queue;
             for (const llvm::Function& function : module)
             {
                 if (function.isDeclaration() ||
-                    functionId(function) != std::string(kProgramEntryFunction))
-                {
+                    (functionId(function) != std::string(kProgramEntryFunction) &&
+                     !entriesWhereInitialThreadCallsElsewhere(function, program, unit)))
                     continue;
-                }
+                if (rootTaskFunctions.insert(functionId(function)).second)
+                    queue.push_back(functionId(function));
+            }
+            while (!queue.empty())
+            {
+                const std::string current = std::move(queue.front());
+                queue.pop_front();
 
-                std::deque<std::string> queue{functionId(function)};
-                rootTaskFunctions.insert(functionId(function));
-                while (!queue.empty())
+                const auto calleesIt = calleesByFunction.find(current);
+                if (calleesIt == calleesByFunction.end())
+                    continue;
+
+                for (const std::string& calleeId : calleesIt->second)
                 {
-                    const std::string current = std::move(queue.front());
-                    queue.pop_front();
-
-                    const auto calleesIt = calleesByFunction.find(current);
-                    if (calleesIt == calleesByFunction.end())
-                        continue;
-
-                    for (const std::string& calleeId : calleesIt->second)
-                    {
-                        if (rootTaskFunctions.insert(calleeId).second)
-                            queue.push_back(calleeId);
-                    }
+                    if (rootTaskFunctions.insert(calleeId).second)
+                        queue.push_back(calleeId);
                 }
             }
 
@@ -660,13 +732,19 @@ namespace ctrace::concurrency::internal::analysis
                            const std::vector<DirectCallSite>& directCallSites,
                            const ThreadCompletionMap& completions,
                            const ConcurrencySymbolClassifier& classifier,
-                           LlvmFunctionAnalysisProvider& analyses, bool includeExternalEntries)
+                           LlvmFunctionAnalysisProvider& analyses,
+                           const ProgramSymbolIndex* program, std::size_t unit)
                 : directCallSites_(directCallSites), completions_(completions),
-                  classifier_(classifier), analyses_(analyses),
-                  includeExternalEntries_(includeExternalEntries),
+                  classifier_(classifier), analyses_(analyses), program_(program), unit_(unit),
+                  includeExternalEntries_(program != nullptr),
                   selfContainedConstructors_(selfContainedThreadConstructors(module, classifier)),
                   footprints_(classifier, module.getDataLayout())
             {
+                if (program_ != nullptr)
+                    globals_ = GlobalAddressKeeping{
+                        .keptElsewhere = &program_->globalsWithKeptAddress(),
+                        .judgedNotKept = &globalsJudgedNotKept_,
+                    };
                 for (const llvm::Function& function : module)
                 {
                     if (function.isDeclaration())
@@ -674,7 +752,7 @@ namespace ctrace::concurrency::internal::analysis
                     functionsById_.emplace(functionId(function), &function);
                     FunctionThreads& threads = functions_[&function];
                     threads.sites =
-                        collectLifecycleSites(function, classifier, includeExternalEntries);
+                        collectLifecycleSites(function, classifier, includeExternalEntries_);
                     threads.returns = normalReturns(function, analyses_.getDominatorTree(function));
                 }
 
@@ -730,9 +808,30 @@ namespace ctrace::concurrency::internal::analysis
                 cacheIntroductions();
             }
 
-            /// Settles what every function receives running from the calls made to it.
+            /// Settles what every function receives running from the calls made to it. A function
+            /// another unit's initial thread calls receives the threads that unit reports running
+            /// at those calls, without a handle this unit could name. Only the entries this unit
+            /// defines matter here, where their accesses are: another unit's entry runs code this
+            /// one does not hold, even when a static function of this one bears its name.
             void settleInheritance()
             {
+                std::unordered_map<std::string, std::string> definedBySymbol;
+                for (const auto& [function, data] : functions_)
+                    definedBySymbol.emplace(programSymbol(*function), functionId(*function));
+                for (const auto& [function, data] : functions_)
+                {
+                    const std::optional<ThreadEntrySet> entries =
+                        entriesWhereInitialThreadCallsElsewhere(*function, program_, unit_);
+                    if (!entries.has_value())
+                        continue;
+                    for (const std::string& symbol : *entries)
+                    {
+                        if (const auto entry = definedBySymbol.find(symbol);
+                            entry != definedBySymbol.end())
+                            inherited_[function].insert(
+                                ThreadInstance{entry->second, std::nullopt});
+                    }
+                }
                 bool changed = true;
                 while (changed)
                 {
@@ -884,6 +983,118 @@ namespace ctrace::concurrency::internal::analysis
             {
                 return !sitesOf(function).spawns.empty() ||
                        introducedByCalls_.contains(&function) || inherited_.contains(&function);
+            }
+
+            /// What the calls this unit makes to the functions another unit may define hand them,
+            /// for the units defining them, and those functions whose address goes where this unit
+            /// may call them with anything. Another unit defines the functions this one only
+            /// declares, and holds a copy of those this one defines but may share: an inline or a
+            /// weak function, or one defined elsewhere whose body this unit only sees. The library
+            /// calls the classifier knows start, join or lock what they are handed, which the other
+            /// analyses read: they are left out. What the function making a call is handed may
+            /// come from another unit too, so that another unit may call it with anything unless it
+            /// is local to this one.
+            void reportCallsToOtherUnits(const llvm::Module& module,
+                                         TaskConcurrencyResult& result) const
+            {
+                const llvm::DataLayout& layout = module.getDataLayout();
+                for (const llvm::Function& callee : module)
+                {
+                    const bool definedElsewhereToo = callee.isDeclarationForLinker() ||
+                                                     callee.hasLinkOnceLinkage() ||
+                                                     callee.hasWeakLinkage();
+                    if (!definedElsewhereToo || callee.isIntrinsic() || callee.use_empty())
+                        continue;
+                    const std::optional<std::vector<const llvm::CallBase*>> calls =
+                        callsInSight(callee);
+                    if (!calls.has_value())
+                    {
+                        result.functionsCalledUnseen.insert(functionId(callee));
+                        continue;
+                    }
+                    for (const llvm::CallBase* call : *calls)
+                    {
+                        if (classifier_.classify(*call) != CallKind::Unknown)
+                            continue;
+                        std::vector<unsigned> pointers;
+                        for (unsigned index = 0; index < call->arg_size(); ++index)
+                        {
+                            if (call->getArgOperand(index)->getType()->isPointerTy())
+                                pointers.push_back(index);
+                        }
+                        if (pointers.empty())
+                            continue;
+                        const llvm::Function& caller = *call->getFunction();
+                        const auto mayDesignateOne =
+                            [&](const llvm::Value& first, const llvm::Value* second)
+                        {
+                            const OwnHandleRewrite verdict = pointersMayDesignateOneObject(
+                                first, second, layout, footprints_, globalsFor(/*openWorld=*/true));
+                            return verdict.always ||
+                                   someCallMakesAlias(caller, verdict.ifCallersAlias, 0,
+                                                      /*openWorld=*/true);
+                        };
+                        CallArgumentAliasing summary{.calleeFunctionId = functionId(callee)};
+                        for (std::size_t one = 0; one < pointers.size(); ++one)
+                        {
+                            const llvm::Value& first = *call->getArgOperand(pointers[one]);
+                            for (std::size_t other = one + 1; other < pointers.size(); ++other)
+                            {
+                                const llvm::Value& second = *call->getArgOperand(pointers[other]);
+                                if (const std::optional<PlacesInOneObject> shared =
+                                        placesInOneObject(first, second, layout))
+                                    summary.sharedObjects.push_back(
+                                        {.first = pointers[one],
+                                         .second = pointers[other],
+                                         .firstOffset = shared->first,
+                                         .secondOffset = shared->second,
+                                         .firstSize = shared->firstSize,
+                                         .secondSize = shared->secondSize});
+                                else if (mayDesignateOne(first, &second))
+                                    summary.mayAlias.emplace_back(pointers[one], pointers[other]);
+                            }
+                            if (mayDesignateOne(first, nullptr))
+                                summary.mayBeReadBack.push_back(pointers[one]);
+                            if (const std::optional<std::vector<const llvm::GlobalVariable*>>
+                                    globals = globalsDesignatedBy(first, layout))
+                            {
+                                for (const llvm::GlobalVariable* global : *globals)
+                                    summary.mayBeGlobal.emplace_back(pointers[one],
+                                                                     programSymbol(*global));
+                            }
+                            else
+                                summary.mayBeAnyGlobal.push_back(pointers[one]);
+                        }
+                        result.callArgumentAliasing.push_back(std::move(summary));
+                    }
+                }
+            }
+
+            /// The globals other units may name whose address this unit keeps where it can be
+            /// read back, for those units.
+            void reportGlobalsKept(const llvm::Module& module, TaskConcurrencyResult& result) const
+            {
+                for (const llvm::GlobalVariable& global : module.globals())
+                {
+                    if (!global.hasLocalLinkage() && !global.use_empty() &&
+                        globalAddressKept(global, classifier_))
+                        result.globalsWithKeptAddress.insert(global.getGlobalIdentifier());
+                }
+            }
+
+            /// The globals other units may name that this unit judged no unit keeps the address
+            /// of.
+            [[nodiscard]] const std::unordered_set<std::string>& globalsJudgedNotKept() const
+            {
+                return globalsJudgedNotKept_;
+            }
+
+            /// The functions other units may call whose threads were judged from this unit's
+            /// calls alone.
+            [[nodiscard]] const std::unordered_set<const llvm::Function*>&
+            judgedFromTheirCalls() const
+            {
+                return judgedFromTheirCalls_;
             }
 
             [[nodiscard]] const std::unordered_map<const llvm::Function*, ThreadInstances>&
@@ -1105,15 +1316,23 @@ namespace ctrace::concurrency::internal::analysis
                 return kills;
             }
 
+            /// Where the thread `spawn` starts may still run. With `handleKept`, taking for
+            /// granted that the thread leaves its handle alone, as a call that hands it no
+            /// pointer into the handle's storage lets the caller do: the joins of the storage
+            /// then end it.
             [[nodiscard]] const Reach& spawnReach(const llvm::Function& function,
-                                                  const SpawnSite& spawn) const
+                                                  const SpawnSite& spawn,
+                                                  bool handleKept = false) const
             {
-                const auto key = std::tuple{spawn.instruction, true, std::string()};
+                // No handle is named this way, so the key meets no other reach.
+                const auto key =
+                    std::tuple{spawn.instruction, true, std::string(handleKept ? "\nkept" : "")};
                 if (const auto cached = reaches_.find(key); cached != reaches_.end())
                     return cached->second;
 
                 FloodKills kills;
-                const std::optional<std::string> handle = spawnHandle(function, spawn);
+                const std::optional<std::string> handle =
+                    handleKept ? std::optional(spawn.handleGroupId) : spawnHandle(function, spawn);
                 if (handle.has_value())
                     kills.byHandle = joinsOf(function, *handle);
                 else if (!mayRewriteOwnHandle(spawn))
@@ -1235,48 +1454,253 @@ namespace ctrace::concurrency::internal::analysis
             }
 
             /// Whether the thread `spawn` starts is handed the storage of its own handle and may
-            /// write that handle: a join of the handle may then wait for another thread, so none
-            /// ends it, in place or through a call, and no frame names it by the handle. The
-            /// completion analysis refuses such a thread's completion on the same grounds, except
-            /// for a local storage the creating function joins directly and hands nothing else:
-            /// that join ends the thread whatever the thread writes, so a thread replacing its
-            /// handle there is missed (#210). An entry the spawn takes from a parameter is each
-            /// one the calls settle there: the thread may write its handle when one of them may,
-            /// or when one cannot be named. The answer holds for the spawn whichever call runs it,
-            /// so a call handing an entry that cannot write the handle loses its join too when
-            /// another call hands one that may (#240).
+            /// write that handle, on some call of the function starting it: a join of the handle
+            /// may then wait for another thread, so none ends it, in place or through a call, and
+            /// no frame names it by the handle. The completion analysis refuses such a thread's
+            /// completion on the same grounds, except for a local storage the creating function
+            /// joins directly and hands nothing else: that join ends the thread whatever the
+            /// thread writes, so a thread replacing its handle there is missed (#210). The answer
+            /// holds for the spawn whichever call runs it, so a call handing objects that keep
+            /// the thread from its handle loses the function's own joins too when another call
+            /// hands it some that do not (#240); what such a call brings out to its caller is
+            /// settled there, by `mayRewriteOwnHandleAt`.
             [[nodiscard]] bool mayRewriteOwnHandle(const SpawnSite& spawn) const
             {
                 const auto* creation = llvm::dyn_cast<llvm::CallBase>(spawn.instruction);
                 if (creation == nullptr)
                     return false;
-                const auto [known, inserted] = rewritesOwnHandle_.try_emplace(creation, false);
-                if (!inserted)
+                if (const auto known = rewritesOwnHandle_.find(creation);
+                    known != rewritesOwnHandle_.end())
+                    return known->second;
+                const OwnHandleRewrite& rewrite = ownHandleRewriteOf(spawn);
+                const bool may = rewrite.always || someCallMakesAlias(*creation->getFunction(),
+                                                                      rewrite.ifCallersAlias, 0);
+                rewritesOwnHandle_.emplace(creation, may);
+                return may;
+            }
+
+            /// The same for the thread the call `site` makes `spawn` start: what that call
+            /// passes answers the questions the starting function leaves to its callers, and
+            /// what is left to the callers of the function making the call is asked of all of
+            /// them.
+            [[nodiscard]] bool mayRewriteOwnHandleAt(const SpawnSite& spawn,
+                                                     const DirectCallSite& site) const
+            {
+                const OwnHandleRewrite& rewrite = ownHandleRewriteOf(spawn);
+                const llvm::Function* callee = functionOf(site.calleeFunctionId);
+                return rewrite.always || site.call == nullptr || callee == nullptr ||
+                       callMakesAlias(*site.call, *callee, rewrite.ifCallersAlias, 0);
+            }
+
+            /// What decides whether the thread `spawn` starts may replace its own handle. An
+            /// entry the spawn takes from a parameter is each one the calls settle there: the
+            /// thread may write its handle when one of them may, and an entry that cannot be
+            /// named may write anywhere.
+            [[nodiscard]] const OwnHandleRewrite& ownHandleRewriteOf(const SpawnSite& spawn) const
+            {
+                static const OwnHandleRewrite kNever;
+                const auto* creation = llvm::dyn_cast<llvm::CallBase>(spawn.instruction);
+                if (creation == nullptr)
+                    return kNever;
+                if (const auto known = ownHandleRewrites_.find(creation);
+                    known != ownHandleRewrites_.end())
                     return known->second;
 
                 const CallKind kind = classifier_.classify(*creation);
+                const auto with = [&](const llvm::Function* entry)
+                {
+                    return ownHandleRewriteBy(*creation, kind, entry, footprints_,
+                                              globalsFor(/*openWorld=*/false));
+                };
+                OwnHandleRewrite rewrite;
                 if (!isParameterEntry(spawn.entryFunctionId))
+                    rewrite = with(entryNamedBy(*creation));
+                else
                 {
-                    known->second = creationMayReplaceOwnHandle(
-                        *creation, kind, entryNamedBy(*creation), footprints_);
-                    return known->second;
-                }
-                // Whatever entry the calls settle, the thread reaches its handle only through a
-                // pointer the creation hands it that may point into the handle's storage.
-                if (!creationMayReplaceOwnHandle(*creation, kind, nullptr, footprints_))
-                    return false;
-                const std::optional<std::vector<const llvm::Function*>> entries =
-                    settledEntries(spawn.entryFunctionId, functionId(*creation->getFunction()));
-                known->second = !entries.has_value();
-                if (entries.has_value())
-                {
-                    for (const llvm::Function* entry : *entries)
+                    // Whatever entry the calls settle, the thread reaches its handle only through
+                    // a pointer the creation hands it that may point into the handle's storage.
+                    rewrite = with(nullptr);
+                    const std::optional<std::vector<const llvm::Function*>> entries =
+                        rewrite.always || !rewrite.ifCallersAlias.empty()
+                            ? settledEntries(spawn.entryFunctionId,
+                                             functionId(*creation->getFunction()))
+                            : std::nullopt;
+                    if (entries.has_value())
                     {
-                        if (creationMayReplaceOwnHandle(*creation, kind, entry, footprints_))
-                            known->second = true;
+                        rewrite = {};
+                        for (const llvm::Function* entry : *entries)
+                        {
+                            OwnHandleRewrite settled = with(entry);
+                            rewrite.always = rewrite.always || settled.always;
+                            rewrite.ifCallersAlias.insert(rewrite.ifCallersAlias.end(),
+                                                          settled.ifCallersAlias.begin(),
+                                                          settled.ifCallersAlias.end());
+                        }
+                        if (rewrite.always)
+                            rewrite.ifCallersAlias.clear();
                     }
                 }
-                return known->second;
+                return ownHandleRewrites_.emplace(creation, std::move(rewrite)).first->second;
+            }
+
+            /// Whether some call of `function` the runs this analysis follows make answers yes to
+            /// one of `questions`. A call the unit cannot see that runs here, through an address
+            /// gone where it may be called with anything, answers yes, and so does a chain of
+            /// callers deeper than the bound, as a recursion makes. Another unit may call a
+            /// function whose linkage lets it, or run its own copy of it, as an inline function's
+            /// callers do: the copies are one code, not one set of callers. Those calls run where
+            /// a unit analysed alone does not follow: what the calls it sees prove holds for its
+            /// own runs, and nothing is concluded of the others. With `openWorld`, the question is
+            /// what may hold for them, and it answers yes. In a project, the calls other units make
+            /// are read from what they report, and a function judged from this unit's calls alone
+            /// is recorded, so that the unit is analysed again once others are known to call it.
+            [[nodiscard]] bool someCallMakesAlias(const llvm::Function& function,
+                                                  const std::vector<HandleAliasQuestion>& questions,
+                                                  unsigned depth, bool openWorld = false) const
+            {
+                if (questions.empty())
+                    return false;
+                if (depth >= kMaxAliasFrames)
+                    return true;
+                const std::optional<std::vector<const llvm::CallBase*>> calls =
+                    callsInSight(function);
+                if (!calls.has_value())
+                    return true;
+                if (!function.hasLocalLinkage())
+                {
+                    if (openWorld ||
+                        (program_ != nullptr && callsElsewhereMakeAlias(function, questions)))
+                        return true;
+                    judgedFromTheirCalls_.insert(&function);
+                }
+                for (const llvm::CallBase* call : *calls)
+                {
+                    if (callMakesAlias(*call, function, questions, depth, openWorld))
+                        return true;
+                }
+                return false;
+            }
+
+            /// What the judgment of an object's address knows of other units: nothing when the
+            /// unit is analysed alone, which takes its own code for the whole program; what the
+            /// program tells in a project; and, with `openWorld`, that another unit may keep the
+            /// address of any global it may name.
+            [[nodiscard]] const GlobalAddressKeeping* globalsFor(bool openWorld) const
+            {
+                static constexpr GlobalAddressKeeping kAnyKept{.assumeKept = true};
+                if (openWorld)
+                    return &kAnyKept;
+                return program_ != nullptr ? &globals_ : nullptr;
+            }
+
+            /// Whether `call`, running `callee`, answers yes to one of `questions`, asked of the
+            /// callee, itself or through what it leaves to the callers of the function making it.
+            [[nodiscard]] bool callMakesAlias(const llvm::CallBase& call,
+                                              const llvm::Function& callee,
+                                              const std::vector<HandleAliasQuestion>& questions,
+                                              unsigned depth, bool openWorld = false) const
+            {
+                const llvm::Function& caller = *call.getFunction();
+                const llvm::DominatorTree& dominators = analyses_.getDominatorTree(caller);
+                for (const HandleAliasQuestion& question : questions)
+                {
+                    const OwnHandleRewrite answer = answerAtCall(
+                        call, callee, question, dominators, footprints_, globalsFor(openWorld));
+                    if (answer.always ||
+                        someCallMakesAlias(caller, answer.ifCallersAlias, depth + 1, openWorld))
+                        return true;
+                }
+                return false;
+            }
+
+            /// Whether a call another unit makes to `function` answers yes to one of `questions`,
+            /// or one may be made where no call shows.
+            [[nodiscard]] bool
+            callsElsewhereMakeAlias(const llvm::Function& function,
+                                    const std::vector<HandleAliasQuestion>& questions) const
+            {
+                const std::string symbol = programSymbol(function);
+                if (program_->calledUnseenElsewhere(symbol, unit_))
+                    return true;
+                for (const CallArgumentAliasing* call : program_->callsElsewhere(symbol, unit_))
+                {
+                    for (const HandleAliasQuestion& question : questions)
+                    {
+                        if (callElsewhereMakesAlias(*call, question, function))
+                            return true;
+                    }
+                }
+                return false;
+            }
+
+            /// Whether `call`, made by another unit to `function`, answers yes to `question`, from
+            /// what that unit reports of the objects it hands, which it names by position only.
+            /// The handle and the pointer handed one object apart are compared in it; a position
+            /// against a global, by what the other unit knows of the argument there; a position
+            /// against a pointer the function reads in what it is handed, or one it cannot name,
+            /// by whether the argument's address goes where it can be read back. Anything else,
+            /// two such pointers or such a pointer against a global, may be one.
+            [[nodiscard]] bool callElsewhereMakesAlias(const CallArgumentAliasing& call,
+                                                       const HandleAliasQuestion& question,
+                                                       const llvm::Function& function) const
+            {
+                const auto position = [&function](const PlacedPointer& place)
+                {
+                    const auto* parameter = llvm::dyn_cast_or_null<llvm::Argument>(place.base);
+                    return parameter != nullptr && parameter->getParent() == &function &&
+                                   !place.readAt.has_value()
+                               ? std::optional<unsigned>(parameter->getArgNo())
+                               : std::nullopt;
+                };
+                const auto globalOf = [](const PlacedPointer& place)
+                {
+                    return place.readAt.has_value()
+                               ? nullptr
+                               : llvm::dyn_cast_or_null<llvm::GlobalVariable>(place.base);
+                };
+                const auto contains = [](const auto& list, const auto& value)
+                { return std::find(list.begin(), list.end(), value) != list.end(); };
+                const auto mayBeGlobal = [&](unsigned index, const llvm::GlobalVariable& global)
+                {
+                    return contains(call.mayBeAnyGlobal, index) ||
+                           contains(call.mayBeGlobal,
+                                    std::pair<unsigned, std::string>{index, programSymbol(global)});
+                };
+
+                const std::optional<unsigned> handle = position(question.handle);
+                const std::optional<unsigned> handed = position(question.handed);
+                if (handle.has_value() && handed.has_value())
+                {
+                    if (*handle == *handed)
+                        return true;
+                    for (const CallArgumentAliasing::SharedObject& shared : call.sharedObjects)
+                    {
+                        if (shared.first == *handle && shared.second == *handed)
+                            return rewritesHandleInOneObject(question, shared.firstOffset,
+                                                             shared.secondOffset, shared.firstSize,
+                                                             footprints_);
+                        if (shared.first == *handed && shared.second == *handle)
+                            return rewritesHandleInOneObject(question, shared.secondOffset,
+                                                             shared.firstOffset, shared.secondSize,
+                                                             footprints_);
+                    }
+                    return contains(call.mayAlias,
+                                    std::pair<unsigned, unsigned>{std::min(*handle, *handed),
+                                                                  std::max(*handle, *handed)});
+                }
+                if (handle.has_value())
+                {
+                    if (const llvm::GlobalVariable* global = globalOf(question.handed))
+                        return mayBeGlobal(*handle, *global);
+                    return contains(call.mayBeReadBack, *handle);
+                }
+                if (handed.has_value())
+                {
+                    if (const llvm::GlobalVariable* global = globalOf(question.handle))
+                        return mayBeGlobal(*handed, *global);
+                    return contains(call.mayBeReadBack, *handed);
+                }
+                return true;
             }
 
             /// The entries a spawn taking parameter entry `entry` of `function` may run: each one
@@ -1566,11 +1990,25 @@ namespace ctrace::concurrency::internal::analysis
             {
                 ThreadInstances leaked;
                 const FunctionThreads& data = functions_.at(&function);
-                for (const SpawnSite& spawn : data.sites.spawns)
+                for (std::size_t index = 0; index < data.sites.spawns.size(); ++index)
                 {
-                    if (reachesReturn(spawnReach(function, spawn), data.returns))
-                        leaked.insert(
-                            ThreadInstance{spawn.entryFunctionId, spawnHandle(function, spawn)});
+                    const SpawnSite& spawn = data.sites.spawns[index];
+                    if (!reachesReturn(spawnReach(function, spawn), data.returns))
+                        continue;
+                    ThreadInstance instance{spawn.entryFunctionId, spawnHandle(function, spawn)};
+                    // A handle only the objects some call passes take away stays for the calls
+                    // passing others.
+                    const OwnHandleRewrite& rewrite = ownHandleRewriteOf(spawn);
+                    if (!instance.handle.has_value() && !rewrite.always &&
+                        !rewrite.ifCallersAlias.empty() && isNameableHandle(spawn.handleGroupId) &&
+                        !ambiguousIn(function, spawn.handleGroupId))
+                    {
+                        instance.handle = spawn.handleGroupId;
+                        instance.settledAtCall = index;
+                        instance.leavesOnlyRewritten = !reachesReturn(
+                            spawnReach(function, spawn, /*handleKept=*/true), data.returns);
+                    }
+                    leaked.insert(std::move(instance));
                 }
 
                 for (const DirectCallSite* site : data.calls)
@@ -1581,13 +2019,10 @@ namespace ctrace::concurrency::internal::analysis
 
                     for (const ThreadInstance& instance : calleeLeaks->second)
                     {
-                        const std::optional<std::string> entry = entryAtCaller(instance, *site);
-                        if (!entry.has_value())
+                        std::optional<ThreadInstance> brought = broughtOut(instance, *site);
+                        if (!brought.has_value())
                             continue;
-                        std::optional<std::string> handle;
-                        if (instance.handle.has_value())
-                            handle = handleAtCaller(*instance.handle, site->calleeFunctionId,
-                                                    *site->call);
+                        std::optional<std::string>& handle = brought->handle;
                         if (handle.has_value() && ambiguousIn(function, *handle))
                             handle.reset();
 
@@ -1597,10 +2032,38 @@ namespace ctrace::concurrency::internal::analysis
                                                 data.returns)
                                 : data.sites.joins.empty();
                         if (running)
-                            leaked.insert(ThreadInstance{*entry, handle});
+                            leaked.insert(std::move(*brought));
                     }
                 }
                 return leaked;
+            }
+
+            /// A thread the callee of `site` leaves running, as the function making the call
+            /// holds it: its entry there, and its handle when the caller can name it. Nothing
+            /// when no entry is known for it, or when this call does not bring it out: a thread
+            /// its starting function joins unless it replaced its handle stays inside on a call
+            /// that keeps it from that handle, and one such a call lets out comes without a
+            /// name.
+            [[nodiscard]] std::optional<ThreadInstance> broughtOut(const ThreadInstance& instance,
+                                                                   const DirectCallSite& site) const
+            {
+                std::optional<std::string> entry = entryAtCaller(instance, site);
+                if (!entry.has_value())
+                    return std::nullopt;
+                bool named = instance.handle.has_value();
+                if (instance.settledAtCall.has_value())
+                {
+                    const SpawnSite& spawn = functions_.at(functionOf(site.calleeFunctionId))
+                                                 .sites.spawns[*instance.settledAtCall];
+                    named = !mayRewriteOwnHandleAt(spawn, site);
+                    if (named && instance.leavesOnlyRewritten)
+                        return std::nullopt;
+                }
+                ThreadInstance brought{std::move(*entry), std::nullopt};
+                if (named)
+                    brought.handle =
+                        handleAtCaller(*instance.handle, site.calleeFunctionId, *site.call);
+                return brought;
             }
 
             [[nodiscard]] static bool
@@ -1628,16 +2091,14 @@ namespace ctrace::concurrency::internal::analysis
                             continue;
                         for (const ThreadInstance& instance : calleeLeaks->second)
                         {
-                            const std::optional<std::string> entry = entryAtCaller(instance, *site);
-                            if (!entry.has_value())
+                            std::optional<ThreadInstance> brought = broughtOut(instance, *site);
+                            if (!brought.has_value())
                                 continue;
                             IntroducedThread introduced{
                                 .call = site->call,
-                                .instance = {*entry, std::nullopt},
+                                .instance = {brought->entryFunctionId, std::nullopt},
                             };
-                            if (instance.handle.has_value())
-                                introduced.storage = handleAtCaller(
-                                    *instance.handle, site->calleeFunctionId, *site->call);
+                            introduced.storage = std::move(brought->handle);
                             // Storage filled more than once names no single thread, but a join
                             // of it still ends the thread it holds until it is filled again,
                             // as for a thread started there in place.
@@ -1654,12 +2115,23 @@ namespace ctrace::concurrency::internal::analysis
             const ThreadCompletionMap& completions_;
             const ConcurrencySymbolClassifier& classifier_;
             LlvmFunctionAnalysisProvider& analyses_;
+            /// The whole-program view of a project-wide run, null for a unit analysed alone, and
+            /// the place of this unit in it.
+            const ProgramSymbolIndex* program_ = nullptr;
+            std::size_t unit_ = 0;
             bool includeExternalEntries_ = false;
             std::unordered_set<const llvm::Function*> selfContainedConstructors_;
             /// What the unit's functions do to the objects they are handed, for a thread started
             /// on the storage holding its own handle.
             mutable ParameterFootprints footprints_;
             mutable std::unordered_map<const llvm::Instruction*, bool> rewritesOwnHandle_;
+            mutable std::unordered_map<const llvm::Instruction*, OwnHandleRewrite>
+                ownHandleRewrites_;
+            mutable std::unordered_set<const llvm::Function*> judgedFromTheirCalls_;
+            /// In a project, what the other units do with the addresses of the globals this one
+            /// names, and the globals this one judged no unit keeps the address of.
+            GlobalAddressKeeping globals_;
+            mutable std::unordered_set<std::string> globalsJudgedNotKept_;
             std::unordered_map<std::string, const llvm::Function*> functionsById_;
             std::unordered_map<const llvm::Function*, FunctionThreads> functions_;
             std::unordered_map<const llvm::Function*, ThreadInstances> leaked_;
@@ -1694,19 +2166,57 @@ namespace ctrace::concurrency::internal::analysis
     {
     }
 
-    TaskConcurrencyResult TaskConcurrencyAnalyzer::analyze(
-        const llvm::Module& module, const std::vector<DirectCallSite>& directCallSites,
-        const ThreadCompletionMap& completions, bool includeExternalEntries) const
+    void TaskConcurrencyAnalyzer::reportInitialThreadCalls(const llvm::Module& module,
+                                                           TaskConcurrencyResult& result) const
+    {
+        // Entries are named by program symbol: two units' static functions of one name are two
+        // entries, which their function ids do not tell apart.
+        std::unordered_map<std::string, std::string> symbolsById;
+        for (const llvm::Function& function : module)
+            symbolsById.emplace(functionId(function), programSymbol(function));
+        for (const llvm::Function& function : module)
+        {
+            if (function.isDeclaration() ||
+                !result.rootTaskFunctions.contains(functionId(function)))
+                continue;
+            for (const llvm::Instruction& instruction : llvm::instructions(function))
+            {
+                const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+                const llvm::Function* callee =
+                    call != nullptr ? classifier_.directCallee(*call) : nullptr;
+                if (callee == nullptr || !callee->isDeclaration() || callee->isIntrinsic() ||
+                    classifier_.classify(*call) != CallKind::Unknown)
+                    continue;
+                ThreadEntrySet& entries =
+                    result.initialThreadCallsToOtherUnits[functionId(*callee)];
+                if (const auto live = result.liveEntriesAtInstruction.find(call);
+                    live != result.liveEntriesAtInstruction.end())
+                {
+                    for (const std::string& entry : live->second)
+                    {
+                        const auto symbol = symbolsById.find(entry);
+                        entries.insert(symbol != symbolsById.end() ? symbol->second : entry);
+                    }
+                }
+            }
+        }
+    }
+
+    TaskConcurrencyResult
+    TaskConcurrencyAnalyzer::analyze(const llvm::Module& module,
+                                     const std::vector<DirectCallSite>& directCallSites,
+                                     const ThreadCompletionMap& completions,
+                                     const ProgramSymbolIndex* program, std::size_t unit) const
     {
         TaskConcurrencyResult result;
-        result.rootTaskFunctions = collectRootTaskFunctions(module, directCallSites);
+        result.rootTaskFunctions = collectRootTaskFunctions(module, directCallSites, program, unit);
         // Two spawns ordered in one function say nothing of the entries' other instances: only a
         // proof over every occurrence of both orders them (#224).
         result.sequencedEntryPairs = collectContainedEntryPairs(
             module, directCallSites, completions, classifier_, analyses_);
 
         RunningThreads running(module, directCallSites, completions, classifier_, analyses_,
-                               includeExternalEntries);
+                               program, unit);
         running.settleLeaks();
         for (const auto& [function, leaked] : running.leaked())
         {
@@ -1777,6 +2287,17 @@ namespace ctrace::concurrency::internal::analysis
 
         const ThreadEntrySet overlapping = running.overlappingAtCallers(overlaps);
         result.overlappingSpawnEntries.insert(overlapping.begin(), overlapping.end());
+
+        // Once every question this unit asks is answered: what other units need of it.
+        if (program != nullptr)
+        {
+            running.reportCallsToOtherUnits(module, result);
+            running.reportGlobalsKept(module, result);
+            reportInitialThreadCalls(module, result);
+        }
+        for (const llvm::Function* function : running.judgedFromTheirCalls())
+            result.functionsJudgedFromTheirCalls.insert(functionId(*function));
+        result.globalsJudgedNotKept = running.globalsJudgedNotKept();
         return result;
     }
 } // namespace ctrace::concurrency::internal::analysis

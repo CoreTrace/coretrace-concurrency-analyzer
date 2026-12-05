@@ -60,6 +60,9 @@ namespace ctrace::concurrency::internal::analysis
             unsigned index = 0;
             std::int64_t offset = 0;
             bool settleable = false;
+            /// The joins the function makes before the read: what the threads they end wrote
+            /// comes in there, so each call settles the read only once it knows those threads.
+            std::vector<JoinBefore> joins;
         };
 
         /// What a spawn, or a call handing the object on, passes. `key` compares two of them;
@@ -85,12 +88,13 @@ namespace ctrace::concurrency::internal::analysis
 
         ObjectIdentity readIdentity(const ReadInParameter& read)
         {
-            return ObjectIdentity{
-                .key = std::string(kReadPrefix) + functionId(*read.function) + ":" +
-                       std::to_string(read.index) + ":" +
-                       (read.settleable ? std::to_string(read.offset) : "?"),
-                .read = read,
-            };
+            std::string key = std::string(kReadPrefix) + functionId(*read.function) + ":" +
+                              std::to_string(read.index) + ":" +
+                              (read.settleable ? std::to_string(read.offset) : "?");
+            for (const JoinBefore& join : read.joins)
+                key +=
+                    "+join:" + std::to_string(join.parameter) + ":" + std::to_string(join.offset);
+            return ObjectIdentity{.key = std::move(key), .read = read};
         }
 
         struct SpawnedObject
@@ -215,20 +219,25 @@ namespace ctrace::concurrency::internal::analysis
         }
 
         /// The read `load` makes of what parameter `named` points to: settleable when it reads a
-        /// pointer at a constant offset that nothing before it in its function may change.
+        /// pointer at a constant offset that nothing before it in its function may change but
+        /// the threads its joins there end, which each call tells.
         ObjectIdentity readIn(const llvm::LoadInst& load, const NamedParameter& named,
-                              const llvm::DataLayout& layout)
+                              const llvm::DataLayout& layout,
+                              const ConcurrencySymbolClassifier& classifier)
         {
             const auto place = constantOffsetFrom(*load.getPointerOperand(), 0, layout);
             const auto* parameter = place ? llvm::dyn_cast<llvm::Argument>(place->first) : nullptr;
-            if (parameter != nullptr && load.getType()->isPointerTy() &&
-                !mayWriteOutsideLocalsBefore(load))
+            std::optional<std::vector<JoinBefore>> joins;
+            if (parameter != nullptr && load.getType()->isPointerTy())
+                joins = joinsBefore(load, classifier, layout);
+            if (joins.has_value())
             {
                 return readIdentity(ReadInParameter{
                     .function = parameter->getParent(),
                     .index = parameter->getArgNo(),
                     .offset = place->second,
                     .settleable = true,
+                    .joins = std::move(*joins),
                 });
             }
             return readIdentity(
@@ -240,9 +249,10 @@ namespace ctrace::concurrency::internal::analysis
         /// address is passed is named the way its owner's accesses name it: a global by its name,
         /// a local by its storage. Used at the spawn and at every construction site above it, so
         /// both sides speak of the object in the same terms.
-        std::optional<ObjectIdentity> objectIdentityOf(const llvm::Value& value,
-                                                       const llvm::DataLayout& layout,
-                                                       const ProgramDefinedGlobals* programDefined)
+        std::optional<ObjectIdentity>
+        objectIdentityOf(const llvm::Value& value, const llvm::DataLayout& layout,
+                         const ProgramDefinedGlobals* programDefined,
+                         const ConcurrencySymbolClassifier& classifier)
         {
             const llvm::Value* object = value.stripPointerCastsAndAliases();
             const auto* load = llvm::dyn_cast<llvm::LoadInst>(object);
@@ -281,7 +291,7 @@ namespace ctrace::concurrency::internal::analysis
                 // caller left there, not the parameter's own object: each call settles it.
                 if (const std::optional<NamedParameter> named = namedParameterOf(*storageId);
                     load != nullptr && named.has_value())
-                    return readIn(*load, *named, layout);
+                    return readIn(*load, *named, layout, classifier);
                 return ObjectIdentity{.key = std::move(*storageId)};
             }
 
@@ -519,7 +529,8 @@ namespace ctrace::concurrency::internal::analysis
         std::optional<SpawnedObject> spawnedObjectAt(const llvm::CallBase& call, CallKind kind,
                                                      bool insideLoop,
                                                      const llvm::DataLayout& layout,
-                                                     const ProgramDefinedGlobals* programDefined)
+                                                     const ProgramDefinedGlobals* programDefined,
+                                                     const ConcurrencySymbolClassifier& classifier)
         {
             unsigned entryIndex = 0;
             unsigned objectIndex = 0;
@@ -559,7 +570,7 @@ namespace ctrace::concurrency::internal::analysis
                 object = throughForwardingSlot(*object);
 
             std::optional<ObjectIdentity> identity =
-                objectIdentityOf(*object, layout, programDefined);
+                objectIdentityOf(*object, layout, programDefined, classifier);
             if (!identity.has_value())
                 return std::nullopt;
 
@@ -843,8 +854,8 @@ namespace ctrace::concurrency::internal::analysis
                         continue;
 
                     const CallKind kind = classifier_.classify(*call);
-                    const std::optional<SpawnedObject> spawned =
-                        spawnedObjectAt(*call, kind, insideLoop, layout, programDefined);
+                    const std::optional<SpawnedObject> spawned = spawnedObjectAt(
+                        *call, kind, insideLoop, layout, programDefined, classifier_);
                     if (!spawned.has_value())
                         continue;
 
@@ -910,28 +921,56 @@ namespace ctrace::concurrency::internal::analysis
         {
             if (site.call == nullptr || site.call->arg_size() <= index)
                 return std::nullopt;
-            std::optional<ObjectIdentity> identity =
-                objectIdentityOf(*site.call->getArgOperand(index), layout, programDefined);
+            std::optional<ObjectIdentity> identity = objectIdentityOf(
+                *site.call->getArgOperand(index), layout, programDefined, classifier_);
             if (identity.has_value())
                 remember(*identity);
             return identity;
+        };
+        // Whether each join before `read` waits, as `site` leaves its handle, for a thread one
+        // creation of the caller's left in a local handle, which nothing else may write before the
+        // call, that thread included: the thread whose writes the join brings in is then known,
+        // and storedBefore refuses the read when that thread, handed the read's object, may write
+        // the bytes read.
+        ParameterFootprints footprints(classifier_, layout);
+        const auto joinsWaitForKnownThreads =
+            [&](const DirectCallSite& site, const ReadInParameter& read)
+        {
+            const llvm::DominatorTree& dominators =
+                analyses_.getDominatorTree(*site.call->getFunction());
+            for (const JoinBefore& join : read.joins)
+            {
+                if (join.parameter >= site.call->arg_size())
+                    return false;
+                const auto handle = constantOffsetFrom(*site.call->getArgOperand(join.parameter),
+                                                       join.offset, layout);
+                const auto* local =
+                    handle.has_value() ? llvm::dyn_cast<llvm::AllocaInst>(handle->first) : nullptr;
+                if (local == nullptr ||
+                    creationBefore(*local, handle->second, join.size, *site.call, layout,
+                                   dominators, footprints) == nullptr)
+                    return false;
+            }
+            return true;
         };
         // What `read` designates as `site` leaves it: the pointer the caller stored there, when a
         // store of its own provably did; the same read a frame up, when the caller hands on what
         // its own parameter points to and writes nothing before the call. Otherwise the object
         // the call passes is kept for lack of proof: the identity reads had before they were told
-        // apart, which the thread may not hold.
+        // apart, which the thread may not hold. A read after joins is settled only by a store the
+        // caller made, the threads the joins end known.
         const auto readAt = [&](const DirectCallSite& site,
                                 const ReadInParameter& read) -> std::optional<ObjectIdentity>
         {
             if (site.call == nullptr || site.call->arg_size() <= read.index)
                 return std::nullopt;
             std::optional<std::pair<const llvm::Value*, std::int64_t>> place;
-            if (read.settleable)
+            if (read.settleable && joinsWaitForKnownThreads(site, read))
                 place =
                     constantOffsetFrom(*site.call->getArgOperand(read.index), read.offset, layout);
             const auto* parameter = place ? llvm::dyn_cast<llvm::Argument>(place->first) : nullptr;
-            if (parameter != nullptr && !mayWriteOutsideLocalsBefore(*site.call))
+            if (parameter != nullptr && read.joins.empty() &&
+                !mayWriteOutsideLocalsBefore(*site.call))
             {
                 ObjectIdentity above = readIdentity(ReadInParameter{
                     .function = parameter->getParent(),
@@ -946,11 +985,12 @@ namespace ctrace::concurrency::internal::analysis
             const llvm::Value* stored =
                 local != nullptr
                     ? storedBefore(*local, place->second, layout.getPointerSize(), *site.call,
-                                   layout, analyses_.getDominatorTree(*site.call->getFunction()))
+                                   layout, analyses_.getDominatorTree(*site.call->getFunction()),
+                                   footprints)
                     : nullptr;
             if (stored != nullptr)
                 if (std::optional<ObjectIdentity> identity =
-                        objectIdentityOf(*stored, layout, programDefined))
+                        objectIdentityOf(*stored, layout, programDefined, classifier_))
                 {
                     remember(*identity);
                     return identity;

@@ -4,6 +4,7 @@
 #include "facts.hpp"
 #include "thread_completion_analysis.hpp"
 
+#include <cstddef>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -18,6 +19,7 @@ namespace ctrace::concurrency::internal::analysis
 {
     class ConcurrencySymbolClassifier;
     class LlvmFunctionAnalysisProvider;
+    class ProgramSymbolIndex;
     struct DirectCallSite;
 
     struct TaskConcurrencyResult
@@ -42,6 +44,22 @@ namespace ctrace::concurrency::internal::analysis
         /// Entries with at least two instances alive at once, established by observing a spawn
         /// while a previous instance of the same entry is still live.
         std::unordered_set<std::string> overlappingSpawnEntries;
+        /// In a project-wide run, what the unit's calls to functions it only declares pass them,
+        /// and the functions it only declares whose address it uses otherwise than to call them.
+        std::vector<CallArgumentAliasing> callArgumentAliasing;
+        std::unordered_set<std::string> functionsCalledUnseen;
+        /// Functions other units may call whose threads were judged from this unit's calls alone
+        /// (#241).
+        std::unordered_set<std::string> functionsJudgedFromTheirCalls;
+        /// In a project, the globals other units may name whose address this unit keeps where it
+        /// can be read back, and those this unit judged no unit keeps the address of, by program
+        /// symbol (#241).
+        std::unordered_set<std::string> globalsWithKeptAddress;
+        std::unordered_set<std::string> globalsJudgedNotKept;
+        /// In a project, the functions another unit may define that this unit's initial thread
+        /// calls, by function id, each with the entries that may run at one of those calls, by
+        /// program symbol (#241).
+        std::unordered_map<std::string, ThreadEntrySet> initialThreadCallsToOtherUnits;
     };
 
     /// Builds the may-happen-in-parallel relation of the translation unit. Unlike a plain
@@ -53,14 +71,22 @@ namespace ctrace::concurrency::internal::analysis
         explicit TaskConcurrencyAnalyzer(const ConcurrencySymbolClassifier& classifier,
                                          LlvmFunctionAnalysisProvider& analyses);
 
-        /// `includeExternalEntries` mirrors ThreadSpawnDetector: a project-wide run must decide
-        /// whether two instances of an entry overlap even when its body lives in another unit,
-        /// because that verdict is only observable here, at the spawn sites.
+        /// `program` is the whole-program view of a project-wide run, null for a unit analysed
+        /// alone. With it, entries are counted even when their body lives in another unit, as
+        /// ThreadSpawnDetector does: whether two instances of an entry overlap is only
+        /// observable here, at the spawn sites. It also tells what the other units, all but
+        /// `unit`, the place of this one, pass the functions of this unit they call.
         [[nodiscard]] TaskConcurrencyResult
         analyze(const llvm::Module& module, const std::vector<DirectCallSite>& directCallSites,
-                const ThreadCompletionMap& completions, bool includeExternalEntries = false) const;
+                const ThreadCompletionMap& completions, const ProgramSymbolIndex* program = nullptr,
+                std::size_t unit = 0) const;
 
       private:
+        /// The functions this unit only declares that its initial thread calls, each with the
+        /// entries running at one of those calls, for the unit defining it (#241).
+        void reportInitialThreadCalls(const llvm::Module& module,
+                                      TaskConcurrencyResult& result) const;
+
         const ConcurrencySymbolClassifier& classifier_;
         LlvmFunctionAnalysisProvider& analyses_;
     };

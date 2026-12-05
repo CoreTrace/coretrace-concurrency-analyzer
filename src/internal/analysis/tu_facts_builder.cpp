@@ -1137,7 +1137,7 @@ namespace ctrace::concurrency::internal::analysis
     } // namespace
 
     TUFacts TUFactsBuilder::build(const llvm::Module& module, const FactSelection& selection,
-                                  const ProgramSymbolIndex* program) const
+                                  const ProgramSymbolIndex* program, std::size_t unit) const
     {
         const ConcurrencySymbolClassifier classifier;
         // One set of LLVM function analyses for this unit, shared by every collector below.
@@ -1307,7 +1307,7 @@ namespace ctrace::concurrency::internal::analysis
         if (selection.taskConcurrency())
         {
             taskConcurrency = TaskConcurrencyAnalyzer(classifier, analyses)
-                                  .analyze(module, directCallSites, completions, crossTU);
+                                  .analyze(module, directCallSites, completions, program, unit);
         }
 
         TUFacts facts;
@@ -1323,6 +1323,14 @@ namespace ctrace::concurrency::internal::analysis
             }
         }
         facts.sequencedEntryPairs = taskConcurrency.sequencedEntryPairs;
+        facts.callArgumentAliasing = std::move(taskConcurrency.callArgumentAliasing);
+        facts.functionsCalledUnseen = std::move(taskConcurrency.functionsCalledUnseen);
+        facts.functionsJudgedFromTheirCalls =
+            std::move(taskConcurrency.functionsJudgedFromTheirCalls);
+        facts.globalsWithKeptAddress = std::move(taskConcurrency.globalsWithKeptAddress);
+        facts.globalsJudgedNotKept = std::move(taskConcurrency.globalsJudgedNotKept);
+        facts.initialThreadCallsToOtherUnits =
+            std::move(taskConcurrency.initialThreadCallsToOtherUnits);
 
         // Replace the raw spawn-site count by the number of instances that can actually be alive at
         // once: two spawn sites on mutually exclusive branches, or a spawn/join pair repeated

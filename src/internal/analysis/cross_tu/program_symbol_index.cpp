@@ -5,6 +5,8 @@
 
 #include <llvm/IR/GlobalValue.h>
 
+#include <algorithm>
+
 namespace ctrace::concurrency::internal::analysis
 {
     std::string programSymbol(const llvm::GlobalValue& value)
@@ -56,6 +58,31 @@ namespace ctrace::concurrency::internal::analysis
                 joiningHelpersBySymbol_.emplace(it->second, joinedParameters);
             }
         }
+
+        // A unit reports its calls to the functions another unit may define or hold a copy of: each
+        // unit judging its own definition reads what the others hand theirs.
+        const auto symbolOf = [&program](const std::string& functionId) -> const std::string*
+        {
+            const auto it = program.functionSymbolsById.find(functionId);
+            return it == program.functionSymbolsById.end() ? nullptr : &it->second;
+        };
+        for (const CallArgumentAliasing& call : facts.callArgumentAliasing)
+        {
+            if (const std::string* symbol = symbolOf(call.calleeFunctionId))
+                callsBySymbol_[*symbol].push_back(UnitCall{.unit = unit, .call = call});
+        }
+        for (const std::string& functionId : facts.functionsCalledUnseen)
+        {
+            if (const std::string* symbol = symbolOf(functionId))
+                unitsCallingUnseen_[*symbol].insert(unit);
+        }
+        for (const auto& [functionId, entries] : facts.initialThreadCallsToOtherUnits)
+        {
+            if (const std::string* symbol = symbolOf(functionId))
+                initialThreadCallers_[*symbol].emplace_back(unit, entries);
+        }
+        globalsWithKeptAddress_.insert(facts.globalsWithKeptAddress.begin(),
+                                       facts.globalsWithKeptAddress.end());
 
         for (const auto& [entryFunctionId, concurrency] : facts.entryConcurrency)
         {
@@ -111,6 +138,54 @@ namespace ctrace::concurrency::internal::analysis
     {
         const auto it = unitsByFunction_.find(symbol);
         return it != unitsByFunction_.end() && it->second.several;
+    }
+
+    std::vector<const CallArgumentAliasing*>
+    ProgramSymbolIndex::callsElsewhere(const std::string& symbol, std::size_t unit) const
+    {
+        std::vector<const CallArgumentAliasing*> calls;
+        if (const auto it = callsBySymbol_.find(symbol); it != callsBySymbol_.end())
+        {
+            for (const UnitCall& reported : it->second)
+            {
+                if (reported.unit != unit)
+                    calls.push_back(&reported.call);
+            }
+        }
+        return calls;
+    }
+
+    bool ProgramSymbolIndex::calledUnseenElsewhere(const std::string& symbol,
+                                                   std::size_t unit) const
+    {
+        const auto it = unitsCallingUnseen_.find(symbol);
+        return it != unitsCallingUnseen_.end() &&
+               std::any_of(it->second.begin(), it->second.end(),
+                           [unit](std::size_t other) { return other != unit; });
+    }
+
+    bool ProgramSymbolIndex::calledElsewhere(const std::string& symbol, std::size_t unit) const
+    {
+        return !callsElsewhere(symbol, unit).empty() || calledUnseenElsewhere(symbol, unit);
+    }
+
+    std::optional<ThreadEntrySet>
+    ProgramSymbolIndex::entriesWhereInitialThreadCallsElsewhere(const std::string& symbol,
+                                                                std::size_t unit) const
+    {
+        const auto it = initialThreadCallers_.find(symbol);
+        if (it == initialThreadCallers_.end())
+            return std::nullopt;
+        std::optional<ThreadEntrySet> entries;
+        for (const auto& [caller, running] : it->second)
+        {
+            if (caller == unit)
+                continue;
+            if (!entries.has_value())
+                entries.emplace();
+            entries->insert(running.begin(), running.end());
+        }
+        return entries;
     }
 
     bool ProgramSymbolIndex::isDefinedSomewhere(const std::string& symbol) const

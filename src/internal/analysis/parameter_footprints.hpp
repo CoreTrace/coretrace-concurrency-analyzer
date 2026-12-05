@@ -79,6 +79,12 @@ namespace ctrace::concurrency::internal::analysis
         /// reached again while its own footprint is being computed may do anything.
         [[nodiscard]] ParameterFootprint of(const llvm::Function& function, unsigned argumentIndex);
 
+        /// The classifier the footprints read calls with.
+        [[nodiscard]] const ConcurrencySymbolClassifier& classifier() const noexcept
+        {
+            return classifier_;
+        }
+
       private:
         [[nodiscard]] ParameterFootprint compute(const llvm::Function& function,
                                                  unsigned argumentIndex);
