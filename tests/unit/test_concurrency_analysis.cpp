@@ -5829,6 +5829,9 @@ define void @volatile_start() {
              .intent = "two reads of a global around a write to it are two pointers",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_global_read_twice_around_a_local_write_no_fp.c",
+             .intent = "two reads of a global around a write to a local are one pointer"},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_locked_handle_callee_writes_parameter_object_before_reading_it_race.c",
              .intent = "a read of a parameter's object after the function writes it is not "
                        "what the caller left",
