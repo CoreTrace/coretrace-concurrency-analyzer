@@ -134,6 +134,12 @@ namespace ctrace::concurrency::internal::analysis
         return ordered;
     }
 
+    void numberDiagnostics(std::vector<Diagnostic>& diagnostics)
+    {
+        for (std::size_t index = 0; index < diagnostics.size(); ++index)
+            diagnostics[index].id = "diag-" + std::to_string(index + 1);
+    }
+
     void finalizeReport(DiagnosticReport& report, const TUFacts& facts, bool accessesWereComputed)
     {
         std::sort(report.diagnostics.begin(), report.diagnostics.end(),
@@ -145,8 +151,7 @@ namespace ctrace::concurrency::internal::analysis
                                       rhs.location.column, rhs.message);
                   });
 
-        for (std::size_t index = 0; index < report.diagnostics.size(); ++index)
-            report.diagnostics[index].id = "diag-" + std::to_string(index + 1);
+        numberDiagnostics(report.diagnostics);
 
         report.functions = buildFunctionSummaries(facts, report.diagnostics, accessesWereComputed);
         report.diagnosticsSummary = computeSummary(report.diagnostics);
