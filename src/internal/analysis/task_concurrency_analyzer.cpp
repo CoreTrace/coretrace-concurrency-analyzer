@@ -9,6 +9,7 @@
 #include "llvm_function_analysis_provider.hpp"
 #include "parameter_footprints.hpp"
 
+#include <llvm/Analysis/CFG.h>
 #include <llvm/Analysis/LoopInfo.h>
 #include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/IR/BasicBlock.h>
@@ -1353,24 +1354,28 @@ namespace ctrace::concurrency::internal::analysis
                 return sites;
             }
 
-            /// Threads started or moved into `handle` in `function`, in place or through calls, and
-            /// whether one of them is in a loop.
-            [[nodiscard]] std::pair<unsigned, bool> startsInto(const llvm::Function& function,
-                                                               const std::string& handle) const
-            {
-                const llvm::LoopInfo& loops = analyses_.getLoopInfo(function);
-                const std::vector<const llvm::Instruction*> sites = startSites(function, handle);
-                bool inLoop = false;
-                for (const llvm::Instruction* site : sites)
-                    inLoop = inLoop || loops.getLoopFor(site->getParent()) != nullptr;
-                return {static_cast<unsigned>(sites.size()), inLoop};
-            }
-
+            /// Whether `handle` may be filled more than once in a run of `function`, in place or
+            /// through calls: by a start in a loop, or by two starts one of which may follow the
+            /// other. Starts on paths that exclude each other fill it once, as the branches of a
+            /// recursion that either recurses or starts the thread do.
             [[nodiscard]] bool ambiguousIn(const llvm::Function& function,
                                            const std::string& handle) const
             {
-                const auto [starts, inLoop] = startsInto(function, handle);
-                return starts > 1 || inLoop;
+                const std::vector<const llvm::Instruction*> sites = startSites(function, handle);
+                const llvm::LoopInfo& loops = analyses_.getLoopInfo(function);
+                const llvm::DominatorTree& dominators = analyses_.getDominatorTree(function);
+                for (const llvm::Instruction* site : sites)
+                {
+                    if (loops.getLoopFor(site->getParent()) != nullptr)
+                        return true;
+                    for (const llvm::Instruction* other : sites)
+                    {
+                        if (other != site &&
+                            llvm::isPotentiallyReachable(site, other, nullptr, &dominators, &loops))
+                            return true;
+                    }
+                }
+                return false;
             }
 
             /// Whether `call` is itself one of `function`'s spawns, such as a `std::thread`
