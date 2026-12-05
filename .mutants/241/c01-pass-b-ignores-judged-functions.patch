@@ -1,0 +1,13 @@
+--- a/src/internal/analysis/cross_tu/inter_tu_coordinator.cpp
++++ b/src/internal/analysis/cross_tu/inter_tu_coordinator.cpp
+@@ -137,9 +137,7 @@
+                 for (const std::string& functionId : facts.functionsJudgedFromTheirCalls)
+                 {
+                     const auto symbol = program.functionSymbolsById.find(functionId);
+-                    if (symbol != program.functionSymbolsById.end() &&
+-                        index.calledElsewhere(symbol->second, unit))
+-                        return true;
++                    (void)symbol;
+                 }
+                 for (const std::string& global : facts.globalsJudgedNotKept)
+                 {

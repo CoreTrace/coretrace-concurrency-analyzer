@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -1049,7 +1049,7 @@
+             // Nothing before the read wrote memory the function does not own: the pointer read
+             // cannot be the address of one of its locals or allocations, which no caller had.
+             if (other == Named::ReadInParameter)
+-                return one == Named::Fresh ? Alias::No : Alias::AskCallers;
++                return Alias::No;
+             if (one == Named::Fresh || other == Named::Fresh ||
+                 (one == Named::Global && other == Named::Global))
+                 return Alias::No;

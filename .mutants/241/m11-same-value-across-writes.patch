@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -1086,8 +1086,6 @@
+             for (const llvm::Instruction* between = one->getNextNode(); between != other;
+                  between = between->getNextNode())
+             {
+-                if (between->mayWriteToMemory())
+-                    return false;
+             }
+             return true;
+         }

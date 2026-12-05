@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -4683,8 +4683,7 @@
+             // nothing before the call, or stored into a local only this call is handed.
+             const auto read = constantOffsetFrom(argument, *place->readAt, layout);
+             const llvm::Value* readFrom = read.has_value() ? read->first : nullptr;
+-            if (llvm::isa_and_nonnull<llvm::Argument>(readFrom) &&
+-                !mayWriteOutsideLocalsBefore(call))
++            if (llvm::isa_and_nonnull<llvm::Argument>(readFrom))
+             {
+                 *place = PlacedPointer{
+                     .base = readFrom, .offset = place->offset, .readAt = read->second};

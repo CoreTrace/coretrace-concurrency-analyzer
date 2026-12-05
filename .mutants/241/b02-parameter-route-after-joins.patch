@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/shared_object_binding_collector.cpp
++++ b/src/internal/analysis/shared_object_binding_collector.cpp
+@@ -969,8 +969,7 @@
+                 place =
+                     constantOffsetFrom(*site.call->getArgOperand(read.index), read.offset, layout);
+             const auto* parameter = place ? llvm::dyn_cast<llvm::Argument>(place->first) : nullptr;
+-            if (parameter != nullptr && read.joins.empty() &&
+-                !mayWriteOutsideLocalsBefore(*site.call))
++            if (parameter != nullptr && !mayWriteOutsideLocalsBefore(*site.call))
+             {
+                 ObjectIdentity above = readIdentity(ReadInParameter{
+                     .function = parameter->getParent(),

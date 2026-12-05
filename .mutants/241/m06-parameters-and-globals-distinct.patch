@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -1053,7 +1053,7 @@
+             if (one == Named::Fresh || other == Named::Fresh ||
+                 (one == Named::Global && other == Named::Global))
+                 return Alias::No;
+-            return Alias::AskCallers;
++            return Alias::No;
+         }
+ 
+         /// Whether two pointers read from memory are one value: two plain reads of the same place,

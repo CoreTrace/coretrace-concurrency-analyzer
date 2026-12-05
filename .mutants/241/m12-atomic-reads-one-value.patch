@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -1068,8 +1068,7 @@
+             constexpr unsigned kMaxNestedReads = 4;
+             const auto* one = llvm::dyn_cast_or_null<llvm::LoadInst>(first);
+             const auto* other = llvm::dyn_cast_or_null<llvm::LoadInst>(second);
+-            if (one == nullptr || other == nullptr || one == other || !one->isSimple() ||
+-                !other->isSimple() || one->getParent() != other->getParent() ||
++            if (one == nullptr || other == nullptr || one == other || one->getParent() != other->getParent() ||
+                 depth > kMaxNestedReads)
+                 return false;
+             if (one->getPointerOperand() != other->getPointerOperand())

@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -4632,7 +4632,7 @@
+             const bool known = kind == CallKind::PThreadCreate &&
+                                operand == kThreadArgumentOperand && entry != nullptr &&
+                                !entry->isDeclaration() && !entry->isInterposable();
+-            if (known && !threadMayWriteAnywhere(*entry, footprints))
++            if (known)
+                 continue;
+             answer(HandleAliasQuestion{.handle = PlacedPointer{.base = handlePlace->first,
+                                                                .offset = handlePlace->second},

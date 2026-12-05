@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -1041,7 +1041,7 @@
+             {
+                 // What a caller left in a parameter's object is the caller's to name.
+                 if (one == Named::ReadInParameter)
+-                    return Alias::AskCallers;
++                    return Alias::No;
+                 if (kept.keeps(*first))
+                     return Alias::Yes;
+                 return one == Named::Parameter ? Alias::AskCallers : Alias::No;

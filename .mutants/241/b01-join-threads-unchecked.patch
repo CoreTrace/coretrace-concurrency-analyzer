@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/shared_object_binding_collector.cpp
++++ b/src/internal/analysis/shared_object_binding_collector.cpp
+@@ -965,7 +965,7 @@
+             if (site.call == nullptr || site.call->arg_size() <= read.index)
+                 return std::nullopt;
+             std::optional<std::pair<const llvm::Value*, std::int64_t>> place;
+-            if (read.settleable && joinsWaitForKnownThreads(site, read))
++            if (read.settleable)
+                 place =
+                     constantOffsetFrom(*site.call->getArgOperand(read.index), read.offset, layout);
+             const auto* parameter = place ? llvm::dyn_cast<llvm::Argument>(place->first) : nullptr;

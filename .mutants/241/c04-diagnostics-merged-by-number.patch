@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/cross_tu/inter_tu_coordinator.cpp
++++ b/src/internal/analysis/cross_tu/inter_tu_coordinator.cpp
+@@ -43,7 +43,7 @@
+                 return location.file + ':' + std::to_string(location.line) + ':' +
+                        std::to_string(location.column);
+             };
+-            std::string key = std::string(toString(diagnostic.ruleId)) + '|' +
++            std::string key = diagnostic.id + '|' + std::string(toString(diagnostic.ruleId)) + '|' +
+                               place(diagnostic.location) + '|' + diagnostic.message;
+             for (const RelatedLocation& related : diagnostic.relatedLocations)
+                 key += '|' + place(related.location);

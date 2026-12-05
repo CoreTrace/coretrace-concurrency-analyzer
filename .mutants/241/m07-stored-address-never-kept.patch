@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -904,7 +904,7 @@
+                                 continue;
+                             const llvm::Value* slot = store->getPointerOperand();
+                             if (!llvm::isa<llvm::AllocaInst>(slot) || uniqueStore(slot) != store)
+-                                return true;
++                                continue;
+                             for (const llvm::User* reader : slot->users())
+                                 if (llvm::isa<llvm::LoadInst>(reader))
+                                     pending.push_back(reader);

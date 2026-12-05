@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -950,7 +950,7 @@
+                 }
+                 else if (kind == CallKind::Unknown)
+                     runs = classifier_.directCallee(call);
+-                return runs == nullptr || runs->isDeclaration() || runs->isInterposable() ||
++                return runs == nullptr || runs->isDeclaration() ||
+                        runs->isVarArg() || parameter >= runs->arg_size() ||
+                        keptHere(*runs->getArg(parameter));
+             }

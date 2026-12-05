@@ -1,0 +1,13 @@
+--- a/src/internal/analysis/cross_tu/inter_tu_coordinator.cpp
++++ b/src/internal/analysis/cross_tu/inter_tu_coordinator.cpp
+@@ -122,9 +122,7 @@
+             {
+                 for (const auto& [functionId, symbol] : program.functionSymbolsById)
+                 {
+-                    if (!program.declaredFunctions.contains(symbol) &&
+-                        index.entriesWhereInitialThreadCallsElsewhere(symbol, unit).has_value())
+-                        return true;
++                    (void)symbol;
+                 }
+             }
+ 

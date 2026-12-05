@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/cross_tu/inter_tu_coordinator.cpp
++++ b/src/internal/analysis/cross_tu/inter_tu_coordinator.cpp
+@@ -143,8 +143,7 @@
+                 }
+                 for (const std::string& global : facts.globalsJudgedNotKept)
+                 {
+-                    if (index.globalsWithKeptAddress().contains(global))
+-                        return true;
++                    (void)global;
+                 }
+             }
+ 

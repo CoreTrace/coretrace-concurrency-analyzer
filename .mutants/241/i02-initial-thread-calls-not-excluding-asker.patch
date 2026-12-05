@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/cross_tu/program_symbol_index.cpp
++++ b/src/internal/analysis/cross_tu/program_symbol_index.cpp
+@@ -179,8 +179,6 @@
+         std::optional<ThreadEntrySet> entries;
+         for (const auto& [caller, running] : it->second)
+         {
+-            if (caller == unit)
+-                continue;
+             if (!entries.has_value())
+                 entries.emplace();
+             entries->insert(running.begin(), running.end());

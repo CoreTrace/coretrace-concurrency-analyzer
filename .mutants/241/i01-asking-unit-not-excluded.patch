@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/cross_tu/program_symbol_index.cpp
++++ b/src/internal/analysis/cross_tu/program_symbol_index.cpp
+@@ -148,8 +148,7 @@
+         {
+             for (const UnitCall& reported : it->second)
+             {
+-                if (reported.unit != unit)
+-                    calls.push_back(&reported.call);
++                calls.push_back(&reported.call);
+             }
+         }
+         return calls;

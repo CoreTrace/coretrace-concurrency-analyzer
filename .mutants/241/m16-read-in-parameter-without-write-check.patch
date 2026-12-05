@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -1114,8 +1114,7 @@
+                 if (read == nullptr || !read->getType()->isPointerTy())
+                     return root;
+                 const auto place = constantOffsetFrom(*read->getPointerOperand(), 0, layout);
+-                if (!place.has_value() || !llvm::isa<llvm::Argument>(place->first) ||
+-                    mayWriteOutsideLocalsBefore(*read))
++                if (!place.has_value() || !llvm::isa<llvm::Argument>(place->first))
+                     return root;
+                 return PointerRoot{
+                     .object = place->first, .offset = root.offset, .readAt = place->second};

@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -1178,7 +1178,7 @@
+                 for (const PointerRoot& handed : handedRoots)
+                 {
+                     if (storage.object != nullptr &&
+-                        ((storage.object == handed.object && storage.readAt == handed.readAt) ||
++                        ((storage.object == handed.object) ||
+                          readSameValue(storage.object, handed.object, layout)))
+                     {
+                         if (!storage.offset.has_value() || !handed.offset.has_value() ||

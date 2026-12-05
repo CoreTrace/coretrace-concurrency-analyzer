@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -1044,7 +1044,7 @@
+                     return Alias::AskCallers;
+                 if (kept.keeps(*first))
+                     return Alias::Yes;
+-                return one == Named::Parameter ? Alias::AskCallers : Alias::No;
++                return Alias::No;
+             }
+             // Nothing before the read wrote memory the function does not own: the pointer read
+             // cannot be the address of one of its locals or allocations, which no caller had.
