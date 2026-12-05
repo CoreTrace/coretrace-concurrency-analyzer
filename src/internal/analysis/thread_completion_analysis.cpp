@@ -14,6 +14,7 @@
 #include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/Analysis/AliasAnalysis.h>
 #include <llvm/Analysis/CFG.h>
+#include <llvm/Analysis/CaptureTracking.h>
 #include <llvm/Analysis/LoopInfo.h>
 #include <llvm/Analysis/ValueTracking.h>
 #include <llvm/Demangle/Demangle.h>
@@ -1056,12 +1057,35 @@ namespace ctrace::concurrency::internal::analysis
             return Alias::AskCallers;
         }
 
+        /// Whether `write` stores where no read through `read` can look: into an identified object,
+        /// a local or a global, other than the one the read is based on when that one is
+        /// identified too; or, for a read through a pointer read from memory, into a local whose
+        /// address nothing captures, which no such pointer can designate.
+        bool writesElsewhere(const llvm::Instruction& write, const llvm::Value& read)
+        {
+            const llvm::Value* target = nullptr;
+            if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(&write))
+                target = store->getPointerOperand();
+            else if (const auto* transfer = llvm::dyn_cast<llvm::MemIntrinsic>(&write))
+                target = transfer->getRawDest();
+            if (target == nullptr)
+                return false;
+            const llvm::Value* written = llvm::getUnderlyingObject(target);
+            const llvm::Value* readFrom = llvm::getUnderlyingObject(&read);
+            if (written == readFrom || !llvm::isIdentifiedObject(written))
+                return false;
+            if (llvm::isIdentifiedObject(readFrom))
+                return true;
+            const auto* local = llvm::dyn_cast<llvm::AllocaInst>(written);
+            return local != nullptr && !llvm::PointerMayBeCaptured(local, true, true);
+        }
+
         /// Whether two pointers read from memory are one value: two plain reads of the same place,
-        /// in one block, with nothing between them that may write memory, as the operands of one
-        /// call are read. Another thread writing the place between them would race. Two atomic or
-        /// volatile reads may give two values with no race: another thread may store between
-        /// them. The place is the same when it is the same address, or the same distance past one
-        /// value, itself possibly read twice so.
+        /// in one block, with nothing between them that may write that place, as the operands of
+        /// one call are read. Another thread writing the place between them would race. Two
+        /// atomic or volatile reads may give two values with no race: another thread may store
+        /// between them. The place is the same when it is the same address, or the same distance
+        /// past one value, itself possibly read twice so.
         bool readSameValue(const llvm::Value* first, const llvm::Value* second,
                            const llvm::DataLayout& layout, unsigned depth = 0)
         {
@@ -1086,7 +1110,8 @@ namespace ctrace::concurrency::internal::analysis
             for (const llvm::Instruction* between = one->getNextNode(); between != other;
                  between = between->getNextNode())
             {
-                if (between->mayWriteToMemory())
+                if (between->mayWriteToMemory() &&
+                    !writesElsewhere(*between, *one->getPointerOperand()))
                     return false;
             }
             return true;
