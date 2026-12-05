@@ -1038,10 +1038,11 @@ namespace
         return ok;
     }
 
-    /// The single-unit fixture whose helper restarts the thread on the pointer a global holds,
-    /// which a function the unit only declares may set to the handle's object, run with the unit
-    /// defining both, which does: the program that runs. The thread then swaps its handle and the
-    /// spare's, and the race past main's join is found, and nothing else (#241).
+    /// The single-unit fixtures whose helper restarts the thread on the pointer a global holds,
+    /// which a function the unit only declares, or defines as a weak symbol keeping nothing, may
+    /// set to the handle's object, run with the unit defining both, which does: the program that
+    /// runs. The thread then swaps its handle and the spare's, and the race past main's join is
+    /// found, and nothing else (#241).
     bool testLocalWhoseAddressAnotherUnitKeepsMayBeHandedToItsThread()
     {
         struct Program
@@ -1053,6 +1054,7 @@ namespace
         bool ok = true;
         for (const Program& program : std::vector<Program>{
                  {"data_race_locked_handle_undefined_function_may_keep_address_race.c", 81, 45},
+                 {"data_race_locked_handle_weak_function_may_keep_address_race.c", 85, 46},
              })
         {
             const std::string& unit = program.unit;

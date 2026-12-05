@@ -917,6 +917,10 @@ namespace
              {"rewriting:38 ~ start:61"}},
             {"data_race_locked_handle_caller_writes_parameter_object_before_the_call_race.c",
              {"rewriting:38 ~ start:60"}},
+            {"data_race_locked_handle_weak_function_may_keep_address_race.c",
+             {"main:85 ~ rewriting:46"}},
+            {"data_race_locked_weak_thread_entry_may_be_replaced_race.c",
+             {"main:53 ~ rewriting:35"}},
             {"data_race_function_address_in_unread_local_aliasing_parameters_race.c",
              {"rewriting:30 ~ work:38", "rewriting:31 ~ work:39"}},
         };
@@ -5832,6 +5836,14 @@ define void @volatile_start() {
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_locked_handle_caller_writes_parameter_object_before_the_call_race.c",
              .intent = "nor after the caller writes its own parameter's object before the call",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_weak_function_may_keep_address_race.c",
+             .intent = "a weak function may be replaced by one keeping the address",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_weak_thread_entry_may_be_replaced_race.c",
+             .intent = "a weak thread entry may be replaced by one rewriting the handle",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_function_address_in_unread_local_aliasing_parameters_race.c",
