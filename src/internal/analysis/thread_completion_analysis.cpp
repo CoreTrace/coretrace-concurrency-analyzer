@@ -466,20 +466,16 @@ namespace ctrace::concurrency::internal::analysis
             return range.begin + offset < handle.end && handle.begin < range.end + offset;
         }
 
-        /// Whether a thread started on `entry`, handed a pointer `offset` bytes into an object,
-        /// may write some of `handle`'s bytes there, itself or through the functions it calls.
-        /// Whatever its footprint does not place counts as a write anywhere: an escape, the object
-        /// handed on to a function that may keep its address, to a synchronization call, or to a
-        /// thread it starts, which may outlive it and write the handle later. The locks it takes
-        /// are written where their type places them, and anywhere when it takes the pointer it is
-        /// handed as a lock.
-        bool threadMayWrite(const llvm::Function& entry, std::int64_t offset,
-                            const ParameterFootprint::Range& handle,
-                            ParameterFootprints& footprints)
+        /// Whether a thread whose entry does `footprint` through the pointer it is handed, `offset`
+        /// bytes into an object, may write some of `handle`'s bytes there, itself or through the
+        /// functions it calls. Whatever its footprint does not place counts as a write anywhere:
+        /// an escape, the object handed on to a function that may keep its address, to a
+        /// synchronization call, or to a thread it starts, which may outlive it and write the
+        /// handle later. The locks it takes are written where their type places them, and
+        /// anywhere when it takes the pointer it is handed as a lock.
+        bool threadMayWrite(const ParameterFootprint& footprint, std::int64_t offset,
+                            const ParameterFootprint::Range& handle)
         {
-            if (entry.arg_empty())
-                return true;
-            const ParameterFootprint footprint = footprints.of(entry, 0);
             if (footprint.all.writesWholeObject || footprint.handedOn ||
                 footprint.locks.wholeObject)
                 return true;
@@ -492,6 +488,167 @@ namespace ctrace::concurrency::internal::analysis
                 }
             }
             return false;
+        }
+
+        /// Whether no one but the thread `creation` starts reaches the local `object` through the
+        /// copies of its address the thread leaves there, `kept` being what its entry does through
+        /// `handed`, `handedAt` bytes into the object, where those copies stay private; and, when
+        /// `handle` is given, whether nothing but that thread writes those bytes. Whoever reaches
+        /// the object may read a copy, and neither an access through it nor a handle replaced by
+        /// anyone but the thread is followed (#263, #223). So the function starting the thread
+        /// keeps the object's address from everything but that creation, as the handle it fills
+        /// or the pointer it passes, and functions the unit defines that keep it and start no
+        /// thread on it. Once the thread runs, neither that function nor those it calls may reach
+        /// anything through a copy, read one without following it as an address, or write the
+        /// handle; any read of the function's own counts. Before, the copies are not there yet,
+        /// and the creation fills the handle afresh. A place or an extent unknown may be anywhere.
+        bool copiesStayWithThread(const llvm::CallBase& creation, const llvm::Use& handed,
+                                  const llvm::AllocaInst& object, std::int64_t handedAt,
+                                  const ParameterFootprint& kept,
+                                  const std::optional<ParameterFootprint::Range>& handle,
+                                  ParameterFootprints& footprints)
+        {
+            const llvm::DataLayout& layout = creation.getModule()->getDataLayout();
+            std::vector<ParameterFootprint::Range> copies;
+            for (const ParameterFootprint::Range& copy : kept.ownAddressAt)
+                copies.push_back({copy.begin + handedAt, copy.end + handedAt, false});
+            const bool copied = kept.ownAddressAnywhere || !copies.empty();
+            const auto meets = [](std::optional<std::int64_t> at, std::optional<std::uint64_t> size,
+                                  const ParameterFootprint::Range& range)
+            {
+                return !at.has_value() || !size.has_value() ||
+                       (*at < range.end && range.begin < *at + static_cast<std::int64_t>(*size));
+            };
+            const auto readsCopy =
+                [&](std::optional<std::int64_t> at, std::optional<std::uint64_t> size)
+            {
+                if (kept.ownAddressAnywhere)
+                    return true;
+                for (const ParameterFootprint::Range& copy : copies)
+                {
+                    if (meets(at, size, copy))
+                        return true;
+                }
+                return false;
+            };
+            const auto writesHandle =
+                [&](std::optional<std::int64_t> at, std::optional<std::uint64_t> size)
+            { return handle.has_value() && meets(at, size, *handle); };
+            const auto runsAfter = [&](const llvm::Instruction& instruction)
+            { return llvm::isPotentiallyReachable(&creation, &instruction); };
+
+            std::vector<std::pair<const llvm::Value*, std::optional<std::int64_t>>> pending{
+                {&object, 0}};
+            llvm::SmallPtrSet<const llvm::Value*, 32> seen;
+            while (!pending.empty())
+            {
+                const auto [pointer, at] = pending.back();
+                pending.pop_back();
+                if (!seen.insert(pointer).second)
+                    continue;
+                for (const llvm::Use& use : pointer->uses())
+                {
+                    const llvm::User* user = use.getUser();
+                    if (const auto* gep = llvm::dyn_cast<llvm::GEPOperator>(user))
+                    {
+                        llvm::APInt step(layout.getIndexTypeSizeInBits(gep->getType()), 0);
+                        const bool constant = at.has_value() &&
+                                              gep->accumulateConstantOffset(layout, step) &&
+                                              step.getSignificantBits() <= 64;
+                        pending.emplace_back(gep, constant
+                                                      ? llvm::checkedAdd(*at, step.getSExtValue())
+                                                      : std::nullopt);
+                        continue;
+                    }
+                    if (llvm::isa<llvm::BitCastOperator, llvm::AddrSpaceCastInst>(user))
+                    {
+                        pending.emplace_back(user, at);
+                        continue;
+                    }
+                    if (llvm::isa<llvm::PHINode, llvm::SelectInst>(user))
+                    {
+                        pending.emplace_back(user, std::nullopt);
+                        continue;
+                    }
+                    if (llvm::isa<llvm::ICmpInst>(user))
+                        continue;
+                    if (const auto* load = llvm::dyn_cast<llvm::LoadInst>(user))
+                    {
+                        if (runsAfter(*load) &&
+                            readsCopy(at, layout.getTypeStoreSize(load->getType()).getFixedValue()))
+                            return false;
+                        continue;
+                    }
+                    if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(user))
+                    {
+                        if (use.getOperandNo() != store->getPointerOperandIndex())
+                            return false;
+                        llvm::Type* stored = store->getValueOperand()->getType();
+                        if (runsAfter(*store) &&
+                            writesHandle(at, layout.getTypeStoreSize(stored).getFixedValue()))
+                            return false;
+                        continue;
+                    }
+                    const auto* call = llvm::dyn_cast<llvm::CallBase>(user);
+                    if (call == nullptr || !call->isArgOperand(&use))
+                        return false;
+                    const unsigned argument = call->getArgOperandNo(&use);
+                    if (call == &creation)
+                    {
+                        if (argument != 0 && &use != &handed)
+                            return false;
+                        continue;
+                    }
+                    if (const auto* intrinsic = llvm::dyn_cast<llvm::IntrinsicInst>(call);
+                        intrinsic != nullptr && (intrinsic->isLifetimeStartOrEnd() ||
+                                                 llvm::isa<llvm::DbgInfoIntrinsic>(intrinsic)))
+                        continue;
+                    if (const auto* transfer = llvm::dyn_cast<llvm::MemIntrinsic>(call))
+                    {
+                        const auto* length =
+                            llvm::dyn_cast<llvm::ConstantInt>(transfer->getLength());
+                        const std::optional<std::uint64_t> size =
+                            length != nullptr ? std::optional(length->getZExtValue())
+                                              : std::nullopt;
+                        if (runsAfter(*call) &&
+                            (argument == 0 ? writesHandle(at, size) : readsCopy(at, size)))
+                            return false;
+                        continue;
+                    }
+                    const llvm::Function* callee = call->getCalledFunction();
+                    if (callee == nullptr || callee->isDeclaration() ||
+                        argument >= callee->arg_size() || !at.has_value())
+                        return false;
+                    const ParameterFootprint footprint = footprints.of(*callee, argument);
+                    if (footprint.handedOn)
+                        return false;
+                    if (runsAfter(*call))
+                    {
+                        if (footprint.all.readsWholeObject || footprint.all.writesWholeObject ||
+                            footprint.locks.wholeObject ||
+                            (footprint.unfollowedReadAnywhere && copied))
+                            return false;
+                        for (const auto* written : {&footprint.all.writes, &footprint.locks.ranges})
+                        {
+                            for (const ParameterFootprint::Range& range : *written)
+                            {
+                                if (handle.has_value() && overlapsAt(range, *at, *handle))
+                                    return false;
+                            }
+                        }
+                        for (const ParameterFootprint::Range& read : footprint.unfollowedReads)
+                        {
+                            if (readsCopy(*at + read.begin,
+                                          static_cast<std::uint64_t>(read.end - read.begin)))
+                                return false;
+                        }
+                    }
+                    // What the call returns may be the object's address.
+                    if (call->getType()->isPointerTy())
+                        pending.emplace_back(call, std::nullopt);
+                }
+            }
+            return true;
         }
 
         /// Whether the address of the local `storage` may be read back from somewhere: stored as a
@@ -3945,7 +4102,7 @@ namespace ctrace::concurrency::internal::analysis
             return false;
         if (kind != CallKind::PThreadCreate || operand != 3)
             return true;
-        if (entry == nullptr || entry->isDeclaration())
+        if (entry == nullptr || entry->isDeclaration() || entry->arg_empty())
             return true;
         const llvm::DataLayout& layout = creation.getModule()->getDataLayout();
         const auto handedPlace = constantOffsetFrom(*handed.get(), 0, layout);
@@ -3958,7 +4115,73 @@ namespace ctrace::concurrency::internal::analysis
                                               .end = handlePlace->second +
                                                      static_cast<std::int64_t>(*size),
                                               .isAtomic = false};
-        return threadMayWrite(*entry, handedPlace->second, bytes, footprints);
+        if (!threadMayWrite(footprints.of(*entry, 0), handedPlace->second, bytes))
+            return false;
+        // The copies of its address the thread leaves in the object hand the object on only to
+        // whoever reads them: to no one, where nothing but the thread may write the handle.
+        const ParameterFootprint kept = footprints.ifOwnAddressStaysPrivate(*entry, 0);
+        const auto* object = llvm::dyn_cast<llvm::AllocaInst>(handedPlace->first);
+        return threadMayWrite(kept, handedPlace->second, bytes) || object == nullptr ||
+               !copiesStayWithThread(creation, handed, *object, handedPlace->second, kept, bytes,
+                                     footprints);
+    }
+
+    std::unordered_set<const llvm::Function*>
+    entriesKeepingCopiesPrivate(const llvm::Module& module,
+                                const ConcurrencySymbolClassifier& classifier,
+                                ParameterFootprints& footprints)
+    {
+        constexpr unsigned kEntryOperand = 2;
+        constexpr unsigned kArgumentOperand = 3;
+        const llvm::DataLayout& layout = module.getDataLayout();
+        std::unordered_set<const llvm::Function*> entries;
+        for (const llvm::Function& entry : module)
+        {
+            if (entry.isDeclaration() || entry.arg_empty() || !entry.hasLocalLinkage() ||
+                entry.use_empty())
+                continue;
+            const ParameterFootprint kept = footprints.ifOwnAddressStaysPrivate(entry, 0);
+            if (kept.handedOn || kept.all.readsWholeObject || kept.all.writesWholeObject)
+                continue;
+            bool keepsThemPrivate = true;
+            for (const llvm::Use& use : entry.uses())
+            {
+                const auto* creation = llvm::dyn_cast<llvm::CallBase>(use.getUser());
+                if (creation == nullptr ||
+                    classifier.classify(*creation) != CallKind::PThreadCreate ||
+                    creation->arg_size() <= kArgumentOperand || !creation->isArgOperand(&use) ||
+                    creation->getArgOperandNo(&use) != kEntryOperand)
+                {
+                    keepsThemPrivate = false;
+                    break;
+                }
+                const llvm::Use& handed = creation->getArgOperandUse(kArgumentOperand);
+                const auto handedPlace = constantOffsetFrom(*handed.get(), 0, layout);
+                const auto* object = handedPlace.has_value()
+                                         ? llvm::dyn_cast<llvm::AllocaInst>(handedPlace->first)
+                                         : nullptr;
+                std::optional<ParameterFootprint::Range> handle;
+                const llvm::Value& filled = *creation->getArgOperand(0);
+                const auto handlePlace = constantOffsetFrom(filled, 0, layout);
+                const std::optional<std::uint64_t> size = handleSize(filled, layout);
+                if (handlePlace.has_value() && size.has_value() && object != nullptr &&
+                    handlePlace->first == object)
+                    handle = ParameterFootprint::Range{.begin = handlePlace->second,
+                                                       .end = handlePlace->second +
+                                                              static_cast<std::int64_t>(*size),
+                                                       .isAtomic = false};
+                if (object == nullptr ||
+                    !copiesStayWithThread(*creation, handed, *object, handedPlace->second, kept,
+                                          handle, footprints))
+                {
+                    keepsThemPrivate = false;
+                    break;
+                }
+            }
+            if (keepsThemPrivate)
+                entries.insert(&entry);
+        }
+        return entries;
     }
 
     bool creationMayReplaceOwnHandle(const llvm::CallBase& creation, CallKind kind,

@@ -145,11 +145,25 @@ namespace ctrace::concurrency::internal::analysis
     /// pthread_create handing the storage as its thread's argument, to an entry the unit defines,
     /// with the handle and the pointer at constant places from one object, local or a
     /// parameter's, can be found not to: any other creation, an unknown entry, an unknown effect,
-    /// an escape, or a thread it starts on the storage may write it.
+    /// an escape, or a thread it starts on the storage may write it. A copy of the storage's
+    /// address the thread leaves in the storage is an escape, unless the storage is a local whose
+    /// function lets nothing but that thread write the handle, or read the copy, once it runs.
     [[nodiscard]] bool threadMayReplaceHandle(const llvm::CallBase& creation, CallKind kind,
                                               const llvm::Function* entry, const llvm::Use& handed,
                                               const llvm::Value& handle,
                                               ParameterFootprints& footprints);
+
+    /// The thread entries the unit starts with a local the copies of its address they leave there
+    /// stay private to, through `threadMayReplaceHandle`'s proof: entries local to the unit, used
+    /// only as the entry of pthread_create calls handing each a local whose function keeps its
+    /// address from anything else and reaches nothing through a copy once the thread runs, and
+    /// whose own functions reach nothing through a copy either, read none without following it,
+    /// and hand the local on to no one. What such an entry and the functions it hands its
+    /// parameter to do there is their footprint `ifOwnAddressStaysPrivate` gives.
+    [[nodiscard]] std::unordered_set<const llvm::Function*>
+    entriesKeepingCopiesPrivate(const llvm::Module& module,
+                                const ConcurrencySymbolClassifier& classifier,
+                                ParameterFootprints& footprints);
 
     /// Whether `creation` hands the thread it starts on `entry` a pointer that may point into the
     /// storage of the handle it fills, where `threadMayReplaceHandle` says that thread may write

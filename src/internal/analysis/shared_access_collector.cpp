@@ -5,6 +5,7 @@
 #include "ir_utils.hpp"
 #include "llvm_function_analysis_provider.hpp"
 #include "parameter_footprints.hpp"
+#include "thread_completion_analysis.hpp"
 
 #include <llvm/IR/Function.h>
 #include <llvm/IR/GlobalVariable.h>
@@ -174,12 +175,12 @@ namespace ctrace::concurrency::internal::analysis
         /// it loads or once the argument escapes, and the thread handles it starts, joins or
         /// detaches. A callee without a body may do anything the declaration allows to the whole
         /// object the argument designates.
-        void appendCallMemoryEffectAccesses(std::vector<PendingAccess>& accesses,
-                                            const llvm::Function& function,
-                                            const llvm::CallBase& call, llvm::AAResults& aaResults,
-                                            const ConcurrencySymbolClassifier& classifier,
-                                            const MemoryScope& scope,
-                                            ParameterFootprints& footprints)
+        void appendCallMemoryEffectAccesses(
+            std::vector<PendingAccess>& accesses, const llvm::Function& function,
+            const llvm::CallBase& call, llvm::AAResults& aaResults,
+            const ConcurrencySymbolClassifier& classifier, const MemoryScope& scope,
+            ParameterFootprints& footprints,
+            const std::unordered_set<const llvm::Function*>& entriesKeepingCopies)
         {
             if (!shouldInferCallMemoryEffects(call, classifier))
                 return;
@@ -230,7 +231,14 @@ namespace ctrace::concurrency::internal::analysis
                     continue;
                 }
 
-                const ParameterFootprint footprint = footprints.of(*callee, argumentNumber);
+                // In an entry the copies of its object's address stay private to, nothing reaches
+                // the object through one: a callee leaving one there hands the object to no one.
+                const bool keepsCopies = entriesKeepingCopies.contains(&function) &&
+                                         root->kind == RootBindingKind::Argument &&
+                                         root->argumentIndex == 0;
+                const ParameterFootprint footprint =
+                    keepsCopies ? footprints.ifOwnAddressStaysPrivate(*callee, argumentNumber)
+                                : footprints.of(*callee, argumentNumber);
                 auto appendExtent = [&](const ParameterFootprint::Extent& extent, bool restates)
                 {
                     for (const AccessKind kind : {AccessKind::Read, AccessKind::Write})
@@ -293,6 +301,8 @@ namespace ctrace::concurrency::internal::analysis
 
         const llvm::DataLayout& layout = module.getDataLayout();
         ParameterFootprints footprints(classifier_, layout);
+        const std::unordered_set<const llvm::Function*> entriesKeepingCopies =
+            entriesKeepingCopiesPrivate(module, classifier_, footprints);
         static const std::unordered_set<std::string> kNoSharedObjects;
         const std::unordered_set<std::string>& sharedObjects =
             sharedObjectIds != nullptr ? *sharedObjectIds : kNoSharedObjects;
@@ -328,7 +338,8 @@ namespace ctrace::concurrency::internal::analysis
                     if (const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction))
                     {
                         appendCallMemoryEffectAccesses(accesses, function, *call, aaResults,
-                                                       classifier_, scope, footprints);
+                                                       classifier_, scope, footprints,
+                                                       entriesKeepingCopies);
                         continue;
                     }
 
