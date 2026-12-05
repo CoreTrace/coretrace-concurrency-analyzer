@@ -34,11 +34,20 @@ namespace ctrace::concurrency::internal::analysis::cross_tu
     {
         /// Stable identity of a diagnostic, used to drop the copies produced when several units
         /// include the same header and analyse the same inline body.
+        /// What makes two units report the same diagnostic: its rule, its places and its message.
+        /// The id numbers a diagnostic within its own unit's report, so it tells nothing here.
         std::string diagnosticKey(const Diagnostic& diagnostic)
         {
-            return diagnostic.id + '|' + diagnostic.location.file + ':' +
-                   std::to_string(diagnostic.location.line) + ':' +
-                   std::to_string(diagnostic.location.column) + '|' + diagnostic.message;
+            const auto place = [](const SourceLocation& location)
+            {
+                return location.file + ':' + std::to_string(location.line) + ':' +
+                       std::to_string(location.column);
+            };
+            std::string key = std::string(toString(diagnostic.ruleId)) + '|' +
+                              place(diagnostic.location) + '|' + diagnostic.message;
+            for (const RelatedLocation& related : diagnostic.relatedLocations)
+                key += '|' + place(related.location);
+            return key;
         }
 
         /// True when the program-wide view contradicts a fact this unit concluded alone, through a
