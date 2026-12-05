@@ -189,6 +189,32 @@ namespace
                           "units of one project share an ABI and none should be skipped");
     }
 
+    /// Each unit numbers its diagnostics from diag-1: the project report numbers them again, so
+    /// that no two of its diagnostics share an id.
+    bool testProjectReportIdsAreUnique()
+    {
+        CompiledProject project;
+        if (!project.add("cross-tu-race-in-each-unit/main.c") ||
+            !project.add("cross-tu-race-in-each-unit/other.c"))
+        {
+            return false;
+        }
+
+        const ProjectAnalysisReport analysis =
+            ProjectConcurrencyAnalyzer().analyze(project.units());
+        std::vector<std::string> ids;
+        for (const Diagnostic& diagnostic : analysis.report.diagnostics)
+            ids.push_back(diagnostic.id);
+        std::sort(ids.begin(), ids.end());
+
+        return assertTrue(analysis.report.diagnostics.size() == 2 &&
+                              countRacesOn(analysis.report, "alpha") == 1 &&
+                              countRacesOn(analysis.report, "beta") == 1,
+                          "each unit reports its own race, and nothing else") &&
+               assertTrue(ids == std::vector<std::string>{"diag-1", "diag-2"},
+                          "the project report numbers the diagnostics of both units once");
+    }
+
     /// The same worker unit alone must stay silent. Without this, the test above would pass even
     /// if the cross-unit reasoning did nothing.
     bool testWorkerUnitAloneReportsNothing()
@@ -1077,6 +1103,7 @@ namespace
         const std::vector<std::string> cxx = {"-std=c++20"};
         return {
             {.units = {"cross-tu-data-race/main.c", "cross-tu-data-race/worker.c"}},
+            {.units = {"cross-tu-race-in-each-unit/main.c", "cross-tu-race-in-each-unit/other.c"}},
             {.units = {"cross-tu-extern-global/app.c", "cross-tu-extern-global/state.c"}},
             {.units = {"cross-tu-handle-lifecycle/start.c", "cross-tu-handle-lifecycle/stop.c",
                        "cross-tu-handle-lifecycle/main.c"}},
@@ -1770,6 +1797,7 @@ int main()
     bool ok = true;
     ok = testSpawnInOneUnitRacesWithBodyInAnother() && ok;
     ok = testWorkerUnitAloneReportsNothing() && ok;
+    ok = testProjectReportIdsAreUnique() && ok;
     ok = testUnitOrderDoesNotChangeTheReport() && ok;
     ok = testRepeatedUnitIsNotReportedTwice() && ok;
     ok = testExternGlobalDefinedInAnotherUnitIsTracked() && ok;
