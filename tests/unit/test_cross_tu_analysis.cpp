@@ -934,6 +934,204 @@ namespace
                           "unit only includes the header defining it");
     }
 
+    /// Analyses the units of `fixture`, a project fixture directory, as one project.
+    std::optional<DiagnosticReport> analyzeProject(std::string_view fixture,
+                                                   const std::vector<std::string_view>& units,
+                                                   const std::vector<std::string>& compileArgs = {})
+    {
+        CompiledProject project;
+        for (const std::string_view unit : units)
+        {
+            if (!project.add(std::string(fixture) + "/" + std::string(unit), compileArgs))
+                return std::nullopt;
+        }
+        return ProjectConcurrencyAnalyzer().analyze(project.units()).report;
+    }
+
+    /// A helper starts a thread into the handle of its first parameter on its second, joins it and
+    /// reads shared; the thread installs the spare's handle in place of its own, under the lock the
+    /// helper reads the handle under before joining, so the handle itself does not race. Another
+    /// unit calls the helper, and only that unit shows what the call hands it: the unit defining the
+    /// helper reads it from the facts the other one reports, and is analysed a second time with
+    /// them. Handed one object for both parameters, the helper's join may wait for the spare, and
+    /// its read races with the thread, which is all that is reported; handed two, the join ends the
+    /// thread and nothing is (#241).
+    bool testHelperCalledByAnotherUnitOnOneObjectOutlivesItsJoin()
+    {
+        const std::string_view fixture = "own-handle-helper-defined-in-another-unit";
+        const std::optional<DiagnosticReport> oneObject =
+            analyzeProject(fixture, {"main.c", "one_object.c"});
+        const std::optional<DiagnosticReport> twoObjects =
+            analyzeProject(fixture, {"main.c", "two_objects.c"});
+        if (!assertTrue(oneObject.has_value() && twoObjects.has_value(),
+                        "the units of " + std::string(fixture) + " compile"))
+            return false;
+        bool ok =
+            assertTrue(oneObject->diagnostics.size() == 1 &&
+                           racesOn(*oneObject, "shared") ==
+                               std::vector<std::string>{"main.c:rewriting:27 ~ main.c:work:38"},
+                       "the helper's read past its join races with the thread when another "
+                       "unit hands it one object for both parameters, and nothing else");
+        ok = assertTrue(twoObjects->diagnostics.empty(),
+                        "nothing races when the other unit hands the helper two objects") &&
+             ok;
+        return ok;
+    }
+
+    /// The same helper, defined inline in a header both units use: each defines its own copy and
+    /// judges it from its own calls, the copies being one code. main's unit hands its copy one
+    /// object, the other unit two: the races are found in main's unit, the join's read of the
+    /// handle and the read past it, both against the thread. When both hand two objects, nothing
+    /// races (#241).
+    bool testInlineHelperOnOneObjectOutlivesItsJoinWhereverItIsCopied()
+    {
+        const std::string_view fixture = "own-handle-inline-helper-in-two-units";
+        const std::vector<std::string> args = {"-std=c++20"};
+        const std::optional<DiagnosticReport> oneObject =
+            analyzeProject(fixture, {"main_one_object.cpp", "helper.cpp"}, args);
+        const std::optional<DiagnosticReport> twoObjects =
+            analyzeProject(fixture, {"main_two_objects.cpp", "helper.cpp"}, args);
+        if (!assertTrue(oneObject.has_value() && twoObjects.has_value(),
+                        "the units of " + std::string(fixture) + " compile"))
+            return false;
+        bool ok = assertTrue(oneObject->diagnostics.size() == 2 &&
+                                 countRule(*oneObject, RuleId::DataRaceGlobal) == 2,
+                             "the join and the read past it both race with the thread, and "
+                             "nothing else is reported");
+        ok = assertTrue(
+                 racesOn(*oneObject, "shared") ==
+                     std::vector<std::string>{"entries.hpp:rewriting:16 ~ worker.hpp:work:21"},
+                 "the read past the join races with the thread's write of shared") &&
+             ok;
+        ok = assertTrue(twoObjects->diagnostics.empty(),
+                        "nothing races when both units hand their copy two objects") &&
+             ok;
+        return ok;
+    }
+
+    /// The handle lies in a global, and the thread is handed a pointer read from another global,
+    /// which a function of another unit sets. The unit of the thread keeps no global's address:
+    /// only the other unit tells, in the facts it reports, that the global of the handle has its
+    /// address kept, so that the pointer may designate it and the thread replace its handle, which
+    /// it does under the lock main reads the handle under before joining. The race past main's
+    /// join is then found, and nothing else; when the other unit keeps another global's address,
+    /// nothing races (#241).
+    bool testGlobalWhoseAddressAnotherUnitKeepsMayBeHandedToItsThread()
+    {
+        const std::string_view fixture = "own-handle-global-kept-by-another-unit";
+        const std::optional<DiagnosticReport> holder =
+            analyzeProject(fixture, {"main.c", "publish_holder.c"});
+        const std::optional<DiagnosticReport> other =
+            analyzeProject(fixture, {"main.c", "publish_other.c"});
+        if (!assertTrue(holder.has_value() && other.has_value(),
+                        "the units of " + std::string(fixture) + " compile"))
+            return false;
+        bool ok =
+            assertTrue(holder->diagnostics.size() == 1 &&
+                           racesOn(*holder, "shared") ==
+                               std::vector<std::string>{"main.c:main:45 ~ main.c:rewriting:32"},
+                       "main's read past its join races with the thread when another unit "
+                       "keeps the address of the handle's global, and nothing else");
+        ok = assertTrue(other->diagnostics.empty(),
+                        "nothing races when the other unit keeps another global's address") &&
+             ok;
+        return ok;
+    }
+
+    /// A helper defined in a header races with the thread it starts, and both units run their own
+    /// copy: main's initial thread one, the thread main starts the other. Each unit finds the race
+    /// inside the helper, which the program has once: the project reports it once, beside main's
+    /// own race on alpha. Each unit numbers its diagnostics on its own, so the numbers say nothing
+    /// of which diagnostics are one.
+    bool testRaceTwoUnitsReachThroughTheirCopiesIsReportedOnce()
+    {
+        const std::optional<DiagnosticReport> report =
+            analyzeProject("cross-tu-duplicate-diagnostic", {"main.c", "worker.c"});
+        if (!assertTrue(report.has_value(), "the units of cross-tu-duplicate-diagnostic compile"))
+            return false;
+        bool ok = assertTrue(report->diagnostics.size() == 2,
+                             "the race inside the header's helper is reported once, beside "
+                             "main's race on alpha");
+        ok = assertTrue(racesOn(*report, "counter") ==
+                            std::vector<std::string>{"race.h:bump:14 ~ race.h:race_here:22"},
+                        "the race inside the helper is named exactly") &&
+             ok;
+        ok = assertTrue(racesOn(*report, "alpha") ==
+                            std::vector<std::string>{"main.c:main:22 ~ main.c:poke:14"},
+                        "main's race on alpha is named exactly") &&
+             ok;
+        return ok;
+    }
+
+    /// The inline helper again, its copy in the other unit handed one object for both parameters,
+    /// while main's own copy is handed two or main has none: the other unit's copy runs on main's
+    /// initial thread through run_helper, and the analysis of that unit sees it, with the threads
+    /// main reports running at that call. The join's read of the handle and the read past the join
+    /// both race with the thread. When the other unit hands two objects, nothing races (#241).
+    bool testInlineHelperHandedOneObjectByTheOtherUnitOutlivesItsJoin()
+    {
+        const std::string_view fixture = "own-handle-inline-helper-in-two-units";
+        const std::vector<std::string> args = {"-std=c++20"};
+        const std::optional<DiagnosticReport> mainTwoObjects =
+            analyzeProject(fixture, {"main_two_objects.cpp", "helper_one_object.cpp"}, args);
+        const std::optional<DiagnosticReport> helperOnly =
+            analyzeProject(fixture, {"main_calls_only_helper.cpp", "helper_one_object.cpp"}, args);
+        const std::optional<DiagnosticReport> helperTwoObjects =
+            analyzeProject(fixture, {"main_calls_only_helper.cpp", "helper.cpp"}, args);
+        if (!assertTrue(mainTwoObjects.has_value() && helperOnly.has_value() &&
+                            helperTwoObjects.has_value(),
+                        "the units of " + std::string(fixture) + " compile"))
+            return false;
+        bool ok = true;
+        for (const auto& [report, label] :
+             {std::pair{&*mainTwoObjects, "with main's copy handed two objects"},
+              std::pair{&*helperOnly, "with no copy in main's unit"}})
+        {
+            ok =
+                assertTrue(report->diagnostics.size() == 2 &&
+                               countRule(*report, RuleId::DataRaceGlobal) == 2,
+                           std::string("the join and the read past it both race with the thread ") +
+                               label + ", and nothing else") &&
+                ok;
+            ok = assertTrue(
+                     racesOn(*report, "shared") ==
+                         std::vector<std::string>{"entries.hpp:rewriting:16 ~ worker.hpp:work:21"},
+                     std::string("the read past the join races with the thread's write of "
+                                 "shared ") +
+                         label) &&
+                 ok;
+        }
+        ok = assertTrue(helperTwoObjects->diagnostics.empty(),
+                        "nothing races when the other unit hands its copy two objects") &&
+             ok;
+        return ok;
+    }
+
+    /// A function only another unit's initial thread calls runs on that thread: no call of it shows
+    /// in its own unit, and that unit learns from the other one the threads running at the call.
+    /// run_other reads shared before joining the thread it starts, which writes shared: that read
+    /// races, and nothing else does; read once the thread is joined, nothing races (#241).
+    bool testFunctionAnotherUnitsInitialThreadCallsRunsOnThatThread()
+    {
+        const std::string_view fixture = "initial-thread-call-from-another-unit";
+        const std::optional<DiagnosticReport> before =
+            analyzeProject(fixture, {"main.c", "reads_before_join.c"});
+        const std::optional<DiagnosticReport> after =
+            analyzeProject(fixture, {"main.c", "reads_after_join.c"});
+        if (!assertTrue(before.has_value() && after.has_value(),
+                        "the units of " + std::string(fixture) + " compile"))
+            return false;
+        bool ok = assertTrue(before->diagnostics.size() == 1 &&
+                                 racesOn(*before, "shared") ==
+                                     std::vector<std::string>{"reads_before_join.c:run_other:21 ~ "
+                                                              "reads_before_join.c:writer:13"},
+                             "the read before the join races with the thread, and nothing else");
+        ok = assertTrue(after->diagnostics.empty(),
+                        "nothing races when the thread is joined before the read") &&
+             ok;
+        return ok;
+    }
+
     /// Whether a helper calling a pointer-to-member joins its thread depends on the member each
     /// caller hands it: that conclusion stays in the helper's unit, and a caller of another unit
     /// handing it detach still races.
@@ -1093,6 +1291,18 @@ namespace
             {.units = {"idiomatic-cxx-service/worker.cpp", "idiomatic-cxx-service/supervisor.cpp",
                        "idiomatic-cxx-service/main.cpp"},
              .compileArgs = idiomaticServiceArgs()},
+            {.units = {"own-handle-helper-defined-in-another-unit/main.c",
+                       "own-handle-helper-defined-in-another-unit/one_object.c"}},
+            {.units = {"own-handle-inline-helper-in-two-units/main_one_object.cpp",
+                       "own-handle-inline-helper-in-two-units/helper.cpp"},
+             .compileArgs = cxx},
+            {.units = {"own-handle-global-kept-by-another-unit/main.c",
+                       "own-handle-global-kept-by-another-unit/publish_holder.c"}},
+            {.units = {"own-handle-inline-helper-in-two-units/main_calls_only_helper.cpp",
+                       "own-handle-inline-helper-in-two-units/helper_one_object.cpp"},
+             .compileArgs = cxx},
+            {.units = {"initial-thread-call-from-another-unit/main.c",
+                       "initial-thread-call-from-another-unit/reads_before_join.c"}},
         };
     }
 
@@ -1792,6 +2002,12 @@ int main()
     ok = testHandedEntryNamesakeInAnotherUnitStaysBound() && ok;
     ok = testHandedEntryDefinedInlineInTwoUnitsStillRaces() && ok;
     ok = testHandedEntryDefinedInlineInOneUnitStaysBound() && ok;
+    ok = testHelperCalledByAnotherUnitOnOneObjectOutlivesItsJoin() && ok;
+    ok = testInlineHelperOnOneObjectOutlivesItsJoinWhereverItIsCopied() && ok;
+    ok = testGlobalWhoseAddressAnotherUnitKeepsMayBeHandedToItsThread() && ok;
+    ok = testRaceTwoUnitsReachThroughTheirCopiesIsReportedOnce() && ok;
+    ok = testInlineHelperHandedOneObjectByTheOtherUnitOutlivesItsJoin() && ok;
+    ok = testFunctionAnotherUnitsInitialThreadCallsRunsOnThatThread() && ok;
     ok = testThreadingUnitAloneCannotSeeTheHelperJoin() && ok;
     ok = testMemberPointerHelperOfAnotherUnitIsNoJoin() && ok;
     ok = testHelperJoinReanalysisFollowsTheSelection() && ok;
