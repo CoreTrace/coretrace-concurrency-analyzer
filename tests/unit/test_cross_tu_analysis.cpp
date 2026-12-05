@@ -1079,6 +1079,60 @@ namespace
         return ok;
     }
 
+    /// The units of main that hand the thread a pointer read from a global another unit may set,
+    /// analysed alone: in own-handle-global-kept-by-another-unit the global is registry, which the
+    /// other unit sets; in own-handle-static-cell-set-by-another-unit it is static, but set, which
+    /// stores there, is a function another unit may call. Alone, the unit cannot tell which global
+    /// another unit has stored there, the handle's included, so the thread may replace its handle
+    /// and the race past main's join is found, and nothing else (#241).
+    bool testUnitAloneCannotTellWhichGlobalAnotherUnitStores()
+    {
+        struct Unit
+        {
+            std::string path;
+            std::string race;
+        };
+        bool ok = true;
+        for (const Unit& unit : std::vector<Unit>{
+                 {"own-handle-global-kept-by-another-unit/main.c",
+                  "main.c:main:53 ~ main.c:rewriting:37"},
+                 {"own-handle-static-cell-set-by-another-unit/main.c",
+                  "main.c:main:69 ~ main.c:rewriting:50"},
+             })
+        {
+            CompiledProject project;
+            if (!assertTrue(project.add(unit.path), unit.path + " compiles"))
+            {
+                ok = false;
+                continue;
+            }
+            const DiagnosticReport report =
+                SingleTUConcurrencyAnalyzer().analyze(project.moduleAt(0));
+            ok = assertTrue(report.diagnostics.size() == 1 &&
+                                racesOn(report, "shared") == std::vector<std::string>{unit.race},
+                            unit.path + " alone races past main's join, and nothing else") &&
+                 ok;
+        }
+        return ok;
+    }
+
+    /// The static global the thread is handed a pointer from is set through a function main
+    /// calls with another global and the other unit with the handle's: the race past main's join
+    /// is found, and nothing else (#241).
+    bool testStaticGlobalSetThroughAFunctionAnotherUnitCalls()
+    {
+        const std::optional<DiagnosticReport> report = analyzeProject(
+            "own-handle-static-cell-set-by-another-unit", {"main.c", "set_holder.c"});
+        if (!assertTrue(report.has_value(),
+                        "the units of own-handle-static-cell-set-by-another-unit compile"))
+            return false;
+        return assertTrue(report->diagnostics.size() == 1 &&
+                              racesOn(*report, "shared") ==
+                                  std::vector<std::string>{"main.c:main:69 ~ main.c:rewriting:50"},
+                          "main's read past its join races with the thread when the other unit "
+                          "sets the static global to the handle's, and nothing else");
+    }
+
     /// A helper defined in a header races with the thread it starts, and both units run their own
     /// copy: main's initial thread one, the thread main starts the other. Each unit finds the race
     /// inside the helper, which the program has once: the project reports it once, beside main's
@@ -1342,6 +1396,8 @@ namespace
             {.units = {"../concurrency/data-race/"
                        "data_race_locked_handle_undefined_function_may_keep_address_race.c",
                        "own-handle-local-kept-by-another-unit/keeper.c"}},
+            {.units = {"own-handle-static-cell-set-by-another-unit/main.c",
+                       "own-handle-static-cell-set-by-another-unit/set_holder.c"}},
             {.units = {"own-handle-inline-helper-in-two-units/main_calls_only_helper.cpp",
                        "own-handle-inline-helper-in-two-units/helper_one_object.cpp"},
              .compileArgs = cxx},
@@ -2050,6 +2106,8 @@ int main()
     ok = testInlineHelperOnOneObjectOutlivesItsJoinWhereverItIsCopied() && ok;
     ok = testGlobalWhoseAddressAnotherUnitKeepsMayBeHandedToItsThread() && ok;
     ok = testLocalWhoseAddressAnotherUnitKeepsMayBeHandedToItsThread() && ok;
+    ok = testUnitAloneCannotTellWhichGlobalAnotherUnitStores() && ok;
+    ok = testStaticGlobalSetThroughAFunctionAnotherUnitCalls() && ok;
     ok = testRaceTwoUnitsReachThroughTheirCopiesIsReportedOnce() && ok;
     ok = testInlineHelperHandedOneObjectByTheOtherUnitOutlivesItsJoin() && ok;
     ok = testFunctionAnotherUnitsInitialThreadCallsRunsOnThatThread() && ok;

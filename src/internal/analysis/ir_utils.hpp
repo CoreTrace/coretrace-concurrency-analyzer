@@ -21,6 +21,7 @@ namespace llvm
     class Value;
     class Module;
     class AAResults;
+    class CallBase;
 } // namespace llvm
 
 namespace ctrace::concurrency::internal::analysis
@@ -255,4 +256,10 @@ namespace ctrace::concurrency::internal::analysis
     [[nodiscard]] ResolvedSourceLocations
     resolveSourceLocations(const llvm::Instruction& instruction);
     [[nodiscard]] SourceLocation makeSourceLocation(const llvm::Instruction& instruction);
+
+    /// The calls that may run `function`: those naming it, and those made through a local
+    /// written once with its address and only read to be called. Nothing when its address
+    /// goes anywhere else, from where it may be called with anything.
+    [[nodiscard]] std::optional<std::vector<const llvm::CallBase*>>
+    callsInSight(const llvm::Function& function);
 } // namespace ctrace::concurrency::internal::analysis

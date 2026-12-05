@@ -1637,4 +1637,41 @@ namespace ctrace::concurrency::internal::analysis
     {
         return resolveSourceLocations(instruction).loweredLocation;
     }
+
+    std::optional<std::vector<const llvm::CallBase*>> callsInSight(const llvm::Function& function)
+    {
+        std::vector<const llvm::CallBase*> calls;
+        for (const llvm::Use& use : function.uses())
+        {
+            const llvm::User* user = use.getUser();
+            if (const auto* call = llvm::dyn_cast<llvm::CallBase>(user);
+                call != nullptr && call->isCallee(&use))
+            {
+                calls.push_back(call);
+                continue;
+            }
+            const auto* store = llvm::dyn_cast<llvm::StoreInst>(user);
+            const auto* slot = store != nullptr && store->getValueOperand() == &function
+                                   ? llvm::dyn_cast<llvm::AllocaInst>(store->getPointerOperand())
+                                   : nullptr;
+            if (slot == nullptr)
+                return std::nullopt;
+            for (const llvm::User* reader : slot->users())
+            {
+                if (reader == store)
+                    continue;
+                const auto* read = llvm::dyn_cast<llvm::LoadInst>(reader);
+                if (read == nullptr)
+                    return std::nullopt;
+                for (const llvm::Use& readUse : read->uses())
+                {
+                    const auto* call = llvm::dyn_cast<llvm::CallBase>(readUse.getUser());
+                    if (call == nullptr || !call->isCallee(&readUse))
+                        return std::nullopt;
+                    calls.push_back(call);
+                }
+            }
+        }
+        return calls;
+    }
 } // namespace ctrace::concurrency::internal::analysis

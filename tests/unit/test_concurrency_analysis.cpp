@@ -921,6 +921,14 @@ namespace
              {"main:85 ~ rewriting:46"}},
             {"data_race_locked_weak_thread_entry_may_be_replaced_race.c",
              {"main:53 ~ rewriting:35"}},
+            {"data_race_locked_static_cell_holds_helper_parameter_handle_global_race.c",
+             {"main:66 ~ rewriting:48"}},
+            {"data_race_locked_static_cell_holds_parameter_two_frames_up_handle_global_race.c",
+             {"main:72 ~ rewriting:54"}},
+            {"data_race_locked_static_cell_holds_pointer_read_from_memory_race.c",
+             {"main:67 ~ rewriting:49"}},
+            {"data_race_locked_handle_parameter_static_cell_holds_the_global_passed_race.c",
+             {"rewriting:44 ~ start:60"}},
             {"data_race_function_address_in_unread_local_aliasing_parameters_race.c",
              {"rewriting:30 ~ work:38", "rewriting:31 ~ work:39"}},
         };
@@ -5845,6 +5853,32 @@ define void @volatile_start() {
                      "data_race_locked_weak_thread_entry_may_be_replaced_race.c",
              .intent = "a weak thread entry may be replaced by one rewriting the handle",
              .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_static_cell_holds_helper_parameter_another_global_no_fp.c",
+             .intent = "a static global only this unit writes holds what the calls of the static "
+                       "helper storing there pass, another global"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_static_cell_holds_helper_parameter_handle_global_race.c",
+             .intent = "or the handle's global",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_static_cell_holds_parameter_two_frames_up_another_global_no_fp.c",
+             .intent = "asked two frames up, another global"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_static_cell_holds_parameter_two_frames_up_handle_global_race.c",
+             .intent = "or the handle's global",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_static_cell_holds_pointer_read_from_memory_race.c",
+             .intent = "a pointer read from memory stored there may be any object",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_parameter_static_cell_holds_the_global_passed_race.c",
+             .intent = "what a parameter designates may be any global the static global holds",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_parameter_static_cell_holds_another_global_no_fp.c",
+             .intent = "which its callers tell apart"},
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_function_address_in_unread_local_aliasing_parameters_race.c",
              .intent = "so does one whose address a local never called through keeps",
