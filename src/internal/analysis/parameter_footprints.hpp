@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <map>
 #include <set>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -66,6 +67,19 @@ namespace ctrace::concurrency::internal::analysis
         /// it fills or passes by value, a lock `locks` places or the attributes it starts a thread
         /// with, a function that may keep its address, or an escape.
         bool handedOn = false;
+        /// Where the function may leave the address of the object in the object itself, anywhere
+        /// with `ownAddressAnywhere`, in the footprint `ifOwnAddressStaysPrivate` gives: there such
+        /// a store hands the object to no one, as long as the function reads none of those bytes
+        /// without following them as an address. `of` counts the store as an escape and leaves
+        /// both empty.
+        std::vector<Range> ownAddressAt;
+        bool ownAddressAnywhere = false;
+        /// The bytes the function may read without following them as an address, anywhere with
+        /// `unfollowedReadAnywhere`: as a number, as the source of a copy or of an atomic
+        /// exchange, through a function without a body, or through a callee, any of whose reads
+        /// may be one. An address read there goes where nothing follows it.
+        std::vector<Range> unfollowedReads;
+        bool unfollowedReadAnywhere = false;
     };
 
     /// Footprints of the functions a module defines, computed on demand and kept for the module.
@@ -76,16 +90,35 @@ namespace ctrace::concurrency::internal::analysis
                             const llvm::DataLayout& layout);
 
         /// Footprint of the definition `function` on its parameter `argumentIndex`. A parameter
-        /// reached again while its own footprint is being computed may do anything.
+        /// reached again while its own footprint is being computed may do anything. A store of
+        /// the object's address into the object itself is an escape: whoever reaches the object
+        /// may read that copy.
         [[nodiscard]] ParameterFootprint of(const llvm::Function& function, unsigned argumentIndex);
 
+        /// The same footprint, for an object nothing but the function and its caller reaches: a
+        /// copy of the object's address the function leaves in the object then hands the object
+        /// on only once the function reads it without following it as an address. The caller
+        /// proves that no other thread reaches the object and that it reads no such copy itself.
+        [[nodiscard]] ParameterFootprint ifOwnAddressStaysPrivate(const llvm::Function& function,
+                                                                  unsigned argumentIndex);
+
       private:
+        /// What a store of the object's address into the object itself counts as.
+        enum class OwnAddress
+        {
+            Escapes,
+            StaysPrivate,
+        };
+        using Key = std::tuple<const llvm::Function*, unsigned, OwnAddress>;
+
+        [[nodiscard]] ParameterFootprint cached(const llvm::Function& function,
+                                                unsigned argumentIndex, OwnAddress ownAddress);
         [[nodiscard]] ParameterFootprint compute(const llvm::Function& function,
-                                                 unsigned argumentIndex);
+                                                 unsigned argumentIndex, OwnAddress ownAddress);
 
         const ConcurrencySymbolClassifier& classifier_;
         const llvm::DataLayout& layout_;
-        std::map<std::pair<const llvm::Function*, unsigned>, ParameterFootprint> cache_;
-        std::set<std::pair<const llvm::Function*, unsigned>> inProgress_;
+        std::map<Key, ParameterFootprint> cache_;
+        std::set<Key> inProgress_;
     };
 } // namespace ctrace::concurrency::internal::analysis

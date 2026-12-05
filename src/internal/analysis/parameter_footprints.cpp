@@ -55,6 +55,7 @@ namespace ctrace::concurrency::internal::analysis
                 touchWhole(*extent, AccessKind::Write);
             }
             footprint.handedOn = true;
+            footprint.unfollowedReadAnywhere = true;
             return footprint;
         }
 
@@ -205,6 +206,33 @@ namespace ctrace::concurrency::internal::analysis
                     footprint_.handedOn = true;
             }
 
+            /// Records a store, of `byteSize` bytes, of a pointer into the object to what may be
+            /// another place in it. `finish` tells whether both stay places in the object.
+            void storeIntoItself(const llvm::StoreInst& store, std::uint64_t byteSize)
+            {
+                storesIntoItself_.emplace_back(&store, byteSize);
+            }
+
+            /// Records a read through `pointer`, of `byteSize` bytes, whose copy is not followed
+            /// as an address: a value that cannot be one, an intrinsic's source, the old value of
+            /// an atomic update. Through a pointer read from the object, it may be anywhere.
+            void touchUnfollowedRead(const llvm::Value& pointer, Reach reach,
+                                     std::uint64_t byteSize)
+            {
+                const std::optional<MemoryRegion> place =
+                    reach == Reach::IntoObject ? placeInObject(pointer, byteSize) : std::nullopt;
+                if (place.has_value())
+                    footprint_.unfollowedReads.push_back(rangeOf(*place, false));
+                else
+                    footprint_.unfollowedReadAnywhere = true;
+            }
+
+            /// A function without a body may read the object anywhere.
+            void touchUnfollowedReadAnywhere()
+            {
+                footprint_.unfollowedReadAnywhere = true;
+            }
+
             /// Records an access the function makes itself through `pointer`, of `byteSize`
             /// bytes or, when zero, of the whole object `pointer` designates. One the access path
             /// places is an access of the function's own, shown at every call; one it cannot is
@@ -279,11 +307,28 @@ namespace ctrace::concurrency::internal::analysis
                             touchWhole(footprint_.unshown, kind);
                     }
                     footprint_.handedOn = footprint_.handedOn || callee.handedOn;
+                    footprint_.ownAddressAnywhere = footprint_.ownAddressAnywhere ||
+                                                    callee.ownAddressAnywhere ||
+                                                    !callee.ownAddressAt.empty();
+                    footprint_.unfollowedReadAnywhere =
+                        footprint_.unfollowedReadAnywhere || callee.all.readsAnything();
                     return;
                 }
 
                 const std::int64_t shift = root->region.byteOffset;
                 footprint_.handedOn = footprint_.handedOn || callee.handedOn;
+                // Nothing tells which of the callee's reads are followed as addresses: any may copy
+                // the object's address out of where it lies.
+                footprint_.ownAddressAnywhere =
+                    footprint_.ownAddressAnywhere || callee.ownAddressAnywhere;
+                for (const ParameterFootprint::Range& range : callee.ownAddressAt)
+                    footprint_.ownAddressAt.push_back(
+                        {range.begin + shift, range.end + shift, false});
+                footprint_.unfollowedReadAnywhere =
+                    footprint_.unfollowedReadAnywhere || callee.all.readsWholeObject;
+                for (const ParameterFootprint::Range& range : callee.all.reads)
+                    footprint_.unfollowedReads.push_back(
+                        {range.begin + shift, range.end + shift, false});
                 for (const ParameterFootprint::Range& range : callee.all.reads)
                 {
                     addRange(footprint_.all, AccessKind::Read,
@@ -318,16 +363,68 @@ namespace ctrace::concurrency::internal::analysis
 
             [[nodiscard]] ParameterFootprint finish()
             {
+                settleStoresIntoItself();
                 for (ParameterFootprint::Extent* extent : {&footprint_.all, &footprint_.unshown})
                 {
                     mergeRanges(extent->reads);
                     mergeRanges(extent->writes);
                 }
                 mergeRanges(footprint_.locks.ranges);
+                mergeRanges(footprint_.ownAddressAt);
+                mergeRanges(footprint_.unfollowedReads);
                 return std::move(footprint_);
             }
 
           private:
+            /// A store of a pointer into the object escapes unless both pointers stay places in
+            /// the object; and the address left there, by the function or a callee, escapes once
+            /// a read of those bytes is not followed as an address.
+            void settleStoresIntoItself()
+            {
+                for (const auto& [store, byteSize] : storesIntoItself_)
+                {
+                    if (!isPlaceInObject(*store->getValueOperand()) ||
+                        !isPlaceInObject(*store->getPointerOperand()))
+                    {
+                        escape();
+                        return;
+                    }
+                    const std::optional<MemoryRegion> place =
+                        placeInObject(*store->getPointerOperand(), byteSize);
+                    if (place.has_value())
+                        footprint_.ownAddressAt.push_back(rangeOf(*place, false));
+                    else
+                        footprint_.ownAddressAnywhere = true;
+                }
+                if (ownAddressCopiedOut())
+                    escape();
+            }
+
+            [[nodiscard]] bool ownAddressCopiedOut() const
+            {
+                const bool copied =
+                    footprint_.unfollowedReadAnywhere || !footprint_.unfollowedReads.empty();
+                if (footprint_.ownAddressAnywhere || footprint_.unfollowedReadAnywhere)
+                    return copied &&
+                           (footprint_.ownAddressAnywhere || !footprint_.ownAddressAt.empty());
+                for (const ParameterFootprint::Range& address : footprint_.ownAddressAt)
+                {
+                    for (const ParameterFootprint::Range& read : footprint_.unfollowedReads)
+                    {
+                        if (read.begin < address.end && address.begin < read.end)
+                            return true;
+                    }
+                }
+                return false;
+            }
+
+            /// Whether `value` is a pointer into the object, once every value is followed.
+            [[nodiscard]] bool isPlaceInObject(const llvm::Value& value) const
+            {
+                const auto it = reach_.find(&value);
+                return it != reach_.end() && it->second == Reach::IntoObject;
+            }
+
             /// Carries the locks a callee takes through the pointer it is handed: its ranges move
             /// to where the pointer points, and the parameter it takes as a lock is whatever lock
             /// the pointer designates. A pointer the access path does not place hands the object
@@ -417,6 +514,7 @@ namespace ctrace::concurrency::internal::analysis
             const llvm::DataLayout& layout_;
             ParameterFootprint footprint_;
             std::unordered_map<const llvm::Value*, Reach> reach_;
+            std::vector<std::pair<const llvm::StoreInst*, std::uint64_t>> storesIntoItself_;
             std::deque<const llvm::Value*> pendingValues_;
             std::deque<const llvm::Use*> pendingUses_;
         };
@@ -508,7 +606,19 @@ namespace ctrace::concurrency::internal::analysis
     ParameterFootprint ParameterFootprints::of(const llvm::Function& function,
                                                unsigned argumentIndex)
     {
-        const auto key = std::make_pair(&function, argumentIndex);
+        return cached(function, argumentIndex, OwnAddress::Escapes);
+    }
+
+    ParameterFootprint ParameterFootprints::ifOwnAddressStaysPrivate(const llvm::Function& function,
+                                                                     unsigned argumentIndex)
+    {
+        return cached(function, argumentIndex, OwnAddress::StaysPrivate);
+    }
+
+    ParameterFootprint ParameterFootprints::cached(const llvm::Function& function,
+                                                   unsigned argumentIndex, OwnAddress ownAddress)
+    {
+        const Key key{&function, argumentIndex, ownAddress};
         if (const auto cached = cache_.find(key); cached != cache_.end())
             return cached->second;
 
@@ -518,14 +628,14 @@ namespace ctrace::concurrency::internal::analysis
             return wholeObject();
         }
 
-        ParameterFootprint footprint = compute(function, argumentIndex);
+        ParameterFootprint footprint = compute(function, argumentIndex, ownAddress);
         inProgress_.erase(key);
         cache_.emplace(key, footprint);
         return footprint;
     }
 
     ParameterFootprint ParameterFootprints::compute(const llvm::Function& function,
-                                                    unsigned argumentIndex)
+                                                    unsigned argumentIndex, OwnAddress ownAddress)
     {
         const llvm::Argument& parameter = *function.getArg(argumentIndex);
         if (!parameter.getType()->isPointerTy())
@@ -570,6 +680,9 @@ namespace ctrace::concurrency::internal::analysis
                 // What is read out of the object may lead further into memory the object owns.
                 if (mayCarryAddress(load->getType()))
                     builder.note(*load, Reach::FromObject);
+                else
+                    builder.touchUnfollowedRead(value, reach,
+                                                storeSizeOf(layout_, load->getType()));
                 continue;
             }
 
@@ -586,8 +699,20 @@ namespace ctrace::concurrency::internal::analysis
 
                 const auto* variable = llvm::dyn_cast<llvm::AllocaInst>(
                     store->getPointerOperand()->stripPointerCasts());
-                if (variable == nullptr || !forwardThroughLocalVariable(*variable, reach, builder))
+                if (variable != nullptr)
+                {
+                    if (!forwardThroughLocalVariable(*variable, reach, builder))
+                        builder.escape();
+                }
+                else if (reach == Reach::IntoObject && ownAddress == OwnAddress::StaysPrivate)
+                {
+                    builder.storeIntoItself(
+                        *store, storeSizeOf(layout_, store->getValueOperand()->getType()));
+                }
+                else
+                {
                     builder.escape();
+                }
                 continue;
             }
 
@@ -600,6 +725,8 @@ namespace ctrace::concurrency::internal::analysis
                 }
                 builder.touchOwnAccess(value, reach, AccessKind::Write,
                                        storeSizeOf(layout_, atomicRmw->getType()), true);
+                builder.touchUnfollowedRead(value, reach,
+                                            storeSizeOf(layout_, atomicRmw->getType()));
                 continue;
             }
 
@@ -613,6 +740,8 @@ namespace ctrace::concurrency::internal::analysis
                 builder.touchOwnAccess(
                     value, reach, AccessKind::Write,
                     storeSizeOf(layout_, exchange->getCompareOperand()->getType()), true);
+                builder.touchUnfollowedRead(
+                    value, reach, storeSizeOf(layout_, exchange->getCompareOperand()->getType()));
                 continue;
             }
 
@@ -635,6 +764,8 @@ namespace ctrace::concurrency::internal::analysis
                     builder.touchOwnAccess(value, reach,
                                            isDestination ? AccessKind::Write : AccessKind::Read,
                                            constantLength(*intrinsic), false);
+                    if (!isDestination)
+                        builder.touchUnfollowedRead(value, reach, constantLength(*intrinsic));
                     continue;
                 }
 
@@ -661,7 +792,8 @@ namespace ctrace::concurrency::internal::analysis
                 if (callee != nullptr && !callee->isDeclaration() &&
                     argumentNumber < callee->arg_size())
                 {
-                    builder.touchThroughCallee(value, reach, of(*callee, argumentNumber));
+                    builder.touchThroughCallee(value, reach,
+                                               cached(*callee, argumentNumber, ownAddress));
                 }
                 else
                 {
@@ -671,6 +803,7 @@ namespace ctrace::concurrency::internal::analysis
                                                         call->onlyReadsMemory(argumentNumber)
                                                             ? AccessKind::Read
                                                             : AccessKind::Write);
+                        builder.touchUnfollowedReadAnywhere();
                     }
                     builder.handToUnknown(*call, argumentNumber);
                 }
