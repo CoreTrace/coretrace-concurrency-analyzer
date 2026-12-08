@@ -13,6 +13,7 @@
 
 #include <llvm/Analysis/CFG.h>
 #include <llvm/Analysis/LoopInfo.h>
+#include <llvm/Analysis/CaptureTracking.h>
 #include <llvm/Analysis/ValueTracking.h>
 #include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/IR/BasicBlock.h>
@@ -1666,24 +1667,74 @@ namespace ctrace::concurrency::internal::analysis
             }
 
             /// Whether the code `entry` runs, its own and that of the functions it calls, writes
-            /// memory other than its own locals only while holding one of `locks`, or where the
-            /// handle `creation` fills cannot lie: through a pointer the proof of aliasing tells
-            /// apart from that handle, asked of the callers of the spawning function when the
-            /// answer rests on them. A lock operation writes its own lock only. A call to a function
-            /// this unit does not define, or one another definition may replace, through a pointer,
-            /// or to a thread API other than the locks, may write anywhere.
+            /// memory only while holding one of `locks`, or where the handle `creation` fills
+            /// cannot lie. Both places are followed up to objects every frame names, the entry's
+            /// parameter to what `startedBy`, the creation starting its thread, hands it: the
+            /// bytes written must miss the handle's. Where a place cannot be followed so, the
+            /// proof of aliasing tells it apart from the handle in the spawning function, asked
+            /// of its callers when the answer rests on them, and a local of the function writing
+            /// is apart while its address goes nowhere. A lock operation writes its own lock only.
+            /// A call to a function this unit does not define, or one another definition may
+            /// replace, through a pointer, or to a thread API other than the locks, may write
+            /// anywhere.
             [[nodiscard]] bool writesElsewhereOnlyUnder(const llvm::Function& entry,
                                                         const std::set<std::string>& locks,
-                                                        const llvm::CallBase& creation) const
+                                                        const llvm::CallBase& creation,
+                                                        const llvm::CallBase* startedBy) const
             {
                 const llvm::DataLayout& layout = creation.getModule()->getDataLayout();
-                const auto apart = [&](const llvm::Value& target)
+                const auto into =
+                    [&](const llvm::Function& function) -> std::optional<std::vector<CallInto>>
                 {
+                    if (startedBy != nullptr && &function == &entry)
+                        return std::vector{CallInto{.call = startedBy, .startsThread = true}};
+                    return callsIntoInSight(function);
+                };
+                const auto handleRoots = rootedPlaces(
+                    *creation.getArgOperand(0), 0, [this](const llvm::Function& function)
+                    { return callsIntoInSight(function); }, layout);
+                const std::optional<std::uint64_t> handleSize =
+                    handleBytes(*creation.getArgOperand(0), layout);
+                const auto apart = [&](const llvm::Value& target,
+                                       std::optional<std::uint64_t> bytes,
+                                       const llvm::Function& function)
+                {
+                    const auto targetRoots = handleRoots.has_value()
+                                                 ? rootedPlaces(target, 0, into, layout)
+                                                 : std::nullopt;
+                    if (targetRoots.has_value())
+                        return std::none_of(handleRoots->begin(), handleRoots->end(),
+                                            [&](const RootedPlace& handle)
+                                            {
+                                                return std::any_of(
+                                                    targetRoots->begin(), targetRoots->end(),
+                                                    [&](const RootedPlace& written)
+                                                    {
+                                                        return rootedPlacesMayOverlap(
+                                                            handle, handleSize, written, bytes,
+                                                            classifier_, globalsFor(false));
+                                                    });
+                                            });
+                    const auto* local =
+                        llvm::dyn_cast<llvm::AllocaInst>(llvm::getUnderlyingObject(&target));
+                    if (local != nullptr && local->getFunction() == &function &&
+                        !llvm::PointerMayBeCaptured(local, /*ReturnCaptures=*/true,
+                                                    /*StoreCaptures=*/true))
+                        return true;
                     const OwnHandleRewrite verdict =
                         pointersMayDesignateOneObject(*creation.getArgOperand(0), &target, layout,
                                                       footprints_, globalsFor(/*openWorld=*/false));
                     return !verdict.always &&
                            !someCallMakesAlias(*creation.getFunction(), verdict.ifCallersAlias, 0);
+                };
+                const auto bytesOf =
+                    [&layout](const llvm::Type& type) -> std::optional<std::uint64_t>
+                {
+                    const llvm::TypeSize size =
+                        layout.getTypeStoreSize(const_cast<llvm::Type*>(&type));
+                    if (size.isScalable())
+                        return std::nullopt;
+                    return size.getFixedValue();
                 };
                 std::vector<const llvm::Function*> pending{&entry};
                 std::set<const llvm::Function*> seen;
@@ -1693,7 +1744,12 @@ namespace ctrace::concurrency::internal::analysis
                     pending.pop_back();
                     if (!seen.insert(function).second)
                         continue;
-                    std::unordered_map<const llvm::Instruction*, const llvm::Value*> writes;
+                    struct Written
+                    {
+                        const llvm::Value* target = nullptr;
+                        std::optional<std::uint64_t> bytes;
+                    };
+                    std::unordered_map<const llvm::Instruction*, Written> writes;
                     for (const llvm::Instruction& instruction : llvm::instructions(*function))
                     {
                         if (!instruction.mayWriteToMemory() ||
@@ -1705,15 +1761,33 @@ namespace ctrace::concurrency::internal::analysis
                                                      llvm::isa<llvm::DbgInfoIntrinsic>(intrinsic)))
                             continue;
                         if (const auto* transfer = llvm::dyn_cast<llvm::MemIntrinsic>(&instruction))
-                            writes.emplace(&instruction, transfer->getRawDest());
+                        {
+                            const auto* length =
+                                llvm::dyn_cast<llvm::ConstantInt>(transfer->getLength());
+                            writes.emplace(
+                                &instruction,
+                                Written{.target = transfer->getRawDest(),
+                                        .bytes = length != nullptr
+                                                     ? std::optional(length->getZExtValue())
+                                                     : std::nullopt});
+                        }
                         else if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(&instruction))
-                            writes.emplace(&instruction, store->getPointerOperand());
+                            writes.emplace(
+                                &instruction,
+                                Written{.target = store->getPointerOperand(),
+                                        .bytes = bytesOf(*store->getValueOperand()->getType())});
                         else if (const auto* update =
                                      llvm::dyn_cast<llvm::AtomicRMWInst>(&instruction))
-                            writes.emplace(&instruction, update->getPointerOperand());
+                            writes.emplace(
+                                &instruction,
+                                Written{.target = update->getPointerOperand(),
+                                        .bytes = bytesOf(*update->getValOperand()->getType())});
                         else if (const auto* exchange =
                                      llvm::dyn_cast<llvm::AtomicCmpXchgInst>(&instruction))
-                            writes.emplace(&instruction, exchange->getPointerOperand());
+                            writes.emplace(&instruction,
+                                           Written{.target = exchange->getPointerOperand(),
+                                                   .bytes = bytesOf(
+                                                       *exchange->getNewValOperand()->getType())});
                         else if (const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction))
                         {
                             switch (classifier_.classify(*call))
@@ -1743,23 +1817,19 @@ namespace ctrace::concurrency::internal::analysis
                             return false;
                     }
                     std::unordered_set<const llvm::Instruction*> sites;
-                    for (const auto& [write, target] : writes)
+                    for (const auto& [write, written] : writes)
                         sites.insert(write);
                     const auto held =
                         LockScopeTracker(classifier_, analyses_).collectHeldLocks(*function, sites);
-                    for (const auto& [write, target] : writes)
+                    for (const auto& [write, written] : writes)
                     {
-                        const auto* local =
-                            llvm::dyn_cast<llvm::AllocaInst>(llvm::getUnderlyingObject(target));
-                        if (local != nullptr && local->getFunction() == function)
-                            continue;
                         const auto found = held.find(write);
                         if (found != held.end() &&
                             std::any_of(found->second.begin(), found->second.end(),
                                         [&](const std::string& lock)
                                         { return locks.contains(lock); }))
                             continue;
-                        if (!apart(*target))
+                        if (!apart(*written.target, written.bytes, *function))
                             return false;
                     }
                 }
@@ -1853,7 +1923,7 @@ namespace ctrace::concurrency::internal::analysis
                 for (const llvm::Function* entry : *entries)
                 {
                     if (!writesThroughArgumentOnlyUnder(*entry, locks) ||
-                        !writesElsewhereOnlyUnder(*entry, locks, *creation))
+                        !writesElsewhereOnlyUnder(*entry, locks, *creation, creation))
                         return false;
                 }
                 // Any other thread this unit starts may write the handle before the copy, as
@@ -1866,6 +1936,7 @@ namespace ctrace::concurrency::internal::analysis
                             continue;
                         const std::optional<std::vector<const llvm::Function*>> runs =
                             entriesRunBy(*starting, other);
+                        const auto* starts = llvm::dyn_cast<llvm::CallBase>(other.instruction);
                         if (!runs.has_value() ||
                             std::any_of(runs->begin(), runs->end(),
                                         [&](const llvm::Function* entry)
@@ -1873,12 +1944,97 @@ namespace ctrace::concurrency::internal::analysis
                                             return entry == nullptr || entry->isDeclaration() ||
                                                    entry->isInterposable() ||
                                                    !writesElsewhereOnlyUnder(*entry, locks,
-                                                                             *creation);
+                                                                             *creation, starts);
                                         }))
                             return false;
                     }
                 }
+                // Where the spawning function may run in a thread started here, the initial thread
+                // runs beside it, and may write the handle too.
+                if (mayRunInStartedThread(function))
+                {
+                    const llvm::Function* initial = functionOf(std::string(kProgramEntryFunction));
+                    if (initial == nullptr || initial->isDeclaration() ||
+                        !writesElsewhereOnlyUnder(*initial, locks, *creation, nullptr))
+                        return false;
+                }
                 return true;
+            }
+
+            /// The calls that may run `function`: those naming it, those made through a local
+            /// written once with its address and only read to be called, and the creations starting
+            /// it as a thread's entry. Nothing when its address goes anywhere else.
+            [[nodiscard]] std::optional<std::vector<CallInto>>
+            callsIntoInSight(const llvm::Function& function) const
+            {
+                constexpr unsigned kRoutineOperand = 2;
+                std::vector<CallInto> calls;
+                for (const llvm::Use& use : function.uses())
+                {
+                    const llvm::User* user = use.getUser();
+                    if (const auto* call = llvm::dyn_cast<llvm::CallBase>(user))
+                    {
+                        if (call->isCallee(&use))
+                            calls.push_back(CallInto{.call = call});
+                        else if (call->isArgOperand(&use) &&
+                                 call->getArgOperandNo(&use) == kRoutineOperand &&
+                                 classifier_.classify(*call) == CallKind::PThreadCreate)
+                            calls.push_back(CallInto{.call = call, .startsThread = true});
+                        else
+                            return std::nullopt;
+                        continue;
+                    }
+                    const auto* store = llvm::dyn_cast<llvm::StoreInst>(user);
+                    const auto* slot =
+                        store != nullptr && store->getValueOperand() == &function
+                            ? llvm::dyn_cast<llvm::AllocaInst>(store->getPointerOperand())
+                            : nullptr;
+                    if (slot == nullptr)
+                        return std::nullopt;
+                    for (const llvm::User* reader : slot->users())
+                    {
+                        if (reader == store)
+                            continue;
+                        const auto* read = llvm::dyn_cast<llvm::LoadInst>(reader);
+                        if (read == nullptr)
+                            return std::nullopt;
+                        for (const llvm::Use& readUse : read->uses())
+                        {
+                            const auto* call = llvm::dyn_cast<llvm::CallBase>(readUse.getUser());
+                            if (call == nullptr || !call->isCallee(&readUse))
+                                return std::nullopt;
+                            calls.push_back(CallInto{.call = call});
+                        }
+                    }
+                }
+                return calls;
+            }
+
+            /// Whether `function` may run in a thread a creation of this unit starts: some chain of
+            /// calls leads to it from such an entry, or from a caller this unit does not show.
+            [[nodiscard]] bool mayRunInStartedThread(const llvm::Function& function) const
+            {
+                std::vector<const llvm::Function*> pending{&function};
+                std::set<const llvm::Function*> seen;
+                while (!pending.empty())
+                {
+                    const llvm::Function* current = pending.back();
+                    pending.pop_back();
+                    if (!seen.insert(current).second)
+                        continue;
+                    const std::optional<std::vector<CallInto>> calls = callsIntoInSight(*current);
+                    if (!calls.has_value())
+                        return true;
+                    if (calls->empty() && functionId(*current) != kProgramEntryFunction)
+                        return true;
+                    for (const CallInto& into : *calls)
+                    {
+                        if (into.startsThread)
+                            return true;
+                        pending.push_back(into.call->getFunction());
+                    }
+                }
+                return false;
             }
 
             /// The entries the thread `spawn` starts in `function` may run: the one it names, or
@@ -2082,7 +2238,8 @@ namespace ctrace::concurrency::internal::analysis
                                           std::optional<std::int64_t>>;
             using AskedQuestion =
                 std::tuple<const llvm::Function*, AskedPlace, std::optional<std::uint64_t>,
-                           AskedPlace, const llvm::Function*, std::optional<std::uint64_t>, bool>;
+                           AskedPlace, const llvm::Function*, std::optional<std::uint64_t>, bool,
+                           bool>;
 
             [[nodiscard]] static AskedQuestion askedQuestion(const llvm::Function& function,
                                                              const HandleAliasQuestion& question,
@@ -2090,9 +2247,14 @@ namespace ctrace::concurrency::internal::analysis
             {
                 const auto place = [](const PlacedPointer& pointer)
                 { return AskedPlace{pointer.base, pointer.offset, pointer.readAt}; };
-                return AskedQuestion{
-                    &function,      place(question.handle), question.size, place(question.handed),
-                    question.entry, question.written,       openWorld};
+                return AskedQuestion{&function,
+                                     place(question.handle),
+                                     question.size,
+                                     place(question.handed),
+                                     question.entry,
+                                     question.written,
+                                     question.byUnknownCode,
+                                     openWorld};
             }
 
             /// What the judgment of an object's address knows of other units: nothing when the
@@ -2201,6 +2363,14 @@ namespace ctrace::concurrency::internal::analysis
                     return contains(call.mayAlias,
                                     std::pair<unsigned, unsigned>{std::min(*handle, *handed),
                                                                   std::max(*handle, *handed)});
+                }
+                if (handle.has_value() && question.byUnknownCode)
+                {
+                    // Code without a body may write any global or reachable object passed there.
+                    return contains(call.mayBeReadBack, *handle) ||
+                           contains(call.mayBeAnyGlobal, *handle) ||
+                           std::any_of(call.mayBeGlobal.begin(), call.mayBeGlobal.end(),
+                                       [&](const auto& entry) { return entry.first == *handle; });
                 }
                 if (handle.has_value())
                 {

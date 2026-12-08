@@ -3,6 +3,8 @@
 
 #include "concurrency_symbol_classifier.hpp"
 
+#include <llvm/ADT/STLFunctionalExtras.h>
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -223,7 +225,9 @@ namespace ctrace::concurrency::internal::analysis
     /// it, `written` is the number of bytes the thread writes at `handed` when that is all it
     /// writes there, as for a place it writes directly. Two places found in one object can be
     /// compared only with one of them: without, the thread may write the handle from anywhere
-    /// in the object.
+    /// in the object. With `byUnknownCode`, `handed` stands for nothing: the thread runs code
+    /// without a body here, which may write any global another unit names and any object whose
+    /// address may come back; the question is whether the handle may lie in one.
     struct HandleAliasQuestion
     {
         PlacedPointer handle;
@@ -231,6 +235,7 @@ namespace ctrace::concurrency::internal::analysis
         PlacedPointer handed;
         const llvm::Function* entry = nullptr;
         std::optional<std::uint64_t> written;
+        bool byUnknownCode = false;
     };
 
     /// What a unit analysed within a project knows of the globals other units name. A global
@@ -291,6 +296,61 @@ namespace ctrace::concurrency::internal::analysis
     pointersMayDesignateOneObject(const llvm::Value& first, const llvm::Value* second,
                                   const llvm::DataLayout& layout, ParameterFootprints& footprints,
                                   const GlobalAddressKeeping* globals = nullptr);
+
+    /// A place as every frame names it: `offset` bytes into an object, a local, a global or an
+    /// allocation, the offset unknown when not given. Without an object, the place lies `offset`
+    /// bytes past `through`, a pointer read from memory or returned by a call, which may
+    /// designate any object whose address may come back; no `through` when not known.
+    struct RootedPlace
+    {
+        const llvm::Value* object = nullptr;
+        std::optional<std::int64_t> offset;
+        const llvm::Value* through = nullptr;
+    };
+
+    /// A call that may run a function, handing it its parameters: a call of it, or, with
+    /// `startsThread`, a creation starting it as a thread's entry, which hands its fourth
+    /// operand as the first parameter.
+    struct CallInto
+    {
+        const llvm::CallBase* call = nullptr;
+        bool startsThread = false;
+    };
+
+    /// The calls that may run a function. Nothing when some may not show.
+    using CallsInto =
+        llvm::function_ref<std::optional<std::vector<CallInto>>(const llvm::Function&)>;
+
+    /// The calls of `function` and the creations starting it as a thread's entry, for a
+    /// function local to the unit whose address goes nowhere else. Nothing otherwise: another
+    /// unit, or a pointer to it, may call it with anything.
+    [[nodiscard]] std::optional<std::vector<CallInto>>
+    callsIntoLocal(const llvm::Function& function, const ConcurrencySymbolClassifier& classifier);
+
+    /// The rooted places `pointer`, `offset` bytes further, may lie at: followed through the
+    /// constant offsets and the locals unoptimized code keeps pointers in, a parameter up to what
+    /// each call `callsInto` gives passes there. A parameter met again while followed adds
+    /// nothing: every other path to it is followed. Nothing when a call may not show, or deeper
+    /// than the callers followed for aliases.
+    [[nodiscard]] std::optional<std::vector<RootedPlace>>
+    rootedPlaces(const llvm::Value& pointer, std::int64_t offset, CallsInto callsInto,
+                 const llvm::DataLayout& layout);
+
+    /// Whether `firstSize` bytes at `first` and `secondSize` bytes at `second` may overlap, a
+    /// size unknown covering the rest of the object. Two identified objects are distinct; a
+    /// place without an object may lie in one only once its address may come back, as
+    /// `KeptAddresses` judges it.
+    [[nodiscard]] bool rootedPlacesMayOverlap(const RootedPlace& first,
+                                              std::optional<std::uint64_t> firstSize,
+                                              const RootedPlace& second,
+                                              std::optional<std::uint64_t> secondSize,
+                                              const ConcurrencySymbolClassifier& classifier,
+                                              const GlobalAddressKeeping* globals = nullptr);
+
+    /// The bytes a thread handle at `address` occupies, from the type the address is formed
+    /// with; nothing when it does not tell.
+    [[nodiscard]] std::optional<std::uint64_t> handleBytes(const llvm::Value& address,
+                                                           const llvm::DataLayout& layout);
 
     /// The globals `pointer` may designate, as the function handing it can tell; nothing when it
     /// may designate any, being read from memory, returned by a call or a parameter.
