@@ -1188,6 +1188,53 @@ namespace
         return ok;
     }
 
+    /// The handle lies in main's frame, whose address main publishes in a global any unit may
+    /// read, and the thread calls notify, which another unit defines. Alone, main's unit takes
+    /// notify for code that may write anything, the published task's handle included; once the
+    /// unit defining it tells that notify writes nothing, or a global of its own, main's unit is
+    /// analysed again, the join ends the thread and nothing races. Swapping the published task's
+    /// handle and the spare's makes main's join end the spare, and main's read past the join races
+    /// with the thread, which is all that is reported, as it is without the unit defining notify
+    /// (#241).
+    bool testLocalTaskPublishedToAnotherUnitIsJudgedByWhatTheThreadsCalleeWrites()
+    {
+        struct Program
+        {
+            std::vector<std::string_view> units;
+            std::vector<std::string> races;
+        };
+        const std::string_view fixture = "own-handle-global-thread-calls-another-unit";
+        const std::vector<std::string> race{
+            "published_main.c:main:51 ~ published_main.c:writer:32"};
+        bool ok = true;
+        for (const Program& program : std::vector<Program>{
+                 {.units = {"published_main.c", "quiet.c"}},
+                 {.units = {"published_main.c", "counter.c"}},
+                 {.units = {"published_main.c", "published_swapping.c"}, .races = race},
+                 {.units = {"published_main.c"}, .races = race},
+             })
+        {
+            std::string units;
+            for (const std::string_view unit : program.units)
+                units += (units.empty() ? "" : " + ") + std::string(unit);
+            const std::optional<DiagnosticReport> report = analyzeProject(fixture, program.units);
+            if (!assertTrue(report.has_value(), units + " compile"))
+            {
+                ok = false;
+                continue;
+            }
+            ok = assertTrue(program.races.empty() ? report->diagnostics.empty()
+                                                  : report->diagnostics.size() == 1 &&
+                                                        racesOn(*report, "shared") == program.races,
+                            program.races.empty()
+                                ? "nothing races in " + units
+                                : "main's read past its join races with the thread in " + units +
+                                      ", and nothing else") &&
+                 ok;
+        }
+        return ok;
+    }
+
     /// A helper defined in a header races with the thread it starts, and both units run their own
     /// copy: main's initial thread one, the thread main starts the other. Each unit finds the race
     /// inside the helper, which the program has once: the project reports it once, beside main's
@@ -2161,6 +2208,7 @@ int main()
     ok = testLocalWhoseAddressAnotherUnitKeepsMayBeHandedToItsThread() && ok;
     ok = testGlobalHandleOfAThreadCallingAnotherUnitIsJudgedByWhatThatUnitWrites() && ok;
     ok = testPointerReadPastStoreThroughPointerAnotherUnitSetsMayBeTheHandlesTask() && ok;
+    ok = testLocalTaskPublishedToAnotherUnitIsJudgedByWhatTheThreadsCalleeWrites() && ok;
     ok = testRaceTwoUnitsReachThroughTheirCopiesIsReportedOnce() && ok;
     ok = testInlineHelperHandedOneObjectByTheOtherUnitOutlivesItsJoin() && ok;
     ok = testFunctionAnotherUnitsInitialThreadCallsRunsOnThatThread() && ok;
