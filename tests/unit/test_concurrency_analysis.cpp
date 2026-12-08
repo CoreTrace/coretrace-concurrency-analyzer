@@ -6071,6 +6071,16 @@ define void @volatile_start() {
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_thread_sorts_with_comparator_leaving_its_handle_no_fp.c",
              .intent = "a comparator that only compares leaves the handle alone"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_storing_pointer_read_from_its_object_in_global_peer_swaps_"
+                     "handles_race.c",
+             .intent = "a pointer read out of the object and put in a global hands the object on",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_storing_its_object_in_itself_through_condition_peer_swaps_"
+                     "handles_race.c",
+             .intent = "the object's own address chosen by a condition is no pointer read out of it",
+             .dataRace = 1},
             {.path = "tests/fixtures/concurrency/thread-escape/"
                      "thread_argument_handle_rewritten_between_creation_and_helper_join.c",
              .intent = "a write of the handle between the creation and the helper's join",
