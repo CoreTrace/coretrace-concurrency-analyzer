@@ -6001,6 +6001,12 @@ define void @volatile_start() {
                        "join",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_saved_identifier_handle_restarted_before_copy_race.c",
+             .intent = "a creation into the handle between the first one and the copy spoils the "
+                       "saved copy",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_saved_identifier_other_thread_rewrites_handle_race.c",
              .intent = "another thread writing the handle without the gate spoils the saved copy",
              .dataRace = 2,
