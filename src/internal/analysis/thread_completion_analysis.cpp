@@ -5555,6 +5555,13 @@ namespace ctrace::concurrency::internal::analysis
                              (runs == nullptr || runs->isInterposable() ||
                               !isLibraryFunction(*runs)))
                         aside.runsUnknownCode = true;
+                    // A creation writes the new thread's identifier where its first operand
+                    // points.
+                    if (kind == CallKind::PThreadCreate && !call->arg_empty() &&
+                        elsewhere(*call->getArgOperand(0)))
+                        places.push_back(
+                            PlaceWritten{.place = call->getArgOperand(0),
+                                         .bytes = handleSize(*call->getArgOperand(0), layout)});
                     // A join writes the thread's result where its second operand points.
                     if (kind == CallKind::PThreadJoin && call->arg_size() > 1 &&
                         call->getArgOperand(1)->getType()->isPointerTy() &&

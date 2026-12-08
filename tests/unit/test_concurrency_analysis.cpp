@@ -5977,6 +5977,14 @@ define void @volatile_start() {
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_static_global_handle_thread_calls_unknown_function_no_fp.c",
              .intent = "a function of another unit cannot reach a global only this unit names"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_calls_helper_starting_into_global_holding_its_handle_race.c",
+             .intent = "a helper the thread calls replaces its handle by starting a thread there",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_starts_another_into_global_holding_its_handle_race.c",
+             .intent = "so does the thread starting one into the global holding its handle",
+             .dataRace = 1},
             {.path = "tests/fixtures/concurrency/thread-escape/"
                      "thread_argument_handle_rewritten_between_creation_and_helper_join.c",
              .intent = "a write of the handle between the creation and the helper's join",
