@@ -846,8 +846,10 @@ namespace
     bool testThreadsHandedTheirHandleStorageByTheirCallersOutliveTheJoin()
     {
         const std::vector<std::pair<std::string_view, std::vector<std::string>>> expectations = {
-            {"data_race_restart_hands_interior_pointer_to_handle_race.c",
-             {"main:53 ~ replacing:36", "main:54 ~ replacing:37"}},
+            {"data_race_restart_hands_interior_pointer_to_handle_saved_id_race.c",
+             {"main:61 ~ replacing:39"}},
+            {"data_race_locked_restart_hands_interior_pointer_to_handle_race.c",
+             {"main:73 ~ replacing:46"}},
             {"data_race_locked_global_handle_thread_handed_pointer_read_from_global_race.c",
              {"main:58 ~ rewriting:37"}},
             {"data_race_locked_handle_thread_handed_pointer_a_call_returns_race.c",
@@ -5842,6 +5844,16 @@ define void @volatile_start() {
                        "own address: the handles swapped under the lock, only shared races",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_hands_interior_pointer_to_handle_saved_id_race.c",
+             .intent = "a helper handing its thread a pointer to its handle, the first of an array "
+                       "of two: the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_restart_hands_interior_pointer_to_handle_race.c",
+             .intent = "a helper handing its thread a pointer to its handle, the first of an array "
+                       "of two: the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_restart_one_call_down_hands_aliasing_parameter_saved_id_race.c",
              .intent = "the restarting helper reached through one more function handing both "
                        "parameters on: the saved identifier joined, only the handle races",
@@ -6033,10 +6045,6 @@ define void @volatile_start() {
                        "handle",
              .missingJoin = 1,
              .threadArgumentEscape = 1},
-            {.path = "tests/fixtures/concurrency/data-race/"
-                     "data_race_restart_hands_interior_pointer_to_handle_race.c",
-             .intent = "so does one handing the thread a pointer to the handle itself",
-             .dataRace = 2},
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_restart_after_join_hands_pointer_read_from_object_no_fp.c",
              .intent = "a pointer read after joining a thread that writes nothing is what the "
