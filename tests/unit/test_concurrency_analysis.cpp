@@ -5904,6 +5904,12 @@ define void @volatile_start() {
              .intent = "an atomic update through the pointer a thread is handed keeps no copy of "
                        "it"},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_called_in_loop_returns_identifier_joined_once_race.c",
+             .intent = "an identifier a call in a loop returns, read from a local only the helper "
+                       "names, names the last thread only",
+             .dataRace = 2,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_helper_copying_identifier_in_loop_returns_last_copy_race.c",
              .intent = "an identifier copied in a loop right after each creation names the last "
                        "thread only",
