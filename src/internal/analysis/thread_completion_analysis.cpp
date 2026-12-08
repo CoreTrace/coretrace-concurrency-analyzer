@@ -1198,12 +1198,15 @@ namespace ctrace::concurrency::internal::analysis
         /// Whether something that may run before `at` in its function may write any of the
         /// `bytes` at `offset` into what `parameter` designates, so that a read of them there may
         /// not give what the caller left: a write whose place, followed through the calls in
-        /// sight, may reach them; a lock operation on a lock that may lie there, as a lock
-        /// operation writes its lock alone; any other call that may write memory outside the
-        /// function's locals. Where the parameter cannot be followed, any such write may.
+        /// sight, may reach them, a place past a pointer read from memory reaching an object
+        /// whose address may be kept, for a global other units may name as `globals` tells; a
+        /// lock operation on a lock that may lie there, as a lock operation writes its lock alone;
+        /// any other call that may write memory outside the function's locals. Where the
+        /// parameter cannot be followed, any such write may.
         bool mayWriteParameterBefore(const llvm::Instruction& at, const llvm::Argument& parameter,
                                      std::int64_t offset, std::uint64_t bytes,
                                      const ConcurrencySymbolClassifier& classifier,
+                                     const GlobalAddressKeeping* globals,
                                      const llvm::DataLayout& layout)
         {
             const auto into = [&classifier](const llvm::Function& function)
@@ -1220,7 +1223,8 @@ namespace ctrace::concurrency::internal::analysis
                     return true;
                 for (const RootedPlace& place : *written)
                     for (const RootedPlace& readPlace : *read)
-                        if (rootedPlacesMayOverlap(place, size, readPlace, bytes, classifier))
+                        if (rootedPlacesMayOverlap(place, size, readPlace, bytes, classifier,
+                                                   globals))
                             return true;
                 return false;
             };
@@ -1268,7 +1272,8 @@ namespace ctrace::concurrency::internal::analysis
         /// any it may come from, through selections and the pointers local slots hold.
         std::vector<PointerRoot> rootsOf(const PlacedPointer& pointer,
                                          const llvm::DataLayout& layout,
-                                         const ConcurrencySymbolClassifier* classifier = nullptr)
+                                         const ConcurrencySymbolClassifier* classifier = nullptr,
+                                         const GlobalAddressKeeping* globals = nullptr)
         {
             if (pointer.base == nullptr)
                 return {PointerRoot{}};
@@ -1286,7 +1291,7 @@ namespace ctrace::concurrency::internal::analysis
             // A pointer read from a parameter's object, where nothing has yet written the bytes
             // read, is the one the caller left there. One read from a global is named by that
             // place.
-            const auto readIn = [&layout, classifier](PointerRoot root)
+            const auto readIn = [&layout, classifier, globals](PointerRoot root)
             {
                 const auto* read = llvm::dyn_cast_or_null<llvm::LoadInst>(root.object);
                 if (read == nullptr || !read->getType()->isPointerTy())
@@ -1304,7 +1309,8 @@ namespace ctrace::concurrency::internal::analysis
                 if (parameter == nullptr ||
                     (classifier != nullptr
                          ? mayWriteParameterBefore(*read, *parameter, place->second,
-                                                   layout.getPointerSize(), *classifier, layout)
+                                                   layout.getPointerSize(), *classifier, globals,
+                                                   layout)
                          : mayWriteOutsideLocalsBefore(*read)))
                     return root;
                 return PointerRoot{
@@ -1374,7 +1380,7 @@ namespace ctrace::concurrency::internal::analysis
             if (question.byUnknownCode)
             {
                 for (const PointerRoot& storage :
-                     rootsOf(question.handle, layout, &footprints.classifier()))
+                     rootsOf(question.handle, layout, &footprints.classifier(), globals))
                 {
                     const llvm::Value* object = storage.object;
                     if (object != nullptr &&
@@ -1404,9 +1410,9 @@ namespace ctrace::concurrency::internal::analysis
                 return;
             }
             const std::vector<PointerRoot> handedRoots =
-                rootsOf(question.handed, layout, &footprints.classifier());
+                rootsOf(question.handed, layout, &footprints.classifier(), globals);
             for (const PointerRoot& storage :
-                 rootsOf(question.handle, layout, &footprints.classifier()))
+                 rootsOf(question.handle, layout, &footprints.classifier(), globals))
             {
                 for (const PointerRoot& handed : handedRoots)
                 {
@@ -6030,7 +6036,7 @@ namespace ctrace::concurrency::internal::analysis
             if (const auto* caller = llvm::dyn_cast_or_null<llvm::Argument>(readFrom);
                 caller != nullptr &&
                 !mayWriteParameterBefore(call, *caller, read->second, layout.getPointerSize(),
-                                         footprints.classifier(), layout))
+                                         footprints.classifier(), globals, layout))
             {
                 *place = PlacedPointer{
                     .base = readFrom, .offset = place->offset, .readAt = read->second};

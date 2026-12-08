@@ -1139,6 +1139,55 @@ namespace
         return ok;
     }
 
+    /// A field of main's control block is read past a store through redirect, which another unit
+    /// sets: the helper stores, then hands the thread the task the field points to or starts the
+    /// thread into that task's handle, or the helper's caller stores before handing it the control
+    /// block. Pointed at the control block, redirect makes the store set the field to the task
+    /// whose handles the thread swaps: the helper's read past its first join races with the
+    /// thread, and nothing else is reported. Pointed at a control block of the other unit, which
+    /// names main's nowhere, nothing races (#241).
+    bool testPointerReadPastStoreThroughPointerAnotherUnitSetsMayBeTheHandlesTask()
+    {
+        struct Program
+        {
+            std::vector<std::string_view> units;
+            std::vector<std::string> races;
+        };
+        const std::string_view fixture = "own-handle-handed-pointer-another-unit-redirects";
+        bool ok = true;
+        for (const Program& program : std::vector<Program>{
+                 {.units = {"hands_field.c", "to_control.c"},
+                  .races = {"hands_field.c:rewriting:35 ~ hands_field.c:start:54"}},
+                 {.units = {"hands_field.c", "elsewhere.c"}},
+                 {.units = {"starts_into_field.c", "to_control.c"},
+                  .races = {"starts_into_field.c:rewriting:35 ~ starts_into_field.c:start:54"}},
+                 {.units = {"starts_into_field.c", "elsewhere.c"}},
+                 {.units = {"caller_stores.c", "to_control.c"},
+                  .races = {"caller_stores.c:rewriting:36 ~ caller_stores.c:start:53"}},
+                 {.units = {"caller_stores.c", "elsewhere.c"}},
+             })
+        {
+            const std::string units =
+                std::string(program.units[0]) + " + " + std::string(program.units[1]);
+            const std::optional<DiagnosticReport> report = analyzeProject(fixture, program.units);
+            if (!assertTrue(report.has_value(), units + " compile"))
+            {
+                ok = false;
+                continue;
+            }
+            ok = assertTrue(program.races.empty() ? report->diagnostics.empty()
+                                                  : report->diagnostics.size() == 1 &&
+                                                        racesOn(*report, "shared") == program.races,
+                            program.races.empty()
+                                ? "nothing races in " + units
+                                : "the helper's read past its first join races with the thread "
+                                  "in " +
+                                      units + ", and nothing else") &&
+                 ok;
+        }
+        return ok;
+    }
+
     /// A helper defined in a header races with the thread it starts, and both units run their own
     /// copy: main's initial thread one, the thread main starts the other. Each unit finds the race
     /// inside the helper, which the program has once: the project reports it once, beside main's
@@ -2111,6 +2160,7 @@ int main()
     ok = testGlobalWhoseAddressAnotherUnitKeepsMayBeHandedToItsThread() && ok;
     ok = testLocalWhoseAddressAnotherUnitKeepsMayBeHandedToItsThread() && ok;
     ok = testGlobalHandleOfAThreadCallingAnotherUnitIsJudgedByWhatThatUnitWrites() && ok;
+    ok = testPointerReadPastStoreThroughPointerAnotherUnitSetsMayBeTheHandlesTask() && ok;
     ok = testRaceTwoUnitsReachThroughTheirCopiesIsReportedOnce() && ok;
     ok = testInlineHelperHandedOneObjectByTheOtherUnitOutlivesItsJoin() && ok;
     ok = testFunctionAnotherUnitsInitialThreadCallsRunsOnThatThread() && ok;
