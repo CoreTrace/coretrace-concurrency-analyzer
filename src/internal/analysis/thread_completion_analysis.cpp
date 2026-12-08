@@ -5624,7 +5624,9 @@ namespace ctrace::concurrency::internal::analysis
         /// each pointer of other origin handed to a call that may write through it, anywhere
         /// around. A function this unit does not define writes through the pointers it is handed
         /// and, unless it is the library's, what the units defining it tell in a project; without
-        /// them, the thread runs unknown code.
+        /// them, the thread runs unknown code. Code no call names, as through a pointer, may also
+        /// be any function of this unit whose address is taken, and a definition another unit may
+        /// replace may also run as this unit has it: each is walked too.
         WrittenAside placesWrittenAside(const llvm::Function& entry,
                                         ParameterFootprints& footprints,
                                         const GlobalAddressKeeping* globals)
@@ -5632,6 +5634,7 @@ namespace ctrace::concurrency::internal::analysis
             WrittenAside aside;
             std::vector<const llvm::Function*> pending{&entry};
             std::set<const llvm::Function*> seen;
+            bool addressTakenWalked = false;
             while (!pending.empty())
             {
                 const llvm::Function* function = pending.back();
@@ -5642,15 +5645,19 @@ namespace ctrace::concurrency::internal::analysis
                 aside.places.insert(aside.places.end(), direct.places.begin(), direct.places.end());
                 for (const llvm::Function* runs : direct.runs)
                 {
-                    if (runs != nullptr && !runs->isDeclaration() && !runs->isInterposable())
+                    if (runs != nullptr && !runs->isDeclaration())
                         pending.push_back(runs);
-                    else if (runs == nullptr || runs->isInterposable() || !isLibraryFunction(*runs))
-                    {
-                        const bool known =
-                            runs != nullptr && writtenElsewhereIsKnown(*runs, *entry.getParent(),
-                                                                       globals, aside.places);
-                        aside.runsUnknownCode = aside.runsUnknownCode || !known;
-                    }
+                    if (runs == nullptr && !std::exchange(addressTakenWalked, true))
+                        for (const llvm::Function& taken : *entry.getParent())
+                            if (!taken.isDeclaration() && taken.hasAddressTaken())
+                                pending.push_back(&taken);
+                    if (runs != nullptr && !runs->isInterposable() &&
+                        (!runs->isDeclaration() || isLibraryFunction(*runs)))
+                        continue;
+                    const bool known =
+                        runs != nullptr &&
+                        writtenElsewhereIsKnown(*runs, *entry.getParent(), globals, aside.places);
+                    aside.runsUnknownCode = aside.runsUnknownCode || !known;
                 }
             }
             return aside;

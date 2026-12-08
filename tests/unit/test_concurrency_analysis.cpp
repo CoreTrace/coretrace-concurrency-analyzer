@@ -5997,6 +5997,19 @@ define void @volatile_start() {
                      "data_race_thread_starts_another_into_global_holding_its_handle_race.c",
              .intent = "so does the thread starting one into the global holding its handle",
              .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_thread_calls_pointer_swapping_its_handle_race.c",
+             .intent = "a function called through a pointer may be any of this unit whose address "
+                       "is taken",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_thread_calls_weak_function_swapping_its_handle_race.c",
+             .intent = "a weak function another unit may replace may still run as this unit has it",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_calls_pointer_leaving_its_handle_no_fp.c",
+             .intent = "a function called through a pointer that writes nothing leaves the handle "
+                       "alone"},
             {.path = "tests/fixtures/concurrency/thread-escape/"
                      "thread_argument_handle_rewritten_between_creation_and_helper_join.c",
              .intent = "a write of the handle between the creation and the helper's join",
