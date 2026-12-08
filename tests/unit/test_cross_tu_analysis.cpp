@@ -1085,7 +1085,9 @@ namespace
     /// the thread and nothing races. Swapping the handle and the spare's, itself, through a
     /// function a third unit defines, or through a pointer it keeps to the global, it makes main's
     /// join end the spare, and main's read past the join races with the thread, which is all that
-    /// is reported. Without the unit defining notify nothing tells, and the race is reported too.
+    /// is reported; so does a thread notify starts and joins, swapping them. Without the unit
+    /// defining notify, or one defining a function it calls, nothing tells, and the race is
+    /// reported too.
     /// The same holds of a task in a global only another unit names, which main reaches through
     /// a pointer that unit sets: notify swapping that task's handles makes the read race, notify
     /// counting in a global of its own whose address it keeps nowhere leaves the handle alone
@@ -1108,7 +1110,9 @@ namespace
                  {.units = {"main.c", "swapping.c"}, .races = race},
                  {.units = {"main.c", "relay.c", "swapper.c"}, .races = race},
                  {.units = {"main.c", "pointer.c"}, .races = race},
+                 {.units = {"main.c", "starting.c"}, .races = race},
                  {.units = {"main.c"}, .races = race},
+                 {.units = {"main.c", "relay.c"}, .races = race},
                  {.units = {"registry_main.c", "registry_counting.c"}},
                  {.units = {"registry_main.c", "registry_swapping.c"}, .races = registryRace},
              })
