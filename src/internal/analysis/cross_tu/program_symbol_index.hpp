@@ -92,6 +92,13 @@ namespace ctrace::concurrency::internal::analysis
             return globalsWithKeptAddress_;
         }
 
+        /// What this function writes by other ways than the pointers it is handed, with what
+        /// the functions it calls or starts a thread on write in turn, as the units defining them
+        /// tell: every definition of a symbol may be the one that runs. Nothing when no unit
+        /// defines the function; a function it calls that no unit defines may write anything
+        /// (#241).
+        [[nodiscard]] std::optional<WritesAside> writesAsideOf(const std::string& symbol) const;
+
         /// True when some unit of the program starts a thread. A `fork` is judged against the
         /// whole program, not against the unit it happens to sit in: the unit that forks and the
         /// unit that spawns are routinely different files.
@@ -166,6 +173,7 @@ namespace ctrace::concurrency::internal::analysis
         std::unordered_map<std::string, std::vector<std::pair<std::size_t, ThreadEntrySet>>>
             initialThreadCallers_;
         std::unordered_set<std::string> globalsWithKeptAddress_;
+        std::unordered_map<std::string, WritesAside> writesAsideBySymbol_;
         bool reapsChildren_ = false;
     };
 } // namespace ctrace::concurrency::internal::analysis

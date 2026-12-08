@@ -35,6 +35,7 @@ namespace ctrace::concurrency::internal::analysis
     class ConcurrencySymbolClassifier;
     class LlvmFunctionAnalysisProvider;
     class ParameterFootprints;
+    class ProgramSymbolIndex;
 
     /// Where a join has certainly waited for its thread: after a `std::thread::join`, which
     /// throws otherwise, and after a `pthread_join` whose result is unused; on the branch taken
@@ -238,16 +239,38 @@ namespace ctrace::concurrency::internal::analysis
         bool byUnknownCode = false;
     };
 
+    /// What a function writes by other ways than the pointers it is handed, for the units that
+    /// call it without its body: the globals it writes, by program symbol; the functions it calls
+    /// or starts a thread on that may write further, by program symbol; and whether it may write
+    /// anything else, through a pointer read from memory or by code no call names (#241).
+    struct WritesAside
+    {
+        std::unordered_set<std::string> globals;
+        std::unordered_set<std::string> calls;
+        bool anywhere = false;
+    };
+
+    /// What `function` itself writes by other ways than the pointers its parameters reach,
+    /// outside its locals and the objects it allocates, and the functions it calls or starts a
+    /// thread on that are not the library's (#241).
+    [[nodiscard]] WritesAside ownWritesAside(const llvm::Function& function,
+                                             ParameterFootprints& footprints);
+
     /// What a unit analysed within a project knows of the globals other units name. A global
     /// another unit keeps the address of may be designated by a pointer read from memory, as one
     /// this unit keeps the address of; with `assumeKept`, every global another unit may name
     /// counts as such. The globals this unit judges no unit keeps the address of are added to
     /// `judgedNotKept`, so that the unit can be analysed again once another one turns out to.
+    /// What a function without a body here writes is read from `program`, which knows the units
+    /// defining it; the functions it does not know yet are added to `judgedUnknownCode`, for the
+    /// same reason.
     struct GlobalAddressKeeping
     {
         bool assumeKept = false;
         const std::unordered_set<std::string>* keptElsewhere = nullptr;
         std::unordered_set<std::string>* judgedNotKept = nullptr;
+        const ProgramSymbolIndex* program = nullptr;
+        std::unordered_set<std::string>* judgedUnknownCode = nullptr;
     };
 
     /// Whether the address of `global` goes, in this unit, where it can be read back from memory

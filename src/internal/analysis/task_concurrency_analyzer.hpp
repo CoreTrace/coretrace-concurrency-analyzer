@@ -60,6 +60,11 @@ namespace ctrace::concurrency::internal::analysis
         /// symbol (#241).
         std::unordered_set<std::string> globalsWithKeptAddress;
         std::unordered_set<std::string> globalsJudgedNotKept;
+        /// In a project, what each function this unit defines writes by other ways than the
+        /// pointers it is handed, and the functions without a body here this unit's threads call
+        /// that it took for unknown code, by program symbol (#241).
+        std::unordered_map<std::string, WritesAside> writesAsideByFunction;
+        std::unordered_set<std::string> functionsTakenForUnknownCode;
         /// In a project, the functions another unit may define that this unit's initial thread
         /// calls, by function id, each with the entries that may run at one of those calls, by
         /// program symbol (#241).

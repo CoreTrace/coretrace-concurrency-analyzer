@@ -131,7 +131,9 @@ namespace ctrace::concurrency::internal::analysis::cross_tu
             // Whether a join ends the thread a function starts depends, as for a helper's join,
             // on another unit: one calls a function this unit judged from its own calls alone, and
             // may hand it the storage of the thread's handle; or one keeps the address of a global
-            // this unit judged no unit does, which a pointer read from memory may then designate.
+            // this unit judged no unit does, which a pointer read from memory may then designate;
+            // or one defines a function the thread calls, which this unit took for code that may
+            // write anything, and tells what it writes.
             if (selection.channels.helperJoins)
             {
                 for (const std::string& functionId : facts.functionsJudgedFromTheirCalls)
@@ -144,6 +146,12 @@ namespace ctrace::concurrency::internal::analysis::cross_tu
                 for (const std::string& global : facts.globalsJudgedNotKept)
                 {
                     if (index.globalsWithKeptAddress().contains(global))
+                        return true;
+                }
+                for (const std::string& function : facts.functionsTakenForUnknownCode)
+                {
+                    const std::optional<WritesAside> written = index.writesAsideOf(function);
+                    if (written.has_value() && !written->anywhere)
                         return true;
                 }
             }

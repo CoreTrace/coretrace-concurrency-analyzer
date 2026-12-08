@@ -759,6 +759,8 @@ namespace ctrace::concurrency::internal::analysis
                     globals_ = GlobalAddressKeeping{
                         .keptElsewhere = &program_->globalsWithKeptAddress(),
                         .judgedNotKept = &globalsJudgedNotKept_,
+                        .program = program_,
+                        .judgedUnknownCode = &takenForUnknownCode_,
                     };
                 for (const llvm::Function& function : module)
                 {
@@ -1102,6 +1104,25 @@ namespace ctrace::concurrency::internal::analysis
             [[nodiscard]] const std::unordered_set<std::string>& globalsJudgedNotKept() const
             {
                 return globalsJudgedNotKept_;
+            }
+
+            /// What each function this unit defines writes by other ways than the pointers it is
+            /// handed, for the units whose threads call it without its body.
+            void reportWritesAside(const llvm::Module& module, TaskConcurrencyResult& result) const
+            {
+                for (const llvm::Function& function : module)
+                {
+                    if (!function.isDeclaration())
+                        result.writesAsideByFunction.emplace(function.getGlobalIdentifier(),
+                                                             ownWritesAside(function, footprints_));
+                }
+            }
+
+            /// The functions without a body here this unit's threads call, which it took for
+            /// code that may write anything another unit reaches, for want of a unit telling.
+            [[nodiscard]] const std::unordered_set<std::string>& takenForUnknownCode() const
+            {
+                return takenForUnknownCode_;
             }
 
             /// The functions other units may call whose threads were judged from this unit's
@@ -2918,6 +2939,7 @@ namespace ctrace::concurrency::internal::analysis
             /// names, and the globals this one judged no unit keeps the address of.
             GlobalAddressKeeping globals_;
             mutable std::unordered_set<std::string> globalsJudgedNotKept_;
+            mutable std::unordered_set<std::string> takenForUnknownCode_;
             std::unordered_map<std::string, const llvm::Function*> functionsById_;
             std::unordered_map<const llvm::Function*, FunctionThreads> functions_;
             std::unordered_map<const llvm::Function*, ThreadInstances> leaked_;
@@ -3082,11 +3104,13 @@ namespace ctrace::concurrency::internal::analysis
         {
             running.reportCallsToOtherUnits(module, result);
             running.reportGlobalsKept(module, result);
+            running.reportWritesAside(module, result);
             reportInitialThreadCalls(module, result);
         }
         for (const llvm::Function* function : running.judgedFromTheirCalls())
             result.functionsJudgedFromTheirCalls.insert(functionId(*function));
         result.globalsJudgedNotKept = running.globalsJudgedNotKept();
+        result.functionsTakenForUnknownCode = running.takenForUnknownCode();
         return result;
     }
 } // namespace ctrace::concurrency::internal::analysis

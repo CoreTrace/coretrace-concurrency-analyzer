@@ -1079,6 +1079,61 @@ namespace
         return ok;
     }
 
+    /// The handle lies in a global any unit may name, and the thread calls notify, which another
+    /// unit defines: what that unit's notify writes decides whether the thread may replace its
+    /// handle. Writing nothing, or a global of its own, it leaves the handle alone, the join ends
+    /// the thread and nothing races. Swapping the handle and the spare's, itself, through a
+    /// function a third unit defines, or through a pointer it keeps to the global, it makes main's
+    /// join end the spare, and main's read past the join races with the thread, which is all that
+    /// is reported. Without the unit defining notify nothing tells, and the race is reported too.
+    /// The same holds of a task in a global only another unit names, which main reaches through
+    /// a pointer that unit sets: notify swapping that task's handles makes the read race, notify
+    /// counting in a global of its own whose address it keeps nowhere leaves the handle alone
+    /// (#241).
+    bool testGlobalHandleOfAThreadCallingAnotherUnitIsJudgedByWhatThatUnitWrites()
+    {
+        struct Program
+        {
+            std::vector<std::string_view> units;
+            std::vector<std::string> races;
+        };
+        const std::string_view fixture = "own-handle-global-thread-calls-another-unit";
+        const std::vector<std::string> race{"main.c:main:47 ~ main.c:writer:30"};
+        const std::vector<std::string> registryRace{
+            "registry_main.c:main:48 ~ registry_main.c:writer:30"};
+        bool ok = true;
+        for (const Program& program : std::vector<Program>{
+                 {.units = {"main.c", "quiet.c"}},
+                 {.units = {"main.c", "counter.c"}},
+                 {.units = {"main.c", "swapping.c"}, .races = race},
+                 {.units = {"main.c", "relay.c", "swapper.c"}, .races = race},
+                 {.units = {"main.c", "pointer.c"}, .races = race},
+                 {.units = {"main.c"}, .races = race},
+                 {.units = {"registry_main.c", "registry_counting.c"}},
+                 {.units = {"registry_main.c", "registry_swapping.c"}, .races = registryRace},
+             })
+        {
+            std::string units;
+            for (const std::string_view unit : program.units)
+                units += (units.empty() ? "" : " + ") + std::string(unit);
+            const std::optional<DiagnosticReport> report = analyzeProject(fixture, program.units);
+            if (!assertTrue(report.has_value(), units + " compile"))
+            {
+                ok = false;
+                continue;
+            }
+            ok = assertTrue(program.races.empty() ? report->diagnostics.empty()
+                                                  : report->diagnostics.size() == 1 &&
+                                                        racesOn(*report, "shared") == program.races,
+                            program.races.empty()
+                                ? "nothing races in " + units
+                                : "main's read past its join races with the thread in " + units +
+                                      ", and nothing else") &&
+                 ok;
+        }
+        return ok;
+    }
+
     /// A helper defined in a header races with the thread it starts, and both units run their own
     /// copy: main's initial thread one, the thread main starts the other. Each unit finds the race
     /// inside the helper, which the program has once: the project reports it once, beside main's
@@ -2050,6 +2105,7 @@ int main()
     ok = testInlineHelperOnOneObjectOutlivesItsJoinWhereverItIsCopied() && ok;
     ok = testGlobalWhoseAddressAnotherUnitKeepsMayBeHandedToItsThread() && ok;
     ok = testLocalWhoseAddressAnotherUnitKeepsMayBeHandedToItsThread() && ok;
+    ok = testGlobalHandleOfAThreadCallingAnotherUnitIsJudgedByWhatThatUnitWrites() && ok;
     ok = testRaceTwoUnitsReachThroughTheirCopiesIsReportedOnce() && ok;
     ok = testInlineHelperHandedOneObjectByTheOtherUnitOutlivesItsJoin() && ok;
     ok = testFunctionAnotherUnitsInitialThreadCallsRunsOnThatThread() && ok;

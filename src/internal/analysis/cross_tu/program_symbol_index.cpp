@@ -83,6 +83,13 @@ namespace ctrace::concurrency::internal::analysis
         }
         globalsWithKeptAddress_.insert(facts.globalsWithKeptAddress.begin(),
                                        facts.globalsWithKeptAddress.end());
+        for (const auto& [symbol, written] : facts.writesAsideByFunction)
+        {
+            WritesAside& merged = writesAsideBySymbol_[symbol];
+            merged.globals.insert(written.globals.begin(), written.globals.end());
+            merged.calls.insert(written.calls.begin(), written.calls.end());
+            merged.anywhere = merged.anywhere || written.anywhere;
+        }
 
         for (const auto& [entryFunctionId, concurrency] : facts.entryConcurrency)
         {
@@ -191,5 +198,31 @@ namespace ctrace::concurrency::internal::analysis
     bool ProgramSymbolIndex::isDefinedSomewhere(const std::string& symbol) const
     {
         return definedGlobals_.contains(symbol);
+    }
+
+    std::optional<WritesAside> ProgramSymbolIndex::writesAsideOf(const std::string& symbol) const
+    {
+        if (!writesAsideBySymbol_.contains(symbol))
+            return std::nullopt;
+        WritesAside closed;
+        std::unordered_set<std::string> seen;
+        std::vector<std::string> pending{symbol};
+        while (!pending.empty() && !closed.anywhere)
+        {
+            const std::string next = std::move(pending.back());
+            pending.pop_back();
+            if (!seen.insert(next).second)
+                continue;
+            const auto it = writesAsideBySymbol_.find(next);
+            if (it == writesAsideBySymbol_.end())
+            {
+                closed.anywhere = true;
+                break;
+            }
+            closed.globals.insert(it->second.globals.begin(), it->second.globals.end());
+            closed.anywhere = closed.anywhere || it->second.anywhere;
+            pending.insert(pending.end(), it->second.calls.begin(), it->second.calls.end());
+        }
+        return closed;
     }
 } // namespace ctrace::concurrency::internal::analysis

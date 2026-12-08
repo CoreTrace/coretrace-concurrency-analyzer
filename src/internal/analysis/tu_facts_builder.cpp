@@ -1366,6 +1366,9 @@ namespace ctrace::concurrency::internal::analysis
             std::move(taskConcurrency.functionsJudgedFromTheirCalls);
         facts.globalsWithKeptAddress = std::move(taskConcurrency.globalsWithKeptAddress);
         facts.globalsJudgedNotKept = std::move(taskConcurrency.globalsJudgedNotKept);
+        facts.writesAsideByFunction = std::move(taskConcurrency.writesAsideByFunction);
+        facts.functionsTakenForUnknownCode =
+            std::move(taskConcurrency.functionsTakenForUnknownCode);
         facts.initialThreadCallsToOtherUnits =
             std::move(taskConcurrency.initialThreadCallsToOtherUnits);
 

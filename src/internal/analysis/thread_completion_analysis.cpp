@@ -2,6 +2,7 @@
 #include "thread_completion_analysis.hpp"
 
 #include "concurrency_symbol_classifier.hpp"
+#include "cross_tu/program_symbol_index.hpp"
 #include "held_member_analysis.hpp"
 #include "ir_utils.hpp"
 #include "llvm_function_analysis_provider.hpp"
@@ -5474,18 +5475,21 @@ namespace ctrace::concurrency::internal::analysis
             return library.getLibFunc(bare, known) || library.getLibFunc(name, known);
         }
 
-        /// The places the thread running `entry` may write by other ways than the pointers its
-        /// creation hands it, which the footprints place: in its code and in that of the functions
-        /// it calls or the threads it starts, which this unit defines, each write outside the
-        /// function's locals and the pointers its parameters reach, with the bytes it covers, and
-        /// each pointer of other origin handed to a call that may write through it, anywhere
-        /// around. A function this unit does not define writes only through the pointers it is
-        /// handed.
-        WrittenAside placesWrittenAside(const llvm::Function& entry,
-                                        ParameterFootprints& footprints)
+        /// What `function` itself writes by other ways than the pointers its parameters reach,
+        /// outside its locals: each place with the bytes it covers, and each pointer of other
+        /// origin handed to a call that may write through it; and the functions it calls or
+        /// starts a thread on, null where a call names none.
+        struct DirectWritesAside
+        {
+            std::vector<PlaceWritten> places;
+            std::vector<const llvm::Function*> runs;
+        };
+
+        DirectWritesAside directWritesAside(const llvm::Function& function,
+                                            ParameterFootprints& footprints)
         {
             const ConcurrencySymbolClassifier& classifier = footprints.classifier();
-            const llvm::DataLayout& layout = entry.getParent()->getDataLayout();
+            const llvm::DataLayout& layout = function.getParent()->getDataLayout();
             const auto bytesOf = [&layout](const llvm::Type& type) -> std::optional<std::uint64_t>
             {
                 const llvm::TypeSize size = layout.getTypeStoreSize(const_cast<llvm::Type*>(&type));
@@ -5493,8 +5497,139 @@ namespace ctrace::concurrency::internal::analysis
                     return std::nullopt;
                 return size.getFixedValue();
             };
+            DirectWritesAside direct;
+            std::vector<PlaceWritten>& places = direct.places;
+            const llvm::SmallPtrSet<const llvm::Value*, 16> based = parameterBased(function);
+            const auto elsewhere = [&](const llvm::Value& target)
+            {
+                const llvm::Value* object = llvm::getUnderlyingObject(&target);
+                const auto* local = llvm::dyn_cast<llvm::AllocaInst>(object);
+                return !based.contains(&target) && !based.contains(object) &&
+                       !(local != nullptr && local->getFunction() == &function);
+            };
+            for (const llvm::Instruction& instruction : llvm::instructions(function))
+            {
+                PlaceWritten written;
+                if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(&instruction))
+                    written = {.place = store->getPointerOperand(),
+                               .bytes = bytesOf(*store->getValueOperand()->getType())};
+                else if (const auto* update = llvm::dyn_cast<llvm::AtomicRMWInst>(&instruction))
+                    written = {.place = update->getPointerOperand(),
+                               .bytes = bytesOf(*update->getValOperand()->getType())};
+                else if (const auto* exchange =
+                             llvm::dyn_cast<llvm::AtomicCmpXchgInst>(&instruction))
+                    written = {.place = exchange->getPointerOperand(),
+                               .bytes = bytesOf(*exchange->getNewValOperand()->getType())};
+                else if (const auto* transfer = llvm::dyn_cast<llvm::MemIntrinsic>(&instruction))
+                {
+                    const auto* length = llvm::dyn_cast<llvm::ConstantInt>(transfer->getLength());
+                    written = {.place = transfer->getRawDest(),
+                               .bytes = length != nullptr ? std::optional(length->getZExtValue())
+                                                          : std::nullopt};
+                }
+                if (written.place != nullptr)
+                {
+                    if (elsewhere(*written.place))
+                        places.push_back(written);
+                    continue;
+                }
+                const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+                if (call == nullptr || llvm::isa<llvm::IntrinsicInst>(call))
+                    continue;
+                const CallKind kind = classifier.classify(*call);
+                const llvm::Function* runs = nullptr;
+                if (kind == CallKind::PThreadCreate)
+                    runs = entryNamedBy(*call);
+                else if (kind == CallKind::Unknown)
+                    runs = classifier.directCallee(*call);
+                if (kind == CallKind::PThreadCreate || kind == CallKind::Unknown)
+                    direct.runs.push_back(runs);
+                // A creation writes the new thread's identifier where its first operand points.
+                if (kind == CallKind::PThreadCreate && !call->arg_empty() &&
+                    elsewhere(*call->getArgOperand(0)))
+                    places.push_back(
+                        PlaceWritten{.place = call->getArgOperand(0),
+                                     .bytes = handleSize(*call->getArgOperand(0), layout)});
+                // A join writes the thread's result where its second operand points.
+                if (kind == CallKind::PThreadJoin && call->arg_size() > 1 &&
+                    call->getArgOperand(1)->getType()->isPointerTy() &&
+                    !llvm::isa<llvm::ConstantPointerNull>(call->getArgOperand(1)) &&
+                    elsewhere(*call->getArgOperand(1)))
+                    places.push_back(PlaceWritten{.place = call->getArgOperand(1),
+                                                  .bytes = layout.getPointerSize()});
+                for (const llvm::Use& argument : call->args())
+                {
+                    const llvm::Value* pointer = argument.get();
+                    const unsigned operand = call->getArgOperandNo(&argument);
+                    if (!pointer->getType()->isPointerTy() || !elsewhere(*pointer) ||
+                        isThreadAttributes(kind, operand) ||
+                        (kind != CallKind::Unknown && kind != CallKind::PThreadCreate))
+                        continue;
+                    if (kind == CallKind::PThreadCreate && operand != 3)
+                        continue;
+                    const unsigned parameter = kind == CallKind::PThreadCreate ? 0 : operand;
+                    const bool writes = runs == nullptr || runs->isDeclaration() ||
+                                        runs->isInterposable() || runs->isVarArg() ||
+                                        parameter >= runs->arg_size() || [&]
+                    {
+                        const ParameterFootprint footprint = footprints.of(*runs, parameter);
+                        return footprint.all.writesAnything() || footprint.handedOn;
+                    }();
+                    if (writes)
+                        places.push_back(PlaceWritten{.place = pointer});
+                }
+            }
+            return direct;
+        }
+
+        /// Whether what `function`, which has no body here, writes by other ways than the
+        /// pointers it is handed is known: in a project, from what the units defining it and the
+        /// functions it calls tell. The globals among those this unit names are added to `places`;
+        /// one it does not name lies apart from every handle here, unless its address may be read
+        /// back. A function no unit tells of yet is noted for this unit to be analysed again.
+        bool writtenElsewhereIsKnown(const llvm::Function& function, const llvm::Module& module,
+                                     const GlobalAddressKeeping* globals,
+                                     std::vector<PlaceWritten>& places)
+        {
+            if (globals == nullptr || globals->program == nullptr)
+                return false;
+            const std::string symbol = function.getGlobalIdentifier();
+            const std::optional<WritesAside> written = globals->program->writesAsideOf(symbol);
+            if (!written.has_value())
+            {
+                if (globals->judgedUnknownCode != nullptr)
+                    globals->judgedUnknownCode->insert(symbol);
+                return false;
+            }
+            if (written->anywhere)
+                return false;
+            for (const std::string& name : written->globals)
+            {
+                const auto here = std::find_if(module.global_begin(), module.global_end(),
+                                               [&name](const llvm::GlobalVariable& global)
+                                               { return global.getGlobalIdentifier() == name; });
+                if (here != module.global_end())
+                    places.push_back(PlaceWritten{.place = &*here});
+                else if (globals->keptElsewhere == nullptr ||
+                         globals->keptElsewhere->contains(name))
+                    return false;
+            }
+            return true;
+        }
+
+        /// The places the thread running `entry` may write by other ways than the pointers its
+        /// creation hands it, which the footprints place: in its code and in that of the functions
+        /// it calls or the threads it starts, which this unit defines, each write outside the
+        /// function's locals and the pointers its parameters reach, with the bytes it covers, and
+        /// each pointer of other origin handed to a call that may write through it, anywhere
+        /// around. A function this unit does not define writes through the pointers it is handed
+        /// and, unless it is the library's, what the units defining it tell in a project; without
+        /// them, the thread runs unknown code.
+        WrittenAside placesWrittenAside(const llvm::Function& entry,
+                                        ParameterFootprints& footprints,
+                                        const GlobalAddressKeeping* globals)
+        {
             WrittenAside aside;
-            std::vector<PlaceWritten>& places = aside.places;
             std::vector<const llvm::Function*> pending{&entry};
             std::set<const llvm::Function*> seen;
             while (!pending.empty())
@@ -5503,98 +5638,56 @@ namespace ctrace::concurrency::internal::analysis
                 pending.pop_back();
                 if (!seen.insert(function).second)
                     continue;
-                const llvm::SmallPtrSet<const llvm::Value*, 16> based = parameterBased(*function);
-                const auto elsewhere = [&](const llvm::Value& target)
+                const DirectWritesAside direct = directWritesAside(*function, footprints);
+                aside.places.insert(aside.places.end(), direct.places.begin(), direct.places.end());
+                for (const llvm::Function* runs : direct.runs)
                 {
-                    const llvm::Value* object = llvm::getUnderlyingObject(&target);
-                    const auto* local = llvm::dyn_cast<llvm::AllocaInst>(object);
-                    return !based.contains(&target) && !based.contains(object) &&
-                           !(local != nullptr && local->getFunction() == function);
-                };
-                for (const llvm::Instruction& instruction : llvm::instructions(*function))
-                {
-                    PlaceWritten written;
-                    if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(&instruction))
-                        written = {.place = store->getPointerOperand(),
-                                   .bytes = bytesOf(*store->getValueOperand()->getType())};
-                    else if (const auto* update = llvm::dyn_cast<llvm::AtomicRMWInst>(&instruction))
-                        written = {.place = update->getPointerOperand(),
-                                   .bytes = bytesOf(*update->getValOperand()->getType())};
-                    else if (const auto* exchange =
-                                 llvm::dyn_cast<llvm::AtomicCmpXchgInst>(&instruction))
-                        written = {.place = exchange->getPointerOperand(),
-                                   .bytes = bytesOf(*exchange->getNewValOperand()->getType())};
-                    else if (const auto* transfer =
-                                 llvm::dyn_cast<llvm::MemIntrinsic>(&instruction))
-                    {
-                        const auto* length =
-                            llvm::dyn_cast<llvm::ConstantInt>(transfer->getLength());
-                        written = {.place = transfer->getRawDest(),
-                                   .bytes = length != nullptr
-                                                ? std::optional(length->getZExtValue())
-                                                : std::nullopt};
-                    }
-                    if (written.place != nullptr)
-                    {
-                        if (elsewhere(*written.place))
-                            places.push_back(written);
-                        continue;
-                    }
-                    const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
-                    if (call == nullptr || llvm::isa<llvm::IntrinsicInst>(call))
-                        continue;
-                    const CallKind kind = classifier.classify(*call);
-                    const llvm::Function* runs = nullptr;
-                    if (kind == CallKind::PThreadCreate)
-                        runs = entryNamedBy(*call);
-                    else if (kind == CallKind::Unknown)
-                        runs = classifier.directCallee(*call);
                     if (runs != nullptr && !runs->isDeclaration() && !runs->isInterposable())
                         pending.push_back(runs);
-                    else if ((kind == CallKind::Unknown || kind == CallKind::PThreadCreate) &&
-                             (runs == nullptr || runs->isInterposable() ||
-                              !isLibraryFunction(*runs)))
-                        aside.runsUnknownCode = true;
-                    // A creation writes the new thread's identifier where its first operand
-                    // points.
-                    if (kind == CallKind::PThreadCreate && !call->arg_empty() &&
-                        elsewhere(*call->getArgOperand(0)))
-                        places.push_back(
-                            PlaceWritten{.place = call->getArgOperand(0),
-                                         .bytes = handleSize(*call->getArgOperand(0), layout)});
-                    // A join writes the thread's result where its second operand points.
-                    if (kind == CallKind::PThreadJoin && call->arg_size() > 1 &&
-                        call->getArgOperand(1)->getType()->isPointerTy() &&
-                        !llvm::isa<llvm::ConstantPointerNull>(call->getArgOperand(1)) &&
-                        elsewhere(*call->getArgOperand(1)))
-                        places.push_back(PlaceWritten{.place = call->getArgOperand(1),
-                                                      .bytes = layout.getPointerSize()});
-                    for (const llvm::Use& argument : call->args())
+                    else if (runs == nullptr || runs->isInterposable() || !isLibraryFunction(*runs))
                     {
-                        const llvm::Value* pointer = argument.get();
-                        const unsigned operand = call->getArgOperandNo(&argument);
-                        if (!pointer->getType()->isPointerTy() || !elsewhere(*pointer) ||
-                            isThreadAttributes(kind, operand) ||
-                            (kind != CallKind::Unknown && kind != CallKind::PThreadCreate))
-                            continue;
-                        if (kind == CallKind::PThreadCreate && operand != 3)
-                            continue;
-                        const unsigned parameter = kind == CallKind::PThreadCreate ? 0 : operand;
-                        const bool writes = runs == nullptr || runs->isDeclaration() ||
-                                            runs->isInterposable() || runs->isVarArg() ||
-                                            parameter >= runs->arg_size() || [&]
-                        {
-                            const ParameterFootprint footprint = footprints.of(*runs, parameter);
-                            return footprint.all.writesAnything() || footprint.handedOn;
-                        }();
-                        if (writes)
-                            places.push_back(PlaceWritten{.place = pointer});
+                        const bool known =
+                            runs != nullptr && writtenElsewhereIsKnown(*runs, *entry.getParent(),
+                                                                       globals, aside.places);
+                        aside.runsUnknownCode = aside.runsUnknownCode || !known;
                     }
                 }
             }
             return aside;
         }
     } // namespace
+
+    WritesAside ownWritesAside(const llvm::Function& function, ParameterFootprints& footprints)
+    {
+        WritesAside written;
+        const DirectWritesAside direct = directWritesAside(function, footprints);
+        for (const PlaceWritten& place : direct.places)
+        {
+            // What the function allocates is created once the thread calling it runs, after
+            // every handle it started on. A global no other unit names, whose address this unit
+            // keeps, may lie under a pointer another unit reads: only this unit can tell, and
+            // the program does not, so its write counts as one anywhere.
+            llvm::SmallVector<const llvm::Value*, 4> objects;
+            llvm::getUnderlyingObjects(place.place, objects);
+            for (const llvm::Value* object : objects)
+            {
+                if (const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(object);
+                    global != nullptr && !(global->hasLocalLinkage() &&
+                                           globalAddressKept(*global, footprints.classifier())))
+                    written.globals.insert(global->getGlobalIdentifier());
+                else if (!llvm::isNoAliasCall(object))
+                    written.anywhere = true;
+            }
+        }
+        for (const llvm::Function* runs : direct.runs)
+        {
+            if (runs == nullptr)
+                written.anywhere = true;
+            else if (!runs->isDeclaration() || runs->isInterposable() || !isLibraryFunction(*runs))
+                written.calls.insert(runs->getGlobalIdentifier());
+        }
+        return written;
+    }
 
     OwnHandleRewrite ownHandleRewriteBy(const llvm::CallBase& creation, CallKind kind,
                                         const llvm::Function* entry,
@@ -5653,7 +5746,7 @@ namespace ctrace::concurrency::internal::analysis
             (entry == nullptr || entry->isDeclaration() || entry->isInterposable());
         if (!verdict.always && kind == CallKind::PThreadCreate && !runsUnknownCode)
         {
-            const WrittenAside aside = placesWrittenAside(*entry, footprints);
+            const WrittenAside aside = placesWrittenAside(*entry, footprints, globals);
             runsUnknownCode = aside.runsUnknownCode;
             for (const PlaceWritten& written : aside.places)
             {

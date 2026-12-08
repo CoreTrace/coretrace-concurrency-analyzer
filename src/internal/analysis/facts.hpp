@@ -589,6 +589,13 @@ namespace ctrace::concurrency::internal::analysis
         /// this one analyse again, by program symbol (#241).
         std::unordered_set<std::string> globalsWithKeptAddress;
         std::unordered_set<std::string> globalsJudgedNotKept;
+        /// What each function this unit defines writes by other ways than the pointers it is
+        /// handed, by program symbol, for the units whose threads call it without its body; and
+        /// the functions without a body here a thread of this unit calls, which it took for code
+        /// that may write anything another unit reaches: a unit defining one makes this one
+        /// analysed again (#241).
+        std::unordered_map<std::string, WritesAside> writesAsideByFunction;
+        std::unordered_set<std::string> functionsTakenForUnknownCode;
         /// Functions another unit may define that this unit's initial thread calls, by function
         /// id, each with the entries that may run at one of those calls, by program symbol. The
         /// unit defining one runs it on the initial thread, among those threads, though it has
