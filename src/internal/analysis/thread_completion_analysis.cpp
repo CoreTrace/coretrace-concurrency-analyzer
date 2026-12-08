@@ -1357,6 +1357,7 @@ namespace ctrace::concurrency::internal::analysis
         /// names, or is used other than to be accessed through, compared, copied into a local
         /// or handed on to a call. A read of fewer bytes than a pointer gives no address back.
         bool isLibraryFunction(const llvm::Function& function);
+        std::vector<const llvm::Function*> functionsCalledBack(const llvm::CallBase& call);
 
         class AddressHolders
         {
@@ -1633,18 +1634,26 @@ namespace ctrace::concurrency::internal::analysis
 
             /// Whether `call` runs code without a body here that may copy the address on: one
             /// handed a pointer that may reach a holder, or, not a library's, one that may name a
-            /// holder another unit can reach. The code this unit holds is read instead.
+            /// holder another unit can reach; so may code without a body here that a library
+            /// function, or a call the analyses understand, runs back. The code this unit holds is
+            /// read instead.
             [[nodiscard]] bool runsCodeHoldersMayReach(const llvm::CallBase& call)
             {
                 const llvm::Function* callee = classifier_.directCallee(call);
+                bool backHere = true;
+                for (const llvm::Function* runs : functionsCalledBack(call))
+                    backHere = backHere && runs != nullptr && !runs->isDeclaration() &&
+                               !runs->isInterposable();
                 if ((callee != nullptr && !callee->isDeclaration() && !callee->isInterposable()) ||
-                    classifier_.classify(call) != CallKind::Unknown || holders_.empty())
+                    (classifier_.classify(call) != CallKind::Unknown && backHere) ||
+                    holders_.empty())
                     return false;
                 for (const llvm::Use& argument : call.args())
                     if (argument->getType()->isPointerTy() &&
                         readsHolder(*argument.get(), std::nullopt))
                         return true;
-                if (callee != nullptr && !callee->isInterposable() && isLibraryFunction(*callee))
+                if (callee != nullptr && !callee->isInterposable() && isLibraryFunction(*callee) &&
+                    backHere)
                     return false;
                 KeptAddresses kept(classifier_);
                 return std::any_of(holders_.begin(), holders_.end(),
@@ -5475,6 +5484,72 @@ namespace ctrace::concurrency::internal::analysis
             return library.getLibFunc(bare, known) || library.getLibFunc(name, known);
         }
 
+        /// The program's code a call may run back on the calling thread, where the analyses do
+        /// not walk the callee: each function the call is handed by name, as the comparator qsort
+        /// calls or the routine pthread_once does, and unknown code (null) for each parameter
+        /// through which a library function calls back what it is handed, when the argument there
+        /// names no function, as a pointer read from memory.
+        std::vector<const llvm::Function*> functionsCalledBack(const llvm::CallBase& call)
+        {
+            std::vector<const llvm::Function*> back;
+            for (const llvm::Use& argument : call.args())
+            {
+                const auto* handed = llvm::dyn_cast<llvm::Function>(argument->stripPointerCasts());
+                if (handed != nullptr && !handed->isIntrinsic())
+                    back.push_back(handed);
+            }
+            const llvm::Function* callee = call.getCalledFunction();
+            if (callee == nullptr)
+                return back;
+            llvm::StringRef name = callee->getName();
+            name.consume_front("\x01");
+            if (llvm::Triple(callee->getParent()->getTargetTriple()).isOSBinFormatMachO())
+                name.consume_front("_");
+            // ponytail: the C and POSIX functions that call back what they are handed; one missing
+            // here runs only the functions it is handed by name.
+            static const std::unordered_map<std::string_view, std::vector<unsigned>> kCallingBack{
+                {"qsort", {3}},
+                {"qsort_r", {3, 4}},
+                {"qsort_s", {3}},
+                {"bsearch", {4}},
+                {"bsearch_s", {4}},
+                {"lfind", {4}},
+                {"lsearch", {4}},
+                {"tsearch", {2}},
+                {"tfind", {2}},
+                {"tdelete", {2}},
+                {"twalk", {1}},
+                {"twalk_r", {1}},
+                {"tdestroy", {1}},
+                {"scandir", {2, 3}},
+                {"ftw", {1}},
+                {"nftw", {1}},
+                {"glob", {2}},
+                {"pthread_once", {1}},
+                {"call_once", {1}},
+                {"pthread_atfork", {0, 1, 2}},
+                {"pthread_key_create", {1}},
+                {"atexit", {0}},
+                {"at_quick_exit", {0}},
+                {"on_exit", {0}},
+                {"signal", {1}},
+                {"dl_iterate_phdr", {0}}};
+            const auto found = kCallingBack.find(std::string_view(name.data(), name.size()));
+            if (found == kCallingBack.end())
+                return back;
+            for (const unsigned position : found->second)
+            {
+                if (position >= call.arg_size())
+                    continue;
+                // A constant other than a function, as null or SIG_IGN, names no code.
+                const llvm::Value* handed = call.getArgOperand(position)->stripPointerCasts();
+                if (!llvm::isa<llvm::Function>(handed) &&
+                    !(llvm::isa<llvm::Constant>(handed) && !llvm::isa<llvm::GlobalValue>(handed)))
+                    back.push_back(nullptr);
+            }
+            return back;
+        }
+
         /// What `function` itself writes by other ways than the pointers its parameters reach,
         /// outside its locals: each place with the bytes it covers, and each pointer of other
         /// origin handed to a call that may write through it; and the functions it calls or
@@ -5544,6 +5619,11 @@ namespace ctrace::concurrency::internal::analysis
                     runs = classifier.directCallee(*call);
                 if (kind == CallKind::PThreadCreate || kind == CallKind::Unknown)
                     direct.runs.push_back(runs);
+                // A call this analysis does not walk runs back what it is handed.
+                if (kind != CallKind::PThreadCreate &&
+                    (runs == nullptr || runs->isDeclaration() || runs->isInterposable()))
+                    for (const llvm::Function* back : functionsCalledBack(*call))
+                        direct.runs.push_back(back);
                 // A creation writes the new thread's identifier where its first operand points.
                 if (kind == CallKind::PThreadCreate && !call->arg_empty() &&
                     elsewhere(*call->getArgOperand(0)))
