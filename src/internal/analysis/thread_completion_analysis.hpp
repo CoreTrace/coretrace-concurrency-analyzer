@@ -219,15 +219,18 @@ namespace ctrace::concurrency::internal::analysis
     /// the object holding the `size` bytes of the handle at `handle`. A base is a parameter of
     /// the function asked, or a global. The size is unknown while the handle's address is a
     /// parameter itself, which no type sizes; the call passing a field's address for it tells.
-    /// `entry` is the thread's entry when what it writes past its parameter is known. Two
-    /// places found in one object can be compared only with both: without, the thread may
-    /// write the handle from anywhere in the object.
+    /// `entry` is the thread's entry when what it writes past its parameter is known; without
+    /// it, `written` is the number of bytes the thread writes at `handed` when that is all it
+    /// writes there, as for a place it writes directly. Two places found in one object can be
+    /// compared only with one of them: without, the thread may write the handle from anywhere
+    /// in the object.
     struct HandleAliasQuestion
     {
         PlacedPointer handle;
         std::optional<std::uint64_t> size;
         PlacedPointer handed;
         const llvm::Function* entry = nullptr;
+        std::optional<std::uint64_t> written;
     };
 
     /// What a unit analysed within a project knows of the globals other units name. A global
@@ -310,7 +313,7 @@ namespace ctrace::concurrency::internal::analysis
     /// Whether the thread `question` asks about may write its handle when a call puts the
     /// handle's base `handleAt` bytes and the pointer handed `handedAt` bytes into one object,
     /// the handle being `sizeAtCall` bytes long where the question cannot tell. Without its
-    /// entry, the handle's size or either place, it may.
+    /// entry or the bytes it writes, the handle's size or either place, it may.
     [[nodiscard]] bool rewritesHandleInOneObject(const HandleAliasQuestion& question,
                                                  std::int64_t handleAt, std::int64_t handedAt,
                                                  std::optional<std::uint64_t> sizeAtCall,

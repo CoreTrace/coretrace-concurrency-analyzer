@@ -8,9 +8,13 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace llvm
 {
+    class CallBase;
+    class Function;
     class Instruction;
     class Module;
 } // namespace llvm
@@ -60,6 +64,15 @@ namespace ctrace::concurrency::internal::analysis
         /// calls, by function id, each with the entries that may run at one of those calls, by
         /// program symbol (#241).
         std::unordered_map<std::string, ThreadEntrySet> initialThreadCallsToOtherUnits;
+        /// The functions that return the identifier of a thread they leave running, each with
+        /// where that value comes from there: the spawn starting the thread, or the call whose
+        /// result the function returns.
+        std::unordered_map<const llvm::Function*, const llvm::Instruction*>
+            returnedIdentifierOrigins;
+        /// The joins of an identifier a call returns, each with that call: past the join, once it
+        /// succeeds, the thread the value identifies has ended.
+        std::vector<std::pair<const llvm::CallBase*, const llvm::CallBase*>>
+            joinsOfReturnedIdentifiers;
     };
 
     /// Builds the may-happen-in-parallel relation of the translation unit. Unlike a plain

@@ -348,6 +348,43 @@ namespace ctrace::concurrency::internal::analysis
             return parseLifecycleArgumentBinding(fact.functionId, fact.handleGroupId);
         }
 
+        /// The handle group, as the function making `call` names it, of the spawn whose thread's
+        /// identifier the call returns: the group the spawn fills, carried up through each call
+        /// between them as lifecycle facts are, a parameter's group becoming what the call
+        /// passes there. Nothing when a step is not known.
+        std::optional<std::string> returnedIdentifierGroup(
+            const llvm::CallBase& call,
+            const std::unordered_map<const llvm::Function*, const llvm::Instruction*>& origins,
+            const ConcurrencySymbolClassifier& classifier, unsigned depth = 0)
+        {
+            // ponytail: fixed depth, as the task analysis follows callers for aliases.
+            constexpr unsigned kMaxFrames = 8;
+            const llvm::Function* callee = classifier.directCallee(call);
+            const auto origin = callee != nullptr ? origins.find(callee) : origins.end();
+            const auto* inner =
+                origin != origins.end() ? llvm::dyn_cast<llvm::CallBase>(origin->second) : nullptr;
+            if (inner == nullptr || depth >= kMaxFrames)
+                return std::nullopt;
+            const std::optional<std::string> group =
+                classifier.classify(*inner) == CallKind::PThreadCreate
+                    ? (inner->arg_empty() ? std::nullopt
+                                          : canonicalStorageGroupId(*inner->getArgOperand(0)))
+                    : returnedIdentifierGroup(*inner, origins, classifier, depth + 1);
+            if (!group.has_value())
+                return std::nullopt;
+            const std::optional<LifecycleArgumentBinding> binding =
+                parseLifecycleArgumentBinding(functionId(*callee), *group);
+            if (!binding.has_value())
+                return group;
+            if (binding->argumentIndex >= call.arg_size())
+                return std::nullopt;
+            const std::optional<std::string> passed =
+                canonicalStorageGroupId(*call.getArgOperand(binding->argumentIndex));
+            if (!passed.has_value())
+                return std::nullopt;
+            return *passed + binding->suffix;
+        }
+
         bool shouldRemapLifecycleLocation(const SourceLocation& location,
                                           const SourceLocation& callsite)
         {
@@ -1443,6 +1480,28 @@ namespace ctrace::concurrency::internal::analysis
                                          lifecycleFactsByFunction, std::move(propagated)) ||
                         lifecycleChanged;
                 }
+            }
+        }
+
+        // A join of the identifier a call returns waits for the thread the callee's spawn started:
+        // it counts in the group that spawn fills, as the joining function names it.
+        if (selection.threadLifecycles)
+        {
+            for (const auto& [join, call] : taskConcurrency.joinsOfReturnedIdentifiers)
+            {
+                const std::optional<std::string> group = returnedIdentifierGroup(
+                    *call, taskConcurrency.returnedIdentifierOrigins, classifier);
+                if (!group.has_value())
+                    continue;
+                addLifecycleFact(facts.threadLifecycles, lifecycleFactKeys,
+                                 lifecycleFactsByFunction,
+                                 ThreadLifecycleFact{
+                                     .handleKind = ThreadHandleKind::PThread,
+                                     .action = ThreadLifecycleAction::Join,
+                                     .handleGroupId = *group,
+                                     .functionId = functionId(*join->getFunction()),
+                                     .location = resolveSourceLocations(*join).userLocation,
+                                 });
             }
         }
 
