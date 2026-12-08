@@ -839,44 +839,15 @@ namespace
 
     /// A thread handed the storage of its own handle through what its callers pass may replace the
     /// handle there: a join of the handle then waits for another thread, and what follows the join
-    /// races with the first. Each fixture names both races, the join's read of the handle against
-    /// the thread's write and the read past the join against the thread's write of shared: a
-    /// count alone would not tell the second from a race the join was taken to end (#241).
+    /// races with the first. Each fixture names its races: where the identifier saved under a gate
+    /// is joined, the read of the handle without the gate against the thread's write of it alone;
+    /// where the handles are swapped under a lock, the read past the join against the thread's
+    /// write of shared alone. A count would not tell one race from the other (#241).
     bool testThreadsHandedTheirHandleStorageByTheirCallersOutliveTheJoin()
     {
         const std::vector<std::pair<std::string_view, std::vector<std::string>>> expectations = {
-            {"data_race_restart_hands_thread_parameter_aliasing_handle_object_race.c",
-             {"main:54 ~ rewriting:37", "main:55 ~ rewriting:38"}},
-            {"data_race_restart_hands_thread_pointer_read_from_handle_object_race.c",
-             {"main:55 ~ rewriting:37", "main:56 ~ rewriting:38"}},
-            {"data_race_function_starting_and_joining_on_aliasing_parameters_race.c",
-             {"rewriting:29 ~ work:37", "rewriting:30 ~ work:38"}},
-            {"data_race_restart_one_call_down_hands_aliasing_parameter_race.c",
-             {"main:58 ~ rewriting:36", "main:59 ~ rewriting:37"}},
             {"data_race_restart_hands_interior_pointer_to_handle_race.c",
              {"main:53 ~ replacing:36", "main:54 ~ replacing:37"}},
-            {"data_race_external_restart_hands_aliasing_parameter_race.c",
-             {"main:53 ~ rewriting:36", "main:54 ~ rewriting:37"}},
-            {"data_race_helper_hands_thread_global_caller_passes_as_handle_object_race.c",
-             {"main:44 ~ rewriting:30", "main:45 ~ rewriting:31"}},
-            {"data_race_global_handle_helper_hands_parameter_aliasing_it_race.c",
-             {"main:44 ~ rewriting:30", "main:45 ~ rewriting:31"}},
-            {"data_race_handle_through_global_pointer_handed_to_thread_race.c",
-             {"main:42 ~ rewriting:31", "main:43 ~ rewriting:32"}},
-            {"data_race_heap_handle_through_global_pointer_handed_to_thread_race.c",
-             {"main:42 ~ rewriting:30", "main:43 ~ rewriting:31"}},
-            {"data_race_helper_handed_handle_and_its_object_thread_rewrites_handle_race.c",
-             {"main:45 ~ rewriting:30", "main:46 ~ rewriting:31"}},
-            {"data_race_helper_two_frames_down_handed_handle_and_its_object_race.c",
-             {"main:48 ~ rewriting:28", "main:49 ~ rewriting:29"}},
-            {"data_race_handle_through_global_pointer_read_again_after_a_call_race.c",
-             {"main:50 ~ rewriting:31", "main:51 ~ rewriting:32"}},
-            {"data_race_external_function_joining_on_aliasing_parameters_race.c",
-             {"rewriting:29 ~ work:37", "rewriting:30 ~ work:38"}},
-            {"data_race_restart_after_join_reads_pointer_joined_thread_rewrote_race.c",
-             {"main:54 ~ rewriting:36", "main:55 ~ rewriting:37"}},
-            {"data_race_restart_reads_pointer_an_unjoined_thread_rewrites_race.c",
-             {"main:60 ~ rewriting:39", "main:61 ~ rewriting:40", "meddler:33 ~ restart:47"}},
             {"data_race_locked_global_handle_thread_handed_pointer_read_from_global_race.c",
              {"main:58 ~ rewriting:37"}},
             {"data_race_locked_handle_thread_handed_pointer_a_call_returns_race.c",
@@ -921,16 +892,78 @@ namespace
              {"main:87 ~ rewriting:46"}},
             {"data_race_locked_weak_thread_entry_may_be_replaced_race.c",
              {"main:55 ~ rewriting:35"}},
-            {"data_race_function_address_in_unread_local_aliasing_parameters_race.c",
-             {"rewriting:30 ~ work:38", "rewriting:31 ~ work:39"}},
+            {"data_race_external_function_joining_on_aliasing_parameters_saved_id_race.c",
+             {"rewriting:32 ~ work:44"}},
+            {"data_race_locked_external_function_joining_on_aliasing_parameters_race.c",
+             {"rewriting:38 ~ work:56"}},
+            {"data_race_external_restart_hands_aliasing_parameter_saved_id_race.c",
+             {"main:62 ~ rewriting:40"}},
+            {"data_race_locked_external_restart_hands_aliasing_parameter_race.c",
+             {"main:73 ~ rewriting:46"}},
+            {"data_race_function_address_in_unread_local_aliasing_parameters_saved_id_race.c",
+             {"rewriting:33 ~ work:45"}},
+            {"data_race_locked_function_address_in_unread_local_aliasing_parameters_race.c",
+             {"rewriting:39 ~ work:57"}},
+            {"data_race_function_starting_and_joining_on_aliasing_parameters_saved_id_race.c",
+             {"rewriting:32 ~ work:44"}},
+            {"data_race_locked_function_starting_and_joining_on_aliasing_parameters_race.c",
+             {"rewriting:38 ~ work:56"}},
+            {"data_race_global_handle_helper_hands_parameter_aliasing_it_saved_id_race.c",
+             {"main:52 ~ rewriting:33"}},
+            {"data_race_locked_global_handle_helper_hands_parameter_aliasing_it_race.c",
+             {"main:63 ~ rewriting:39"}},
+            {"data_race_handle_through_global_pointer_handed_to_thread_saved_id_race.c",
+             {"main:49 ~ rewriting:34"}},
+            {"data_race_locked_handle_through_global_pointer_handed_to_thread_race.c",
+             {"main:61 ~ rewriting:40"}},
+            {"data_race_handle_through_global_pointer_read_again_after_a_call_saved_id_race.c",
+             {"main:58 ~ rewriting:34"}},
+            {"data_race_locked_handle_through_global_pointer_read_again_after_a_call_race.c",
+             {"main:70 ~ rewriting:40"}},
+            {"data_race_heap_handle_through_global_pointer_handed_to_thread_saved_id_race.c",
+             {"main:51 ~ rewriting:35"}},
+            {"data_race_locked_heap_handle_through_global_pointer_handed_to_thread_race.c",
+             {"main:63 ~ rewriting:41"}},
+            {"data_race_helper_handed_handle_and_its_object_thread_rewrites_handle_saved_id_race.c",
+             {"main:53 ~ rewriting:33"}},
+            {"data_race_locked_helper_handed_handle_and_its_object_thread_rewrites_handle_race.c",
+             {"main:63 ~ rewriting:38"}},
+            {"data_race_helper_hands_thread_global_caller_passes_as_handle_object_saved_id_race.c",
+             {"main:52 ~ rewriting:33"}},
+            {"data_race_locked_helper_hands_thread_global_caller_passes_as_handle_object_race.c",
+             {"main:63 ~ rewriting:39"}},
+            {"data_race_helper_two_frames_down_handed_handle_and_its_object_saved_id_race.c",
+             {"main:59 ~ rewriting:33"}},
+            {"data_race_locked_helper_two_frames_down_handed_handle_and_its_object_race.c",
+             {"main:69 ~ rewriting:39"}},
+            {"data_race_restart_after_join_reads_pointer_joined_thread_rewrote_saved_id_race.c",
+             {"main:71 ~ rewriting:46"}},
+            {"data_race_locked_restart_after_join_reads_pointer_joined_thread_rewrote_race.c",
+             {"main:82 ~ rewriting:52"}},
+            {"data_race_restart_hands_thread_parameter_aliasing_handle_object_saved_id_race.c",
+             {"main:61 ~ rewriting:39"}},
+            {"data_race_locked_restart_hands_thread_parameter_aliasing_handle_object_race.c",
+             {"main:72 ~ rewriting:45"}},
+            {"data_race_restart_hands_thread_pointer_read_from_handle_object_saved_id_race.c",
+             {"main:63 ~ rewriting:40"}},
+            {"data_race_locked_restart_hands_thread_pointer_read_from_handle_object_race.c",
+             {"main:74 ~ rewriting:46"}},
+            {"data_race_restart_one_call_down_hands_aliasing_parameter_saved_id_race.c",
+             {"main:68 ~ rewriting:40"}},
+            {"data_race_locked_restart_one_call_down_hands_aliasing_parameter_race.c",
+             {"main:78 ~ rewriting:46"}},
+            {"data_race_restart_reads_pointer_an_unjoined_thread_rewrites_saved_id_race.c",
+             {"main:76 ~ rewriting:42", "meddler:52 ~ restart:60"}},
+            {"data_race_locked_restart_reads_pointer_an_unjoined_thread_rewrites_race.c",
+             {"main:87 ~ rewriting:48", "meddler:56 ~ restart:64"}},
         };
         bool passed = true;
         for (const auto& [fixture, places] : expectations)
         {
             const std::optional<std::vector<std::string>> found = racingPlacesIn(fixture);
             passed = assertTrue(found == places, std::string(fixture) +
-                                                     " should race at its join and past it, "
-                                                     "and nowhere else") &&
+                                                     " should race where it says, and nowhere "
+                                                     "else") &&
                      passed;
         }
         return passed;
@@ -5659,80 +5692,180 @@ define void @volatile_start() {
              .dataRace = 3,
              .racingSymbol = "_ZL6shared"},
             // --- ... and whatever its callers hand it (#241) ---
+            // Each shape twice, every thread joined once: joining the identifier saved under a gate,
+            // only the handle races; swapping the handles under a lock, only the read of shared
+            // past the join races.
             {.path = "tests/fixtures/concurrency/data-race/"
-                     "data_race_restart_hands_thread_parameter_aliasing_handle_object_race.c",
+                     "data_race_external_function_joining_on_aliasing_parameters_saved_id_race.c",
+             .intent = "a function with external linkage starting and joining the thread on two "
+                       "parameters its only call makes one object: the saved identifier joined, "
+                       "only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_external_function_joining_on_aliasing_parameters_race.c",
+             .intent = "a function with external linkage starting and joining the thread on two "
+                       "parameters its only call makes one object: the handles swapped under the "
+                       "lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_external_restart_hands_aliasing_parameter_saved_id_race.c",
+             .intent = "a helper with external linkage restarting the thread on a parameter its "
+                       "only call makes the handle's object: the saved identifier joined, only "
+                       "the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_external_restart_hands_aliasing_parameter_race.c",
+             .intent = "a helper with external linkage restarting the thread on a parameter its "
+                       "only call makes the handle's object: the handles swapped under the lock, "
+                       "only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_address_in_unread_local_aliasing_parameters_saved_id_race.c",
+             .intent = "a function whose address a local never called through keeps, starting and "
+                       "joining the thread on one object: the saved identifier joined, only the "
+                       "handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_function_address_in_unread_local_aliasing_parameters_race.c",
+             .intent = "a function whose address a local never called through keeps, starting and "
+                       "joining the thread on one object: the handles swapped under the lock, "
+                       "only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_starting_and_joining_on_aliasing_parameters_saved_id_race.c",
+             .intent = "a function starting and joining the thread on two parameters its call "
+                       "makes one object: the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_function_starting_and_joining_on_aliasing_parameters_race.c",
+             .intent = "a function starting and joining the thread on two parameters its call "
+                       "makes one object: the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_handle_helper_hands_parameter_aliasing_it_saved_id_race.c",
+             .intent = "a global's handle, the thread handed a parameter the caller makes that "
+                       "global: the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_global_handle_helper_hands_parameter_aliasing_it_race.c",
+             .intent = "a global's handle, the thread handed a parameter the caller makes that "
+                       "global: the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_through_global_pointer_handed_to_thread_saved_id_race.c",
+             .intent = "a handle past a global pointer, the thread handed the pointer read again: "
+                       "the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_through_global_pointer_handed_to_thread_race.c",
+             .intent = "a handle past a global pointer, the thread handed the pointer read again: "
+                       "the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_through_global_pointer_read_again_after_a_call_saved_id_race.c",
+             .intent = "a handle past a global pointer, read again after a call that may change "
+                       "it: the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_through_global_pointer_read_again_after_a_call_race.c",
+             .intent = "a handle past a global pointer, read again after a call that may change "
+                       "it: the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_heap_handle_through_global_pointer_handed_to_thread_saved_id_race.c",
+             .intent = "a heap handle past a global pointer, the thread handed the pointer read "
+                       "again: the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_heap_handle_through_global_pointer_handed_to_thread_race.c",
+             .intent = "a heap handle past a global pointer, the thread handed the pointer read "
+                       "again: the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_handed_handle_and_its_object_thread_rewrites_handle_saved_id_race.c",
+             .intent = "a helper handed a handle and the object it lies in apart: the saved "
+                       "identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_helper_handed_handle_and_its_object_thread_rewrites_handle_race.c",
+             .intent = "a helper handed a handle and the object it lies in apart: the handles "
+                       "swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_hands_thread_global_caller_passes_as_handle_object_saved_id_race.c",
+             .intent = "a helper handing a global its caller passes as the handle's object: the "
+                       "saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_helper_hands_thread_global_caller_passes_as_handle_object_race.c",
+             .intent = "a helper handing a global its caller passes as the handle's object: the "
+                       "handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_two_frames_down_handed_handle_and_its_object_saved_id_race.c",
+             .intent = "a helper two frames down handed a handle and its object apart: the saved "
+                       "identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_helper_two_frames_down_handed_handle_and_its_object_race.c",
+             .intent = "a helper two frames down handed a handle and its object apart: the "
+                       "handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_after_join_reads_pointer_joined_thread_rewrote_saved_id_race.c",
+             .intent = "a pointer the helper reads after joining a thread that pointed it at the "
+                       "task: the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_restart_after_join_reads_pointer_joined_thread_rewrote_race.c",
+             .intent = "a pointer the helper reads after joining a thread that pointed it at the "
+                       "task: the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_hands_thread_parameter_aliasing_handle_object_saved_id_race.c",
              .intent = "a helper handing its thread a parameter its caller makes the handle's "
-                       "object lets the thread replace its handle",
+                       "object: the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_restart_hands_thread_parameter_aliasing_handle_object_race.c",
+             .intent = "a helper handing its thread a parameter its caller makes the handle's "
+                       "object: the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_hands_thread_pointer_read_from_handle_object_saved_id_race.c",
+             .intent = "a helper handing its thread a pointer read in the object, which holds its "
+                       "own address: the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_restart_hands_thread_pointer_read_from_handle_object_race.c",
+             .intent = "a helper handing its thread a pointer read in the object, which holds its "
+                       "own address: the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_one_call_down_hands_aliasing_parameter_saved_id_race.c",
+             .intent = "the restarting helper reached through one more function handing both "
+                       "parameters on: the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_restart_one_call_down_hands_aliasing_parameter_race.c",
+             .intent = "the restarting helper reached through one more function handing both "
+                       "parameters on: the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_reads_pointer_an_unjoined_thread_rewrites_saved_id_race.c",
+             .intent = "a pointer a thread still running may point at the task, read by the "
+                       "helper: the saved identifier joined, only the handle and the pointer race",
              .dataRace = 2},
             {.path = "tests/fixtures/concurrency/data-race/"
-                     "data_race_restart_hands_thread_pointer_read_from_handle_object_race.c",
-             .intent = "so does one handing it a pointer read in that object, which holds the "
-                       "object's own address",
-             .dataRace = 2},
-            {.path = "tests/fixtures/concurrency/data-race/"
-                     "data_race_function_starting_and_joining_on_aliasing_parameters_race.c",
-             .intent = "so does a function starting and joining the thread on two parameters its "
-                       "call makes one object",
-             .dataRace = 2},
-            {.path = "tests/fixtures/concurrency/data-race/"
-                     "data_race_restart_one_call_down_hands_aliasing_parameter_race.c",
-             .intent = "so does the helper reached through one more function handing both "
-                       "parameters on",
+                     "data_race_locked_restart_reads_pointer_an_unjoined_thread_rewrites_race.c",
+             .intent = "a pointer a thread still running may point at the task, read by the "
+                       "helper: the handles swapped under the lock, only shared and the pointer "
+                       "race",
              .dataRace = 2},
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_restart_hands_interior_pointer_to_handle_race.c",
              .intent = "so does one handing the thread a pointer to the handle itself",
              .dataRace = 2},
-            {.path = "tests/fixtures/concurrency/data-race/"
-                     "data_race_external_restart_hands_aliasing_parameter_race.c",
-             .intent = "so does the helper with external linkage, from the unit's only call",
-             .dataRace = 2},
-            {.path = "tests/fixtures/concurrency/data-race/"
-                     "data_race_helper_hands_thread_global_caller_passes_as_handle_object_race.c",
-             .intent = "so does a helper handing a global its caller passes as the handle's "
-                       "object",
-             .dataRace = 2},
-            {.path = "tests/fixtures/concurrency/data-race/"
-                     "data_race_global_handle_helper_hands_parameter_aliasing_it_race.c",
-             .intent = "so does a global's handle, the thread handed a parameter the caller makes "
-                       "that global",
-             .dataRace = 2},
-            {.path = "tests/fixtures/concurrency/data-race/"
-                     "data_race_handle_through_global_pointer_handed_to_thread_race.c",
-             .intent = "two reads of one global pointer with nothing written between give one "
-                       "object",
-             .dataRace = 2},
-            {.path = "tests/fixtures/concurrency/data-race/"
-                     "data_race_heap_handle_through_global_pointer_handed_to_thread_race.c",
-             .intent = "so do they for an object on the heap",
-             .dataRace = 2},
-            {.path = "tests/fixtures/concurrency/data-race/"
-                     "data_race_helper_handed_handle_and_its_object_thread_rewrites_handle_race.c",
-             .intent = "a handle and the object it lies in, handed apart to a helper, are "
-                       "compared at the call",
-             .dataRace = 2},
-            {.path = "tests/fixtures/concurrency/data-race/"
-                     "data_race_helper_two_frames_down_handed_handle_and_its_object_race.c",
-             .intent = "so are they two frames down",
-             .dataRace = 2},
-            {.path = "tests/fixtures/concurrency/data-race/"
-                     "data_race_handle_through_global_pointer_read_again_after_a_call_race.c",
-             .intent = "two reads of a global pointer a call separates may give one object",
-             .dataRace = 2},
-            {.path = "tests/fixtures/concurrency/data-race/"
-                     "data_race_external_function_joining_on_aliasing_parameters_race.c",
-             .intent = "a function with external linkage joining such a thread waits for another "
-                       "when its only call aliases",
-             .dataRace = 2},
-            {.path = "tests/fixtures/concurrency/data-race/"
-                     "data_race_restart_after_join_reads_pointer_joined_thread_rewrote_race.c",
-             .intent = "a pointer read after joining a thread that rewrote it is not what the "
-                       "caller left there",
-             .dataRace = 2},
-            {.path = "tests/fixtures/concurrency/data-race/"
-                     "data_race_restart_reads_pointer_an_unjoined_thread_rewrites_race.c",
-             .intent = "nor one a thread still running may rewrite",
-             .dataRace = 3},
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_restart_after_join_hands_pointer_read_from_object_no_fp.c",
              .intent = "a pointer read after joining a thread that writes nothing is what the "
@@ -5848,10 +5981,6 @@ define void @volatile_start() {
                      "data_race_locked_weak_thread_entry_may_be_replaced_race.c",
              .intent = "a weak thread entry may be replaced by one rewriting the handle",
              .dataRace = 1},
-            {.path = "tests/fixtures/concurrency/data-race/"
-                     "data_race_function_address_in_unread_local_aliasing_parameters_race.c",
-             .intent = "so does one whose address a local never called through keeps",
-             .dataRace = 2},
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_restart_hands_thread_another_object_no_fp.c",
              .intent = "the helper handing its thread another object leaves the handle alone"},
