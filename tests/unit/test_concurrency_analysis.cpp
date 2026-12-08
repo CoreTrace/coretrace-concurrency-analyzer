@@ -5865,6 +5865,13 @@ define void @volatile_start() {
             // --- ... and what the thread writes aside, the code without a body it runs, the copies
             // of its identifier, and the copies of the frame's address (#241) ---
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_external_global_handle_thread_calls_library_function_no_fp.c",
+             .intent = "a library function names no global of the program"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_external_global_handle_thread_calls_unknown_function_race.c",
+             .intent = "a function without a body here may write a global another unit names",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_handle_in_global_thread_writes_its_other_field_no_fp.c",
              .intent = "a write of another field of the global holding the handle misses its bytes"},
             {.path = "tests/fixtures/concurrency/data-race/"
@@ -5874,6 +5881,15 @@ define void @volatile_start() {
                      "data_race_handle_through_global_pointer_thread_handed_atomic_counter_no_fp.c",
              .intent = "an atomic update through the pointer a thread is handed keeps no copy of "
                        "it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_handle_in_external_global_thread_calls_unknown_function_race.c",
+             .intent = "callers are asked whether a parameter may be a global another unit names",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_local_handle_address_kept_thread_calls_unknown_function_race.c",
+             .intent = "a function without a body here may write a local whose address another "
+                       "one keeps",
+             .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_locked_handle_address_kept_by_recursive_helper_race.c",
              .intent = "an address a recursion stores at its end may come back",
@@ -5903,6 +5919,9 @@ define void @volatile_start() {
                      "data_race_recursive_helper_starts_two_threads_in_turn_no_fp.c",
              .intent = "a question asked again through a recursion adds nothing to its callers' "
                        "answer"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_global_handle_thread_calls_unknown_function_no_fp.c",
+             .intent = "a function of another unit cannot reach a global only this unit names"},
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_restart_hands_interior_pointer_to_handle_race.c",
              .intent = "so does one handing the thread a pointer to the handle itself",
