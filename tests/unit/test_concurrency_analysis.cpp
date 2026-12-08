@@ -6187,6 +6187,12 @@ define void @volatile_start() {
              .intent = "nor after the caller writes its own parameter's object before the call",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_callee_writes_other_object_before_reading_it_no_fp.c",
+             .intent = "a write the bytes read lie apart from leaves what the caller left"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_caller_writes_other_object_before_the_call_no_fp.c",
+             .intent = "so does such a write of the caller before the call"},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_locked_handle_weak_function_may_keep_address_race.c",
              .intent = "a weak function may be replaced by one keeping the address",
              .dataRace = 1},

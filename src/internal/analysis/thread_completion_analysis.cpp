@@ -7,6 +7,7 @@
 #include "ir_utils.hpp"
 #include "llvm_function_analysis_provider.hpp"
 #include "parameter_footprints.hpp"
+#include "synchronization_effects.hpp"
 
 #include <llvm/ADT/ArrayRef.h>
 #include <llvm/ADT/MapVector.h>
@@ -363,32 +364,41 @@ namespace ctrace::concurrency::internal::analysis
             }
             return last;
         }
+
+        /// Whether `test` holds of an instruction that may run before `at` in its function: in a
+        /// block a path leads from to `at`, or before `at` in its own block.
+        bool holdsBefore(const llvm::Instruction& at,
+                         llvm::function_ref<bool(const llvm::Instruction&)> test)
+        {
+            const llvm::BasicBlock* home = at.getParent();
+            llvm::SmallPtrSet<const llvm::BasicBlock*, 32> earlier;
+            std::vector<const llvm::BasicBlock*> pending(llvm::pred_begin(home),
+                                                         llvm::pred_end(home));
+            while (!pending.empty())
+            {
+                const llvm::BasicBlock* block = pending.back();
+                pending.pop_back();
+                if (earlier.insert(block).second)
+                    pending.insert(pending.end(), llvm::pred_begin(block), llvm::pred_end(block));
+            }
+            for (const llvm::BasicBlock* block : earlier)
+                for (const llvm::Instruction& instruction : *block)
+                    if (test(instruction))
+                        return true;
+            for (const llvm::Instruction& instruction : *home)
+            {
+                if (&instruction == &at)
+                    return false;
+                if (test(instruction))
+                    return true;
+            }
+            return false;
+        }
     } // namespace
 
     bool mayWriteOutsideLocalsBefore(const llvm::Instruction& at)
     {
-        const llvm::BasicBlock* home = at.getParent();
-        llvm::SmallPtrSet<const llvm::BasicBlock*, 32> earlier;
-        std::vector<const llvm::BasicBlock*> pending(llvm::pred_begin(home), llvm::pred_end(home));
-        while (!pending.empty())
-        {
-            const llvm::BasicBlock* block = pending.back();
-            pending.pop_back();
-            if (earlier.insert(block).second)
-                pending.insert(pending.end(), llvm::pred_begin(block), llvm::pred_end(block));
-        }
-        for (const llvm::BasicBlock* block : earlier)
-            for (const llvm::Instruction& instruction : *block)
-                if (writesOutsideLocals(instruction))
-                    return true;
-        for (const llvm::Instruction& instruction : *home)
-        {
-            if (&instruction == &at)
-                return false;
-            if (writesOutsideLocals(instruction))
-                return true;
-        }
-        return false;
+        return holdsBefore(at, writesOutsideLocals);
     }
 
     std::optional<std::vector<JoinBefore>>
@@ -1166,10 +1176,80 @@ namespace ctrace::concurrency::internal::analysis
             return true;
         }
 
+        /// Whether something that may run before `at` in its function may write any of the
+        /// `bytes` at `offset` into what `parameter` designates, so that a read of them there may
+        /// not give what the caller left: a write whose place, followed through the calls in
+        /// sight, may reach them; a lock operation on a lock that may lie there, as a lock
+        /// operation writes its lock alone; any other call that may write memory outside the
+        /// function's locals. Where the parameter cannot be followed, any such write may.
+        bool mayWriteParameterBefore(const llvm::Instruction& at, const llvm::Argument& parameter,
+                                     std::int64_t offset, std::uint64_t bytes,
+                                     const ConcurrencySymbolClassifier& classifier,
+                                     const llvm::DataLayout& layout)
+        {
+            const auto into = [&classifier](const llvm::Function& function)
+            { return callsIntoLocal(function, classifier); };
+            const std::optional<std::vector<RootedPlace>> read =
+                rootedPlaces(parameter, offset, into, layout);
+            if (!read.has_value())
+                return mayWriteOutsideLocalsBefore(at);
+            const auto reaches = [&](const llvm::Value& target, std::optional<std::uint64_t> size)
+            {
+                const std::optional<std::vector<RootedPlace>> written =
+                    rootedPlaces(target, 0, into, layout);
+                if (!written.has_value())
+                    return true;
+                for (const RootedPlace& place : *written)
+                    for (const RootedPlace& readPlace : *read)
+                        if (rootedPlacesMayOverlap(place, size, readPlace, bytes, classifier))
+                            return true;
+                return false;
+            };
+            const auto sizeOf = [&layout](const llvm::Type& type) -> std::optional<std::uint64_t>
+            {
+                const llvm::TypeSize size = layout.getTypeStoreSize(const_cast<llvm::Type*>(&type));
+                if (size.isScalable())
+                    return std::nullopt;
+                return size.getFixedValue();
+            };
+            return holdsBefore(
+                at,
+                [&](const llvm::Instruction& instruction)
+                {
+                    if (!writesOutsideLocals(instruction))
+                        return false;
+                    if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(&instruction))
+                        return reaches(*store->getPointerOperand(),
+                                       sizeOf(*store->getValueOperand()->getType()));
+                    if (const auto* update = llvm::dyn_cast<llvm::AtomicRMWInst>(&instruction))
+                        return reaches(*update->getPointerOperand(),
+                                       sizeOf(*update->getValOperand()->getType()));
+                    if (const auto* exchange =
+                            llvm::dyn_cast<llvm::AtomicCmpXchgInst>(&instruction))
+                        return reaches(*exchange->getPointerOperand(),
+                                       sizeOf(*exchange->getNewValOperand()->getType()));
+                    if (const auto* transfer = llvm::dyn_cast<llvm::MemIntrinsic>(&instruction))
+                    {
+                        const auto* length =
+                            llvm::dyn_cast<llvm::ConstantInt>(transfer->getLength());
+                        return reaches(*transfer->getRawDest(),
+                                       length != nullptr ? std::optional(length->getZExtValue())
+                                                         : std::nullopt);
+                    }
+                    const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+                    if (call != nullptr &&
+                        plainLockEffect(classifier.classify(*call)).has_value() &&
+                        call->arg_size() > kLockOperandIndex)
+                        return reaches(*call->getArgOperand(kLockOperandIndex), std::nullopt);
+                    return true;
+                });
+        }
+
         /// The objects `pointer` may be based on: the one it lies a constant distance past, or
         /// any it may come from, through selections and the pointers local slots hold.
         std::vector<PointerRoot> rootsOf(const PlacedPointer& pointer,
-                                         const llvm::DataLayout& layout)
+                                         const llvm::DataLayout& layout,
+                                         const ConcurrencySymbolClassifier* classifier = nullptr)
         {
             if (pointer.base == nullptr)
                 return {PointerRoot{}};
@@ -1180,16 +1260,21 @@ namespace ctrace::concurrency::internal::analysis
                 return {PointerRoot{
                     .object = pointer.base, .offset = pointer.offset, .readAt = pointer.readAt}};
             }
-            // A pointer read from a parameter's object, where nothing has yet written memory the
-            // function does not own, is the one the caller left there.
-            const auto readIn = [&layout](PointerRoot root)
+            // A pointer read from a parameter's object, where nothing has yet written the bytes
+            // read, is the one the caller left there.
+            const auto readIn = [&layout, classifier](PointerRoot root)
             {
                 const auto* read = llvm::dyn_cast_or_null<llvm::LoadInst>(root.object);
                 if (read == nullptr || !read->getType()->isPointerTy())
                     return root;
                 const auto place = constantOffsetFrom(*read->getPointerOperand(), 0, layout);
-                if (!place.has_value() || !llvm::isa<llvm::Argument>(place->first) ||
-                    mayWriteOutsideLocalsBefore(*read))
+                const auto* parameter =
+                    place.has_value() ? llvm::dyn_cast<llvm::Argument>(place->first) : nullptr;
+                if (parameter == nullptr ||
+                    (classifier != nullptr
+                         ? mayWriteParameterBefore(*read, *parameter, place->second,
+                                                   layout.getPointerSize(), *classifier, layout)
+                         : mayWriteOutsideLocalsBefore(*read)))
                     return root;
                 return PointerRoot{
                     .object = place->first, .offset = root.offset, .readAt = place->second};
@@ -1253,7 +1338,8 @@ namespace ctrace::concurrency::internal::analysis
             // address may come back, and anything a caller may pass that is such.
             if (question.byUnknownCode)
             {
-                for (const PointerRoot& storage : rootsOf(question.handle, layout))
+                for (const PointerRoot& storage :
+                     rootsOf(question.handle, layout, &footprints.classifier()))
                 {
                     const llvm::Value* object = storage.object;
                     if (object != nullptr &&
@@ -1282,8 +1368,10 @@ namespace ctrace::concurrency::internal::analysis
                 }
                 return;
             }
-            const std::vector<PointerRoot> handedRoots = rootsOf(question.handed, layout);
-            for (const PointerRoot& storage : rootsOf(question.handle, layout))
+            const std::vector<PointerRoot> handedRoots =
+                rootsOf(question.handed, layout, &footprints.classifier());
+            for (const PointerRoot& storage :
+                 rootsOf(question.handle, layout, &footprints.classifier()))
             {
                 for (const PointerRoot& handed : handedRoots)
                 {
@@ -5887,12 +5975,14 @@ namespace ctrace::concurrency::internal::analysis
                 continue;
             }
             // The pointer the callee reads in what the parameter designates, as the caller left
-            // it: read in turn from one of its own parameters' objects when the caller writes
-            // nothing before the call, or stored into a local only this call is handed.
+            // it: read in turn from one of its own parameters' objects when nothing before the
+            // call writes those bytes, or stored into a local only this call is handed.
             const auto read = constantOffsetFrom(argument, *place->readAt, layout);
             const llvm::Value* readFrom = read.has_value() ? read->first : nullptr;
-            if (llvm::isa_and_nonnull<llvm::Argument>(readFrom) &&
-                !mayWriteOutsideLocalsBefore(call))
+            if (const auto* caller = llvm::dyn_cast_or_null<llvm::Argument>(readFrom);
+                caller != nullptr &&
+                !mayWriteParameterBefore(call, *caller, read->second, layout.getPointerSize(),
+                                         footprints.classifier(), layout))
             {
                 *place = PlacedPointer{
                     .base = readFrom, .offset = place->offset, .readAt = read->second};
