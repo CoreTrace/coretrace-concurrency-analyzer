@@ -1090,8 +1090,8 @@ namespace
     /// reported too.
     /// The same holds of a task in a global only another unit names, which main reaches through
     /// a pointer that unit sets: notify swapping that task's handles makes the read race, notify
-    /// counting in a global of its own whose address it keeps nowhere leaves the handle alone
-    /// (#241).
+    /// counting in a global of its own whose address it keeps nowhere leaves the handle alone; and
+    /// of a task in a global main's unit does not name, though any unit may (#241).
     bool testGlobalHandleOfAThreadCallingAnotherUnitIsJudgedByWhatThatUnitWrites()
     {
         struct Program
@@ -1115,6 +1115,7 @@ namespace
                  {.units = {"main.c", "relay.c"}, .races = race},
                  {.units = {"registry_main.c", "registry_counting.c"}},
                  {.units = {"registry_main.c", "registry_swapping.c"}, .races = registryRace},
+                 {.units = {"registry_main.c", "registry_external.c"}, .races = registryRace},
              })
         {
             std::string units;
