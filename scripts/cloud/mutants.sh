@@ -7,9 +7,11 @@
 #
 # usage: scripts/cloud/mutants.sh <source tree> <build dir> <patch dir> <ctest -R regex>
 #
-# Nothing else may edit the tree or build in <build dir> meanwhile. Every mutant is reverted
-# before the next one, the tree is checked to be back to its starting state, and it is
-# rebuilt unmutated at the end. CTA_JOBS bounds the parallelism (default: every core).
+# Nothing else may edit the tree or build in <build dir> meanwhile. The tracked files of the
+# tree must match its commit at the start and before each mutant: a run killed outright leaves
+# its mutant applied, and the next run refuses to start until the tree is restored. Each mutant
+# is reverted before the next one, and the tree is rebuilt unmutated at the end. CTA_JOBS bounds
+# the parallelism (default: every core).
 set -uo pipefail
 
 if [ "$#" -ne 4 ]; then
@@ -22,12 +24,20 @@ patches="$(cd "$3" && pwd)" || exit 2
 filter="$4"
 jobs="${CTA_JOBS:-$(getconf _NPROCESSORS_ONLN)}"
 
-state() { git -C "${tree}" diff | sha256sum | cut -c1-16; }
-base="$(state)"
+unchanged() { git -C "${tree}" diff --quiet HEAD --; }
+
+refuse_changes() { # <when>
+    echo "ERROR: tracked files of ${tree} differ from its commit $1:" >&2
+    git -C "${tree}" status --short --untracked-files=no >&2
+    exit 1
+}
+
+unchanged || refuse_changes "at the start, as a run killed outright leaves them"
 
 for patch in "${patches}"/*.patch; do
     [ -e "${patch}" ] || { echo "ERROR: no patch in ${patches}" >&2; exit 2; }
     name="$(basename "${patch}" .patch)"
+    unchanged || refuse_changes "before ${name}"
     log="${build_dir}/cta-mutant-${name}.log"
     if ! git -C "${tree}" apply "${patch}" 2> "${log}"; then
         echo "NOT-APPLIED   ${name}: $(head -n 1 "${log}")"
@@ -35,16 +45,14 @@ for patch in "${patches}"/*.patch; do
     fi
     if ! cmake --build "${build_dir}" --parallel "${jobs}" >> "${log}" 2>&1; then
         verdict="BUILD-FAILED"
-    elif ctest --test-dir "${build_dir}" -R "${filter}" --parallel "${jobs}" >> "${log}" 2>&1; then
+    elif ctest --test-dir "${build_dir}" -R "${filter}" --parallel "${jobs}" \
+        >> "${log}" 2>&1; then
         verdict="SURVIVED    "
     else
         verdict="KILLED      "
     fi
     git -C "${tree}" apply -R "${patch}"
-    if [ "$(state)" != "${base}" ]; then
-        echo "ERROR: ${tree} is not back to its starting state after ${name}" >&2
-        exit 1
-    fi
+    unchanged || refuse_changes "after reverting ${name}"
     echo "${verdict}  ${name}: $(grep -E 'tests (passed|failed)' "${log}" | tail -n 1)"
 done
 
