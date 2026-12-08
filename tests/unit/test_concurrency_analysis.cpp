@@ -5977,6 +5977,54 @@ define void @volatile_start() {
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_static_global_handle_thread_calls_unknown_function_no_fp.c",
              .intent = "a function of another unit cannot reach a global only this unit names"},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_handle_rewritten_between_creation_and_helper_join.c",
+             .intent = "a write of the handle between the creation and the helper's join",
+             .missingJoin = 1,
+             .threadArgumentEscape = 1},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_helper_reads_task_address_back_before_its_join.c",
+             .intent = "an address the helper reads back before its own join may rewrite the "
+                       "handle",
+             .missingJoin = 1,
+             .threadArgumentEscape = 1},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_joined_by_helper_returning_compared_identifier_no_fp.c",
+             .intent = "an identifier a joining helper returns is not the frame's address"},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_task_address_read_back_before_helper_join.c",
+             .intent = "an address read back from memory before the helper's join may rewrite the "
+                       "handle",
+             .missingJoin = 1,
+             .threadArgumentEscape = 1},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_task_address_read_back_by_thread_before_join.c",
+             .intent = "an address a thread reads back from a global may rewrite the handle "
+                       "before the join",
+             .missingJoin = 1,
+             .threadArgumentEscape = 1},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_thread_started_before_helper_join_rewrites_handle.c",
+             .intent = "a thread handed the frame before the join may rewrite the handle",
+             .dataRace = 1,
+             .missingJoin = 1,
+             .threadArgumentEscape = 1},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_thread_started_before_helper_join_writes_other_field_no_fp.c",
+             .intent = "a thread handed the frame that writes another field leaves the helper's "
+                       "join"},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_thread_stores_task_address_and_rewrites_through_it.c",
+             .intent = "a thread reading back the address it stored may rewrite the handle before "
+                       "the join",
+             .missingJoin = 1,
+             .threadArgumentEscape = 1},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_thread_stores_task_address_main_reads_it_back.c",
+             .intent = "an address a thread stores, read back before the join, may rewrite the "
+                       "handle",
+             .missingJoin = 1,
+             .threadArgumentEscape = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_restart_hands_interior_pointer_to_handle_race.c",
              .intent = "so does one handing the thread a pointer to the handle itself",
