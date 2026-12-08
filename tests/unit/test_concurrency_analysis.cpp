@@ -6171,6 +6171,10 @@ define void @volatile_start() {
                        "global are one object when a caller makes them so",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_read_in_parameter_thread_handed_other_task_no_fp.c",
+             .intent = "a pointer read from a global holds an address only where the unit stores "
+                       "it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_locked_handle_global_read_twice_around_its_write_race.c",
              .intent = "two reads of a global around a write to it are two pointers",
              .dataRace = 1},

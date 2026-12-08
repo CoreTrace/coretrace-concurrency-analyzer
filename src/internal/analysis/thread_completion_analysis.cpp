@@ -881,6 +881,11 @@ namespace ctrace::concurrency::internal::analysis
             {
             }
 
+            [[nodiscard]] const ConcurrencySymbolClassifier& classifier() const
+            {
+                return classifier_;
+            }
+
             /// For a unit of a project, a global another unit names may also have its address
             /// kept there, as `globals_` tells.
             [[nodiscard]] bool keeps(const llvm::Value& root)
@@ -1032,13 +1037,20 @@ namespace ctrace::concurrency::internal::analysis
         /// An object a pointer may be based on, and how far past it the pointer lies when that
         /// is known; no object for a pointer nothing names. With `readAt`, the object is a
         /// parameter, and the pointer is based on the one read that far into what it designates,
-        /// read where nothing has yet written memory the function does not own.
+        /// read where nothing has yet written memory the function does not own. With `readFrom`,
+        /// the pointer, which no object names, is based on one read `readFromAt` bytes into that
+        /// global, at any time.
         struct PointerRoot
         {
             const llvm::Value* object = nullptr;
             std::optional<std::int64_t> offset;
             std::optional<std::int64_t> readAt;
+            const llvm::GlobalVariable* readFrom = nullptr;
+            std::int64_t readFromAt = 0;
         };
+
+        bool addressMayBeReadAt(const llvm::Value& object, const llvm::GlobalVariable& global,
+                                std::int64_t at, const ConcurrencySymbolClassifier& classifier);
 
         /// Whether two objects, each the root of a pointer and known not to be the same value,
         /// may be one or overlap; a root with no object stands for a pointer read from memory or
@@ -1087,6 +1099,7 @@ namespace ctrace::concurrency::internal::analysis
             Named one = named(firstRoot);
             Named other = named(secondRoot);
             const llvm::Value* first = firstRoot.object;
+            const PointerRoot* unnamed = &secondRoot;
             if (one == Named::Nothing || other == Named::Nothing)
                 return Alias::No;
             // The side nothing names, then the read, when there is one, is `other`.
@@ -1094,6 +1107,7 @@ namespace ctrace::concurrency::internal::analysis
             {
                 std::swap(one, other);
                 first = secondRoot.object;
+                unnamed = &firstRoot;
             }
             if (one == Named::Unnamed)
                 return Alias::Yes;
@@ -1102,7 +1116,12 @@ namespace ctrace::concurrency::internal::analysis
                 // What a caller left in a parameter's object is the caller's to name.
                 if (one == Named::ReadInParameter)
                     return Alias::AskCallers;
-                if (kept.keeps(*first))
+                // A pointer read from a global holds an address the unit keeps only where it
+                // stores that address.
+                if (kept.keeps(*first) &&
+                    (unnamed->readFrom == nullptr ||
+                     addressMayBeReadAt(*first, *unnamed->readFrom, unnamed->readFromAt,
+                                        kept.classifier())))
                     return Alias::Yes;
                 return one == Named::Parameter ? Alias::AskCallers : Alias::No;
             }
@@ -1255,19 +1274,31 @@ namespace ctrace::concurrency::internal::analysis
                 return {PointerRoot{}};
             if (pointer.readAt.has_value())
             {
+                if (const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(pointer.base))
+                    return {PointerRoot{.offset = pointer.offset,
+                                        .readFrom = global,
+                                        .readFromAt = *pointer.readAt}};
                 if (!llvm::isa<llvm::Argument>(pointer.base))
                     return {PointerRoot{}};
                 return {PointerRoot{
                     .object = pointer.base, .offset = pointer.offset, .readAt = pointer.readAt}};
             }
             // A pointer read from a parameter's object, where nothing has yet written the bytes
-            // read, is the one the caller left there.
+            // read, is the one the caller left there. One read from a global is named by that
+            // place.
             const auto readIn = [&layout, classifier](PointerRoot root)
             {
                 const auto* read = llvm::dyn_cast_or_null<llvm::LoadInst>(root.object);
                 if (read == nullptr || !read->getType()->isPointerTy())
                     return root;
                 const auto place = constantOffsetFrom(*read->getPointerOperand(), 0, layout);
+                if (place.has_value())
+                    if (const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(place->first))
+                    {
+                        root.readFrom = global;
+                        root.readFromAt = place->second;
+                        return root;
+                    }
                 const auto* parameter =
                     place.has_value() ? llvm::dyn_cast<llvm::Argument>(place->first) : nullptr;
                 if (parameter == nullptr ||
@@ -1314,13 +1345,17 @@ namespace ctrace::concurrency::internal::analysis
         }
 
         /// A root as a question names it for the callers: a parameter or a global, at the place
-        /// known; anything else is a pointer nothing names.
+        /// known, or a pointer read from a global, by that place; anything else is a pointer
+        /// nothing names.
         PlacedPointer askedOf(const PointerRoot& root)
         {
             if (root.object != nullptr && (llvm::isa<llvm::Argument>(root.object) ||
                                            llvm::isa<llvm::GlobalVariable>(root.object)))
                 return PlacedPointer{
                     .base = root.object, .offset = root.offset, .readAt = root.readAt};
+            if (root.readFrom != nullptr)
+                return PlacedPointer{
+                    .base = root.readFrom, .offset = root.offset, .readAt = root.readFromAt};
             return PlacedPointer{};
         }
 
@@ -1849,6 +1884,19 @@ namespace ctrace::concurrency::internal::analysis
             llvm::SmallPtrSet<const llvm::Value*, 32> followed_;
             std::vector<const llvm::Instruction*> readsBack_;
         };
+
+        /// Whether a pointer read `at` bytes into `global` may be the address of `object`: for a
+        /// local, only where the unit may store that address; anything else is not told apart.
+        bool addressMayBeReadAt(const llvm::Value& object, const llvm::GlobalVariable& global,
+                                std::int64_t at, const ConcurrencySymbolClassifier& classifier)
+        {
+            const auto* local = llvm::dyn_cast<llvm::AllocaInst>(&object);
+            if (local == nullptr)
+                return true;
+            const llvm::DataLayout& layout = local->getModule()->getDataLayout();
+            return AddressHolders(*local, classifier, layout)
+                .mayRead(RootedPlace{.object = &global, .offset = at}, layout.getPointerSize());
+        }
 
         /// Whether the code the thread `creation` starts on `entry` writes, itself and through the
         /// functions it calls, none of the `size` bytes at `handle`: each place it writes,
