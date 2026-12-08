@@ -16,6 +16,8 @@
 #include <deque>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 namespace ctrace::concurrency::internal::analysis
 {
@@ -316,8 +318,42 @@ namespace ctrace::concurrency::internal::analysis
                 touchDesignated(*root, kind);
             }
 
+            /// Records `load`, a read through a pointer into the object or into what it leads to,
+            /// whose value may be an address.
+            void noteReadOut(const llvm::LoadInst& load)
+            {
+                readOut_.insert(&load);
+                note(load, Reach::FromObject);
+            }
+
+            /// Whether `value` is a pointer read through such a pointer, not one formed from the
+            /// object's own address.
+            [[nodiscard]] bool isReadOut(const llvm::Value& value) const
+            {
+                return readOut_.contains(value.stripPointerCasts());
+            }
+
+            /// Records a store of a pointer read out of memory the object leads to, into what may be
+            /// a place in the object. `finish` tells whether it is.
+            void moveWithin(const llvm::StoreInst& store)
+            {
+                movedWithin_.push_back(&store);
+            }
+
             [[nodiscard]] ParameterFootprint finish()
             {
+                // A pointer read out of what the object leads to and put back in the object hands
+                // on nothing a reader of the object could not reach already; put anywhere else, it
+                // may hand on what it designates, the object itself included.
+                for (const llvm::StoreInst* store : movedWithin_)
+                {
+                    const auto it = reach_.find(store->getPointerOperand());
+                    if (it == reach_.end() || it->second != Reach::IntoObject)
+                    {
+                        escape();
+                        break;
+                    }
+                }
                 for (ParameterFootprint::Extent* extent : {&footprint_.all, &footprint_.unshown})
                 {
                     mergeRanges(extent->reads);
@@ -417,6 +453,8 @@ namespace ctrace::concurrency::internal::analysis
             const llvm::DataLayout& layout_;
             ParameterFootprint footprint_;
             std::unordered_map<const llvm::Value*, Reach> reach_;
+            std::unordered_set<const llvm::Value*> readOut_;
+            std::vector<const llvm::StoreInst*> movedWithin_;
             std::deque<const llvm::Value*> pendingValues_;
             std::deque<const llvm::Use*> pendingUses_;
         };
@@ -569,7 +607,7 @@ namespace ctrace::concurrency::internal::analysis
                                        storeSizeOf(layout_, load->getType()), load->isAtomic());
                 // What is read out of the object may lead further into memory the object owns.
                 if (mayCarryAddress(load->getType()))
-                    builder.note(*load, Reach::FromObject);
+                    builder.noteReadOut(*load);
                 continue;
             }
 
@@ -586,7 +624,14 @@ namespace ctrace::concurrency::internal::analysis
 
                 const auto* variable = llvm::dyn_cast<llvm::AllocaInst>(
                     store->getPointerOperand()->stripPointerCasts());
-                if (variable == nullptr || !forwardThroughLocalVariable(*variable, reach, builder))
+                if (variable != nullptr)
+                {
+                    if (!forwardThroughLocalVariable(*variable, reach, builder))
+                        builder.escape();
+                }
+                else if (builder.isReadOut(value))
+                    builder.moveWithin(*store);
+                else
                     builder.escape();
                 continue;
             }

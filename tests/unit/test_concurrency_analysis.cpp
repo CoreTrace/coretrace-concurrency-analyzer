@@ -6081,6 +6081,12 @@ define void @volatile_start() {
                      "handles_race.c",
              .intent = "the object's own address chosen by a condition is no pointer read out of it",
              .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_thread_moving_neighbours_spare_into_its_handle_no_fp.c",
+             .intent = "a handle read out of the tasks and put back in them hands them to no one"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_copying_pointer_within_next_task_no_fp.c",
+             .intent = "a pointer read out of the tasks and put back in them hands them to no one"},
             {.path = "tests/fixtures/concurrency/thread-escape/"
                      "thread_argument_handle_rewritten_between_creation_and_helper_join.c",
              .intent = "a write of the handle between the creation and the helper's join",
