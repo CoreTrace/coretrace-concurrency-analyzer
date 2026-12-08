@@ -5862,6 +5862,47 @@ define void @volatile_start() {
                        "helper: the handles swapped under the lock, only shared and the pointer "
                        "race",
              .dataRace = 2},
+            // --- ... and what the thread writes aside, the code without a body it runs, the copies
+            // of its identifier, and the copies of the frame's address (#241) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_in_global_thread_writes_its_other_field_no_fp.c",
+             .intent = "a write of another field of the global holding the handle misses its bytes"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_through_global_pointer_thread_counts_atomically_no_fp.c",
+             .intent = "an atomic update through a global keeps no copy of its address"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_through_global_pointer_thread_handed_atomic_counter_no_fp.c",
+             .intent = "an atomic update through the pointer a thread is handed keeps no copy of "
+                       "it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_address_kept_by_recursive_helper_race.c",
+             .intent = "an address a recursion stores at its end may come back",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_object_published_by_atomic_exchange_race.c",
+             .intent = "an address an atomic exchange stores may come back",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_swapped_through_global_by_its_thread_race.c",
+             .intent = "a thread replacing its handle through the global holding it, not what it "
+                       "is handed",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_recursive_helper_hands_one_task_for_both_race.c",
+             .intent = "a recursion handing one task for both still lets the thread replace its "
+                       "handle",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_recursive_helper_bumps_handed_counter_no_fp.c",
+             .intent = "a parameter met again through a recursion keeps no copy of the address"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_recursive_helper_hands_other_task_no_fp.c",
+             .intent = "a recursion handing two distinct tasks makes no thread write its own "
+                       "handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_recursive_helper_starts_two_threads_in_turn_no_fp.c",
+             .intent = "a question asked again through a recursion adds nothing to its callers' "
+                       "answer"},
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_restart_hands_interior_pointer_to_handle_race.c",
              .intent = "so does one handing the thread a pointer to the handle itself",
