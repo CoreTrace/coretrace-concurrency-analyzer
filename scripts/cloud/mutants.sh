@@ -12,8 +12,8 @@
 # its mutant applied, and the next run refuses to start until the tree is restored. A run
 # interrupted by SIGINT, SIGTERM or SIGHUP stops the build or the tests under way, reverts its
 # mutant and exits with 128 plus the signal's number. Each mutant is reverted before the next
-# one, and the tree is rebuilt unmutated at the end. CTA_JOBS bounds the parallelism (default:
-# every core).
+# one, and the tree is rebuilt unmutated at the end. A killed mutant's log keeps the output of
+# the tests that failed. CTA_JOBS bounds the parallelism (default: every core).
 set -uo pipefail
 # Each step runs as a job of its own, in its own process group: an interruption stops it whole.
 set -m
@@ -82,8 +82,8 @@ for patch in "${patches}"/*.patch; do
     fi
     if ! run_step cmake --build "${build_dir}" --parallel "${jobs}" >> "${log}" 2>&1; then
         verdict="BUILD-FAILED"
-    elif run_step ctest --test-dir "${build_dir}" -R "${filter}" --parallel "${jobs}" \
-        >> "${log}" 2>&1; then
+    elif run_step ctest --test-dir "${build_dir}" -R "${filter}" --output-on-failure \
+        --parallel "${jobs}" >> "${log}" 2>&1; then
         verdict="SURVIVED    "
     else
         verdict="KILLED      "
