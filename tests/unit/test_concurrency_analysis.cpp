@@ -6015,6 +6015,12 @@ define void @volatile_start() {
                      "data_race_saved_identifier_other_thread_writes_other_field_no_fp.c",
              .intent = "another thread writing another field of the task leaves the saved copy"},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_saved_identifier_thread_replaces_global_handle_without_gate_race.c",
+             .intent = "the thread writing its handle through a global without the gate spoils the "
+                       "saved copy",
+             .dataRace = 2,
+             .missingJoin = 2},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_static_global_handle_thread_calls_unknown_function_no_fp.c",
              .intent = "a function of another unit cannot reach a global only this unit names"},
             {.path = "tests/fixtures/concurrency/data-race/"
