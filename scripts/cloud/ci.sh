@@ -75,7 +75,9 @@ run configure cmake -S "${source_tree}" -B "${build_dir}" -G Ninja "${toolchain[
     -DLLVM_DIR=/usr/lib/llvm-20/lib/cmake/llvm -DClang_DIR=/usr/lib/llvm-20/lib/cmake/clang \
     -DCLANG_EXECUTABLE="${clang}" -DCLANG_RESOURCE_DIR="$("${clang}" -print-resource-dir)" \
     ${CTA_CMAKE_ARGS:-}
-grep -m1 "CXX compiler identification" "${build_dir}/cta-configure.log"
+# A reused build directory configures again without identifying the compiler: its cache names it.
+grep -m1 "CXX compiler identification" "${build_dir}/cta-configure.log" ||
+    grep -m1 "^CMAKE_CXX_COMPILER:" "${build_dir}/CMakeCache.txt"
 run build cmake --build "${build_dir}" --parallel "${jobs}"
 
 status=0
