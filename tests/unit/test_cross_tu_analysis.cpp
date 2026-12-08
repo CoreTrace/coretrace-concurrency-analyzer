@@ -969,7 +969,7 @@ namespace
         bool ok =
             assertTrue(oneObject->diagnostics.size() == 1 &&
                            racesOn(*oneObject, "shared") ==
-                               std::vector<std::string>{"main.c:rewriting:32 ~ main.c:work:46"},
+                               std::vector<std::string>{"main.c:rewriting:32 ~ main.c:work:48"},
                        "the helper's read past its join races with the thread when another "
                        "unit hands it one object for both parameters, and nothing else");
         ok = assertTrue(twoObjects->diagnostics.empty(),
@@ -1029,7 +1029,7 @@ namespace
         bool ok =
             assertTrue(holder->diagnostics.size() == 1 &&
                            racesOn(*holder, "shared") ==
-                               std::vector<std::string>{"main.c:main:53 ~ main.c:rewriting:37"},
+                               std::vector<std::string>{"main.c:main:55 ~ main.c:rewriting:37"},
                        "main's read past its join races with the thread when another unit "
                        "keeps the address of the handle's global, and nothing else");
         ok = assertTrue(other->diagnostics.empty(),
@@ -1053,8 +1053,8 @@ namespace
         };
         bool ok = true;
         for (const Program& program : std::vector<Program>{
-                 {"data_race_locked_handle_undefined_function_may_keep_address_race.c", 81, 45},
-                 {"data_race_locked_handle_weak_function_may_keep_address_race.c", 85, 46},
+                 {"data_race_locked_handle_undefined_function_may_keep_address_race.c", 83, 45},
+                 {"data_race_locked_handle_weak_function_may_keep_address_race.c", 87, 46},
              })
         {
             const std::string& unit = program.unit;

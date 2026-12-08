@@ -54,7 +54,9 @@ static void restart(struct Task* task, struct Task* other)
         pthread_mutex_unlock(&handles);
         pthread_join(joined, NULL);
     }
+    pthread_mutex_lock(&handles); // the swap waits until pthread_create has stored the handle
     pthread_create(&task->thread, NULL, rewriting, other);
+    pthread_mutex_unlock(&handles);
 }
 
 int main(int argc, char** argv)

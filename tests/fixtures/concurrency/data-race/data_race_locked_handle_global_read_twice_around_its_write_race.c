@@ -46,7 +46,9 @@ static int start(void)
 {
     struct Task* first = current;
     current = first - 1;
+    pthread_mutex_lock(&handles); // the swap waits until pthread_create has stored the handle
     pthread_create(&first->thread, NULL, rewriting_next, current);
+    pthread_mutex_unlock(&handles);
     while (!atomic_exchange_explicit(&swapped, 0, memory_order_acquire))
     {
     }

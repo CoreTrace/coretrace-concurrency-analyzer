@@ -49,7 +49,9 @@ struct App
 };
 static void start_on_config(struct App* app, void* (*entry)(void*))
 {
+    pthread_mutex_lock(&handles); // the swap waits until pthread_create has stored the handle
     pthread_create(&app->server->thread, NULL, entry, app->config);
+    pthread_mutex_unlock(&handles);
 }
 
 int main(void)
