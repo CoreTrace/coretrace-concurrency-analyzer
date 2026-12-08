@@ -1134,6 +1134,16 @@ namespace
             {"guards_start", true, "so is a guard handed to a helper locking inside it"},
             {"spinning_start", true, "a spinlock, whose type names no lock, is refused"},
             {"unrecognized_start", true, "an unrecognized call handed the lock is refused"},
+            {"escaping_start", true,
+             "a write beside the lock to a global whose address the unit hands out is refused"},
+            {"fielded_start", true, "so is one to a global whose field's address it hands out"},
+            {"stored_start", true, "so is one to a global whose address it stores"},
+            {"swapped_start", true, "so is one to a global whose address it swaps in atomically"},
+            {"offered_start", true, "so is one to a global whose address it offers in an exchange"},
+            {"read_start", false,
+             "a write to a global only accessed leaves a handle read from the parameter's object"},
+            {"passed_start", true, "so is one to a global whose address it hands to a call"},
+            {"named_start", true, "so is one to a global another unit may name"},
         };
         bool ok = true;
         for (const Case& expected : kCases)

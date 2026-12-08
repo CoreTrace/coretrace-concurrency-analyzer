@@ -1052,6 +1052,47 @@ namespace ctrace::concurrency::internal::analysis
         bool addressMayBeReadAt(const llvm::Value& object, const llvm::GlobalVariable& global,
                                 std::int64_t at, const ConcurrencySymbolClassifier& classifier);
 
+        /// Whether `global` lies under no pointer but where the code names it: no other unit names
+        /// it, and every use of its address, past constant distances, is the place of a read, a
+        /// write or an atomic access. Handed to a call, stored, returned, compared or selected,
+        /// the address may reach a parameter or memory.
+        bool addressOnlyAccessed(const llvm::GlobalVariable& global)
+        {
+            if (!global.hasLocalLinkage())
+                return false;
+            std::vector<const llvm::Value*> pending{&global};
+            while (!pending.empty())
+            {
+                const llvm::Value* address = pending.back();
+                pending.pop_back();
+                for (const llvm::Use& use : address->uses())
+                {
+                    const llvm::User* user = use.getUser();
+                    if (llvm::isa<llvm::GEPOperator>(user) ||
+                        llvm::isa<llvm::BitCastOperator>(user))
+                        pending.push_back(user);
+                    else if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(user))
+                    {
+                        if (use.getOperandNo() != store->getPointerOperandIndex())
+                            return false;
+                    }
+                    else if (const auto* update = llvm::dyn_cast<llvm::AtomicRMWInst>(user))
+                    {
+                        if (use.getOperandNo() != update->getPointerOperandIndex())
+                            return false;
+                    }
+                    else if (const auto* exchange = llvm::dyn_cast<llvm::AtomicCmpXchgInst>(user))
+                    {
+                        if (use.getOperandNo() != exchange->getPointerOperandIndex())
+                            return false;
+                    }
+                    else if (!llvm::isa<llvm::LoadInst>(user))
+                        return false;
+                }
+            }
+            return true;
+        }
+
         /// Whether two objects, each the root of a pointer and known not to be the same value,
         /// may be one or overlap; a root with no object stands for a pointer read from memory or
         /// returned by a call. They are distinct only on proof. A function, a null or an
@@ -1125,6 +1166,12 @@ namespace ctrace::concurrency::internal::analysis
                     return Alias::Yes;
                 return one == Named::Parameter ? Alias::AskCallers : Alias::No;
             }
+            // A global whose address the unit forms only to access it is neither what a caller
+            // hands nor what it leaves in memory.
+            for (const llvm::Value* object : {first, unnamed->object})
+                if (const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(object);
+                    global != nullptr && addressOnlyAccessed(*global))
+                    return Alias::No;
             // Nothing before the read wrote memory the function does not own: the pointer read
             // cannot be the address of one of its locals or allocations, which no caller had.
             if (other == Named::ReadInParameter)
