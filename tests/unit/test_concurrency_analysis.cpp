@@ -5886,6 +5886,31 @@ define void @volatile_start() {
              .intent = "callers are asked whether a parameter may be a global another unit names",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_returned_identifier_never_joined_race.c",
+             .intent = "receiving the returned identifier ends no thread",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_returns_identifier_of_thread_it_starts_no_fp.c",
+             .intent = "a join of the identifier a helper returns, read from a local only it "
+                       "names, ends the thread"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_returns_identifier_thread_may_rewrite_race.c",
+             .intent = "a copy of a local the thread is handed may name another thread",
+             .dataRace = 2,
+             .missingJoin = 2,
+             .threadArgumentEscape = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_returns_last_identifier_of_loop_race.c",
+             .intent = "an identifier of a thread started in a loop names the last one only",
+             .dataRace = 2,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_starting_in_loop_returns_last_saved_identifier_race.c",
+             .intent = "an identifier saved in a loop names the last thread only",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_local_handle_address_kept_thread_calls_unknown_function_race.c",
              .intent = "a function without a body here may write a local whose address another "
                        "one keeps",
@@ -5919,6 +5944,36 @@ define void @volatile_start() {
                      "data_race_recursive_helper_starts_two_threads_in_turn_no_fp.c",
              .intent = "a question asked again through a recursion adds nothing to its callers' "
                        "answer"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_returning_saved_identifier_called_in_loop_race.c",
+             .intent = "an identifier a call in a loop returns names the last thread only",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_returns_saved_identifier_shared_read_before_join_race.c",
+             .intent = "a read of shared before the join of the returned identifier races",
+             .dataRace = 2},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_saved_identifier_join_failure_branch_race.c",
+             .intent = "past a failed join of the returned identifier the thread may still run",
+             .dataRace = 2},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_saved_identifier_join_success_branch_race.c",
+             .intent = "past a successful join of the returned identifier the thread has ended",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_saved_identifier_returned_through_wrapper_race.c",
+             .intent = "the identifier a wrapper returns from the helper ends the thread at its "
+                       "join",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_saved_identifier_other_thread_rewrites_handle_race.c",
+             .intent = "another thread writing the handle without the gate spoils the saved copy",
+             .dataRace = 2,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_saved_identifier_other_thread_writes_other_field_no_fp.c",
+             .intent = "another thread writing another field of the task leaves the saved copy"},
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_static_global_handle_thread_calls_unknown_function_no_fp.c",
              .intent = "a function of another unit cannot reach a global only this unit names"},
