@@ -759,6 +759,15 @@ namespace ctrace::concurrency::internal::analysis
         return holdsBefore(at, writesOutsideLocals);
     }
 
+    std::optional<std::int64_t> ownAddressRead(const llvm::Value& object, std::int64_t slot,
+                                               std::uint64_t size, const llvm::Instruction& read,
+                                               ParameterFootprints& footprints)
+    {
+        const llvm::DominatorTree dominators(const_cast<llvm::Function&>(*read.getFunction()));
+        return ownAddressHeldAt(object, slot, size, read, read.getModule()->getDataLayout(),
+                                dominators, footprints);
+    }
+
     std::optional<std::vector<JoinBefore>>
     joinsBefore(const llvm::Instruction& at, const ConcurrencySymbolClassifier& classifier,
                 const llvm::DataLayout& layout)
@@ -1713,11 +1722,9 @@ namespace ctrace::concurrency::internal::analysis
                     (global != nullptr ||
                      (local != nullptr && local->getFunction() == read->getFunction())))
                 {
-                    const llvm::DominatorTree dominators(
-                        const_cast<llvm::Function&>(*read->getFunction()));
-                    if (const std::optional<std::int64_t> held = ownAddressHeldAt(
+                    if (const std::optional<std::int64_t> held = ownAddressRead(
                             *place->first, place->second, layout.getTypeStoreSize(read->getType()),
-                            *read, layout, dominators, *footprints))
+                            *read, *footprints))
                         return PointerRoot{.object = place->first,
                                            .offset = root.offset.has_value()
                                                          ? std::optional(*root.offset + *held)

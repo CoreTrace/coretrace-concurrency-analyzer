@@ -63,6 +63,15 @@ namespace ctrace::concurrency::internal::analysis
     /// of a parameter's object where this is false is the one the caller left there.
     [[nodiscard]] bool mayWriteOutsideLocalsBefore(const llvm::Instruction& at);
 
+    /// The offset into `object`, a local of the function `read` is in or a static global, of
+    /// the object's own address `read` finds `slot` bytes into it, `size` bytes long, when every
+    /// write of those bytes that may come before `read` keeps that address there (#241).
+    /// Nothing when a write, a copy or a call that may change them goes unjudged.
+    [[nodiscard]] std::optional<std::int64_t> ownAddressRead(const llvm::Value& object,
+                                                             std::int64_t slot, std::uint64_t size,
+                                                             const llvm::Instruction& read,
+                                                             ParameterFootprints& footprints);
+
     /// The pointer one store left in the `size` bytes `offset` bytes into `object`, a local of
     /// the function making `call`, when `call` hands the local on. The local's address goes
     /// nowhere but into its own bytes, never read back here, to `call`, and to calls that write
