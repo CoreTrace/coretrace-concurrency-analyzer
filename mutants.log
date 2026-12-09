@@ -1,0 +1,10 @@
+SURVIVED      o04-returns-twice-ignored: 100% tests passed, 0 tests failed out of 13
+KILLED        o05-publications-whatever-the-order: 92% tests passed, 1 tests failed out of 13
+KILLED        o06-copies-whatever-the-order: 92% tests passed, 1 tests failed out of 13
+SURVIVED      o07-copies-never-refused: 100% tests passed, 0 tests failed out of 13
+KILLED        z18-later-writes-ignored: 85% tests passed, 2 tests failed out of 13
+KILLED        z19-read-not-dominated: 92% tests passed, 1 tests failed out of 13
+KILLED        z20-calls-never-write: 92% tests passed, 1 tests failed out of 13
+KILLED        z23-merged-pointers-keep-offset: 92% tests passed, 1 tests failed out of 13
+KILLED        z24-two-held-offsets-kept: 92% tests passed, 1 tests failed out of 13
+tree rebuilt unmutated
