@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6226,7 +6226,7 @@
+                             if (argument->getType()->isPointerTy() && runsUnseenCode(*call) &&
+                                 mayLieInObject(*argument))
+                                 return true;
+-                        if (returnsReadOut(*call))
++                        if (returnsReadOut(*call) && false)
+                             taint(*call);
+                     }
+                 }

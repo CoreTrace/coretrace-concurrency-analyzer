@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2248,7 +2248,7 @@
+                 // beside the thread: what they write past a pointer read out of the thread's
+                 // object may be the handle the copy leads to.
+                 const llvm::Function& function = *creation->getFunction();
+-                if (!may)
++                if (false)
+                 {
+                     const auto callsInto = [this](const llvm::Function& called)
+                     { return callsIntoInSight(called); };

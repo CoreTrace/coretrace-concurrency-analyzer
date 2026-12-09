@@ -1,0 +1,13 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6118,9 +6118,7 @@
+                 if (callee != nullptr && !callee->isDeclaration() && !callee->isInterposable() &&
+                     operand < callee->arg_size())
+                 {
+-                    const ParameterFootprint footprint = footprints_.of(*callee, operand);
+-                    return footprint.all.writesAnything() || footprint.handedOn ||
+-                           footprint.locks.wholeObject || !footprint.locks.ranges.empty();
++                    return false;
+                 }
+                 return true;
+             }

@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6453,7 +6453,7 @@
+                              return rootedPlacesMayOverlap(root, size, RootedPlace{}, std::nullopt,
+                                                            footprints.classifier(), globals);
+                          });
+-        if (reachable && ReadOutWalk(creation, callsInto, footprints, globals).writes(code))
++        if (false && reachable && ReadOutWalk(creation, callsInto, footprints, globals).writes(code))
+         {
+             verdict.always = true;
+             return verdict;

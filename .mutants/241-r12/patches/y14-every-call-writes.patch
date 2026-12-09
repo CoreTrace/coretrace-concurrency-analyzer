@@ -1,0 +1,10 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6100,6 +6100,7 @@
+             /// Whether `call` may write through the pointer it is handed at `use`.
+             [[nodiscard]] bool writesThrough(const llvm::CallBase& call, const llvm::Use& use) const
+             {
++                return true;
+                 const unsigned operand = call.getArgOperandNo(&use);
+                 const CallKind kind = footprints_.classifier().classify(call);
+                 if (kind != CallKind::Unknown)

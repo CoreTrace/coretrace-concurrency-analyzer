@@ -1,0 +1,10 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2229,6 +2229,7 @@
+                 if (const auto known = othersReplaceHandle_.find(creation);
+                     known != othersReplaceHandle_.end())
+                     return known->second;
++                return false;
+                 bool may = false;
+                 if (!publishes(spawn))
+                 {

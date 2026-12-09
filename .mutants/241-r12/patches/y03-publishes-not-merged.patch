@@ -1,0 +1,16 @@
+--- a/src/internal/analysis/parameter_footprints.cpp
++++ b/src/internal/analysis/parameter_footprints.cpp
+@@ -281,13 +281,11 @@
+                             touchWhole(footprint_.unshown, kind);
+                     }
+                     footprint_.handedOn = footprint_.handedOn || callee.handedOn;
+-                    footprint_.publishes = footprint_.publishes || callee.publishes;
+                     return;
+                 }
+ 
+                 const std::int64_t shift = root->region.byteOffset;
+                 footprint_.handedOn = footprint_.handedOn || callee.handedOn;
+-                footprint_.publishes = footprint_.publishes || callee.publishes;
+                 for (const ParameterFootprint::Range& range : callee.all.reads)
+                 {
+                     addRange(footprint_.all, AccessKind::Read,

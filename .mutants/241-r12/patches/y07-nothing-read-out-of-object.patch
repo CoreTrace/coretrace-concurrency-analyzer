@@ -1,0 +1,10 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6066,6 +6066,7 @@
+             /// place unknown on either side counting as one that may.
+             [[nodiscard]] bool mayLieInObject(const llvm::Value& address) const
+             {
++                return false;
+                 if (!objectRoots_.has_value())
+                     return true;
+                 const auto roots = rootedPlaces(address, 0, callsInto_, layout_);

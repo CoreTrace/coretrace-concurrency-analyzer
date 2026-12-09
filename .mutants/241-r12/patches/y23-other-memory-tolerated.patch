@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6146,7 +6146,7 @@
+                     const auto* local =
+                         llvm::dyn_cast<llvm::AllocaInst>(llvm::getUnderlyingObject(&place));
+                     if (local == nullptr || local->getFunction() != &function)
+-                        return false;
++                        return true;
+                     if (!holding.insert(local).second)
+                         return true;
+                     std::vector<const llvm::Value*> addresses{local};

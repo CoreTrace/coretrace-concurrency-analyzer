@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6108,7 +6108,7 @@
+                     // thread; what a creation hands its thread is judged with that thread, and the
+                     // creation of the thread itself fills its own handle. The runtime writes the
+                     // rest: a handle filled, a join's result, a lock or a condition.
+-                    if (isThreadAttributes(kind, operand) || isThreadHandleValue(kind, operand))
++                    if (isThreadAttributes(kind, operand))
+                         return false;
+                     if (kind == CallKind::PThreadCreate)
+                         return operand == 0 && &call != &creation_;

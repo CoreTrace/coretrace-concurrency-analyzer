@@ -1,0 +1,13 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6211,9 +6211,7 @@
+                     else if (const auto* transfer =
+                                  llvm::dyn_cast<llvm::MemTransferInst>(&instruction))
+                     {
+-                        if (mayLieInObject(*transfer->getRawSource()) &&
+-                            !holdIn(*transfer->getRawDest()))
+-                            return true;
++                        (void)transfer;
+                     }
+                     else if (const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+                              call != nullptr && !llvm::isa<llvm::IntrinsicInst>(call) &&

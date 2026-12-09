@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6134,7 +6134,7 @@
+                 std::vector<const llvm::Value*> pending;
+                 const auto taint = [&](const llvm::Value& value)
+                 {
+-                    if (mayCarryAddress(*value.getType()) && tainted.insert(&value).second)
++                    if (tainted.insert(&value).second)
+                         pending.push_back(&value);
+                 };
+                 // A local of the function holding such pointers gives one back wherever it is

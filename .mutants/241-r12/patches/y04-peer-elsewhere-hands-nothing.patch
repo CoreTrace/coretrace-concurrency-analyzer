@@ -1,0 +1,10 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2356,6 +2356,7 @@
+                 const llvm::Value& handle = *creation.getArgOperand(0);
+                 const auto handleRoots = rootedPlaces(handle, 0, callsInto, layout);
+                 const std::optional<std::uint64_t> size = handleBytes(handle, layout);
++                return false;
+                 for (const llvm::Use& argument : starts.args())
+                 {
+                     const unsigned operand = starts.getArgOperandNo(&argument);

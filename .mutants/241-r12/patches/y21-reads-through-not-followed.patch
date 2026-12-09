@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6247,8 +6247,7 @@
+                                  llvm::isa<llvm::PHINode>(user) ||
+                                  llvm::isa<llvm::SelectInst>(user) ||
+                                  llvm::isa<llvm::FreezeInst>(user) ||
+-                                 llvm::isa<llvm::ExtractValueInst>(user) ||
+-                                 llvm::isa<llvm::LoadInst>(user))
++                                 llvm::isa<llvm::ExtractValueInst>(user))
+                             taint(*user);
+                         else if (llvm::isa<llvm::ReturnInst>(user))
+                             returns = true;

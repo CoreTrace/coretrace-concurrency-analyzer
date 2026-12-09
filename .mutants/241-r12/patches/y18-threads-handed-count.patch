@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6111,7 +6111,7 @@
+                     if (isThreadAttributes(kind, operand) || isThreadHandleValue(kind, operand))
+                         return false;
+                     if (kind == CallKind::PThreadCreate)
+-                        return operand == 0 && &call != &creation_;
++                        return &call != &creation_;
+                     return true;
+                 }
+                 const llvm::Function* callee = footprints_.classifier().directCallee(call);

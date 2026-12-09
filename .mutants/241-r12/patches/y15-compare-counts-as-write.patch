@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6295,7 +6295,7 @@
+                             // What a call handed such a pointer returns may be one.
+                             taint(*call);
+                         }
+-                        else if (!llvm::isa<llvm::ICmpInst>(user))
++                        else
+                             return true;
+                     }
+                 }

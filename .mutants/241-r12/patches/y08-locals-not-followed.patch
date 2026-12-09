@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6164,7 +6164,7 @@
+                                 llvm::isa<llvm::BitCastOperator>(user))
+                                 addresses.push_back(user);
+                             else if (const auto* read = llvm::dyn_cast<llvm::LoadInst>(user))
+-                                taint(*read);
++                                (void)read;
+                             else if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(user))
+                             {
+                                 if (store->getValueOperand() == address)

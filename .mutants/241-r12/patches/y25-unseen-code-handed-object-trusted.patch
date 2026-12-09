@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6224,7 +6224,7 @@
+                         // aside: they leave out what they write through their parameters.
+                         for (const llvm::Use& argument : call->args())
+                             if (argument->getType()->isPointerTy() && runsUnseenCode(*call) &&
+-                                mayLieInObject(*argument))
++                                mayLieInObject(*argument) && false)
+                                 return true;
+                         if (returnsReadOut(*call))
+                             taint(*call);

@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6254,7 +6254,7 @@
+                             returns = true;
+                         else if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(user))
+                         {
+-                            if (store->getPointerOperand() == value ||
++                            if (store->getPointerOperand() != value &&
+                                 !holdIn(*store->getPointerOperand()))
+                                 return true;
+                         }

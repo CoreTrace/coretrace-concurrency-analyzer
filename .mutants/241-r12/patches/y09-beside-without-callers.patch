@@ -1,0 +1,10 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2268,6 +2268,7 @@
+             {
+                 std::vector<const llvm::Function*> runners{&function};
+                 std::set<const llvm::Function*> seen{&function};
++                return runners;
+                 for (std::size_t index = 0; index < runners.size(); ++index)
+                 {
+                     const std::optional<std::vector<CallInto>> calls =

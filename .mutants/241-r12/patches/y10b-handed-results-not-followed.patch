@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6293,7 +6293,7 @@
+                             if (writesThrough(*call, use))
+                                 return true;
+                             // What a call handed such a pointer returns may be one.
+-                            taint(*call);
++                            (void)call;
+                         }
+                         else if (!llvm::isa<llvm::ICmpInst>(user))
+                             return true;
