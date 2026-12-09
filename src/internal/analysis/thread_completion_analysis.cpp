@@ -447,6 +447,7 @@ namespace ctrace::concurrency::internal::analysis
             std::vector<const llvm::StoreInst*> ownStores;
             std::vector<const llvm::Instruction*> otherWrites;
             std::vector<std::pair<const llvm::LoadInst*, std::optional<std::int64_t>>> loads;
+            std::vector<std::pair<std::optional<std::int64_t>, std::uint64_t>> copiedOut;
             Published published;
             const auto follow = [&](const llvm::Value& value, std::optional<std::int64_t> at)
             {
@@ -582,16 +583,7 @@ namespace ctrace::concurrency::internal::analysis
                                 written(*transfer, at, bytes);
                                 continue;
                             }
-                            // Bytes copied out of the object may take its own address along.
-                            for (const auto& [place, held] : ownAt)
-                                if (overlaps(at, bytes, place, layout.getPointerSize()))
-                                    return std::nullopt;
-                            if (published.anywhere)
-                                return std::nullopt;
-                            for (const ParameterFootprint::Range& range : published.ranges)
-                                if (overlaps(at, bytes, range.begin,
-                                             static_cast<std::uint64_t>(range.end - range.begin)))
-                                    return std::nullopt;
+                            copiedOut.emplace_back(at, bytes);
                             continue;
                         }
                         const CallKind kind = footprints.classifier().classify(*call);
@@ -646,6 +638,21 @@ namespace ctrace::concurrency::internal::analysis
                         grew = true;
                     }
                 }
+            }
+            // Bytes copied out of the object may take its own address along, or a pointer a call
+            // put back in it; a place may come to light only in a later round, so the copies are
+            // weighed once every place is known.
+            for (const auto& [at, bytes] : copiedOut)
+            {
+                if (published.anywhere)
+                    return std::nullopt;
+                for (const auto& [place, held] : ownAt)
+                    if (overlaps(at, bytes, place, layout.getPointerSize()))
+                        return std::nullopt;
+                for (const ParameterFootprint::Range& range : published.ranges)
+                    if (overlaps(at, bytes, range.begin,
+                                 static_cast<std::uint64_t>(range.end - range.begin)))
+                        return std::nullopt;
             }
             const auto held = ownAt.find(slot);
             if (held == ownAt.end() || !held->second.has_value() || ownStores.empty())
