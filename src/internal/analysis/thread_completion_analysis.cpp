@@ -422,7 +422,9 @@ namespace ctrace::concurrency::internal::analysis
         /// address in itself is followed as the object wherever the function reads it back, and
         /// so is any pointer a call puts back in the object, read out of what it leads to,
         /// wherever the function reads those bytes, or one a call it hands the object returns: a
-        /// write through any of them is a write of the object. Nothing otherwise.
+        /// write through any of them is a write of the object. The object being the run's own, a
+        /// read no store of its address there, nor such a call, may run before reads something
+        /// else, unless the function calls one returning twice. Nothing otherwise.
         std::optional<std::int64_t>
         ownAddressHeldAt(const llvm::AllocaInst& object, std::int64_t slot, std::uint64_t size,
                          const llvm::Instruction& read, const llvm::DataLayout& layout,
@@ -442,13 +444,44 @@ namespace ctrace::concurrency::internal::analysis
             std::vector<const llvm::Value*> pending{&object};
             alias.emplace(&object, 0);
             // Where the object keeps its own address in itself: each place, with the offset of the
-            // address it holds, unknown once two differ.
+            // address it holds, unknown once two differ, and the stores keeping it there.
             std::map<std::int64_t, std::optional<std::int64_t>> ownAt;
+            std::map<std::int64_t, std::vector<const llvm::StoreInst*>> keptBy;
             std::vector<const llvm::StoreInst*> ownStores;
             std::vector<const llvm::Instruction*> otherWrites;
             std::vector<std::pair<const llvm::LoadInst*, std::optional<std::int64_t>>> loads;
-            std::vector<std::pair<std::optional<std::int64_t>, std::uint64_t>> copiedOut;
-            Published published;
+            std::vector<
+                std::tuple<const llvm::Instruction*, std::optional<std::int64_t>, std::uint64_t>>
+                copiedOut;
+            // What each call handed the object may put back in it.
+            std::vector<std::pair<const llvm::CallBase*, Published>> published;
+            // The object is this run's own: until a store keeps its address at `place`, or a call
+            // puts a pointer back in it, those bytes hold something else, unless a call returning
+            // twice runs earlier code again.
+            const bool returnsTwice = read.getFunction()->callsFunctionThatReturnsTwice();
+            const auto mayRunBefore =
+                [&](const llvm::Instruction& earlier, const llvm::Instruction& at)
+            {
+                return returnsTwice ||
+                       llvm::isPotentiallyReachable(&earlier, &at, nullptr, &dominators);
+            };
+            const auto keptBefore = [&](std::int64_t place, const llvm::Instruction& at)
+            {
+                return llvm::any_of(keptBy[place], [&](const llvm::StoreInst* store)
+                                    { return mayRunBefore(*store, at); });
+            };
+            const auto publishedBefore = [&](const llvm::Instruction& at)
+            {
+                Published before;
+                for (const auto& [call, by] : published)
+                {
+                    if (!mayRunBefore(*call, at))
+                        continue;
+                    before.anywhere = before.anywhere || by.anywhere;
+                    before.ranges.insert(before.ranges.end(), by.ranges.begin(), by.ranges.end());
+                }
+                return before;
+            };
             const auto follow = [&](const llvm::Value& value, std::optional<std::int64_t> at)
             {
                 const auto [known, inserted] = alias.emplace(&value, at);
@@ -541,6 +574,7 @@ namespace ctrace::concurrency::internal::analysis
                             const auto [held, inserted] = ownAt.emplace(*into, at);
                             if (!inserted && held->second != at)
                                 held->second.reset();
+                            keptBy[*into].push_back(store);
                             if (*into == slot && bytes == size && at.has_value())
                                 ownStores.push_back(store);
                             else
@@ -583,7 +617,7 @@ namespace ctrace::concurrency::internal::analysis
                                 written(*transfer, at, bytes);
                                 continue;
                             }
-                            copiedOut.emplace_back(at, bytes);
+                            copiedOut.emplace_back(transfer, at, bytes);
                             continue;
                         }
                         const CallKind kind = footprints.classifier().classify(*call);
@@ -599,10 +633,11 @@ namespace ctrace::concurrency::internal::analysis
                             callMayWriteBytes(*call, use, at, slot, size, footprints))
                             return std::nullopt;
                         const Published by = publishedBy(*call, use, *at, footprints);
-                        published.anywhere = published.anywhere || by.anywhere;
-                        published.ranges.insert(published.ranges.end(), by.ranges.begin(),
-                                                by.ranges.end());
-                        grew = grew || by.anywhere || !by.ranges.empty();
+                        if (by.anywhere || !by.ranges.empty())
+                        {
+                            published.emplace_back(call, by);
+                            grew = true;
+                        }
                         // What a call handed the object returns may be the object.
                         if (call->getType()->isPointerTy())
                             follow(*call, std::nullopt);
@@ -617,15 +652,19 @@ namespace ctrace::concurrency::internal::analysis
                     const std::uint64_t bytes = layout.getTypeStoreSize(load->getType());
                     std::optional<std::optional<std::int64_t>> is;
                     if (at.has_value())
-                        if (const auto own = ownAt.find(*at);
-                            own != ownAt.end() && bytes == layout.getPointerSize())
+                        if (const auto own = ownAt.find(*at); own != ownAt.end() &&
+                                                              bytes == layout.getPointerSize() &&
+                                                              keptBefore(own->first, *load))
                             is = own->second;
                     for (const auto& [place, held] : ownAt)
-                        if (!is.has_value() && overlaps(at, bytes, place, layout.getPointerSize()))
+                        if (!is.has_value() &&
+                            overlaps(at, bytes, place, layout.getPointerSize()) &&
+                            keptBefore(place, *load))
                             is = std::optional<std::int64_t>{};
-                    if (published.anywhere)
+                    const Published before = publishedBefore(*load);
+                    if (before.anywhere)
                         is = is.value_or(std::nullopt);
-                    for (const ParameterFootprint::Range& range : published.ranges)
+                    for (const ParameterFootprint::Range& range : before.ranges)
                         if (overlaps(at, bytes, range.begin,
                                      static_cast<std::uint64_t>(range.end - range.begin)))
                             is = is.value_or(std::nullopt);
@@ -642,14 +681,16 @@ namespace ctrace::concurrency::internal::analysis
             // Bytes copied out of the object may take its own address along, or a pointer a call
             // put back in it; a place may come to light only in a later round, so the copies are
             // weighed once every place is known.
-            for (const auto& [at, bytes] : copiedOut)
+            for (const auto& [copy, at, bytes] : copiedOut)
             {
-                if (published.anywhere)
+                const Published before = publishedBefore(*copy);
+                if (before.anywhere)
                     return std::nullopt;
                 for (const auto& [place, held] : ownAt)
-                    if (overlaps(at, bytes, place, layout.getPointerSize()))
+                    if (overlaps(at, bytes, place, layout.getPointerSize()) &&
+                        keptBefore(place, *copy))
                         return std::nullopt;
-                for (const ParameterFootprint::Range& range : published.ranges)
+                for (const ParameterFootprint::Range& range : before.ranges)
                     if (overlaps(at, bytes, range.begin,
                                  static_cast<std::uint64_t>(range.end - range.begin)))
                         return std::nullopt;
