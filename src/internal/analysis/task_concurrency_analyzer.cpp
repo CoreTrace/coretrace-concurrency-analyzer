@@ -2264,16 +2264,15 @@ namespace ctrace::concurrency::internal::analysis
             }
 
             /// Whether `instruction` runs only before `creation`: both lie in the program's entry,
-            /// which runs once, as no call shows here, no other unit of a project names it and no
-            /// call returning twice runs its code again, and no path leads from the creation to the
-            /// instruction. Run alone, a unit takes its entry for the program's, as everywhere else.
+            /// which runs once, as no call shows here and no other unit of a project names it, and
+            /// `runsOnlyBeforeCreation` holds of them in its run. Run alone, a unit takes its entry
+            /// for the program's, as everywhere else.
             [[nodiscard]] bool runsOnlyBefore(const llvm::Instruction& instruction,
                                               const llvm::CallBase& creation) const
             {
                 const llvm::Function& function = *creation.getFunction();
                 if (instruction.getFunction() != &function ||
-                    functionId(function) != kProgramEntryFunction ||
-                    function.callsFunctionThatReturnsTwice())
+                    functionId(function) != kProgramEntryFunction)
                     return false;
                 const std::optional<std::vector<CallInto>> calls = callsIntoInSight(function);
                 if (!calls.has_value() || !calls->empty() ||
@@ -2282,9 +2281,9 @@ namespace ctrace::concurrency::internal::analysis
                     return false;
                 // Taken from this unit alone: a unit of the project not yet known may call it.
                 judgedFromTheirCalls_.insert(&function);
-                return !llvm::isPotentiallyReachable(&creation, &instruction, nullptr,
-                                                     &analyses_.getDominatorTree(function),
-                                                     &analyses_.getLoopInfo(function));
+                return runsOnlyBeforeCreation(instruction, creation,
+                                              analyses_.getDominatorTree(function),
+                                              analyses_.getLoopInfo(function));
             }
 
             /// `function` and the functions of this unit that may run it, through a call or as a

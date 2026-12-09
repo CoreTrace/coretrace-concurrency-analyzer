@@ -24,6 +24,7 @@ namespace llvm
     class GlobalVariable;
     class Instruction;
     class Loop;
+    class LoopInfo;
     class Module;
     class StoreInst;
     class Use;
@@ -382,6 +383,15 @@ namespace ctrace::concurrency::internal::analysis
     /// Whether every write `instruction` makes is done before the thread a creation starts, as
     /// the code making that creation can tell: the creation fills its handle afterwards.
     using WrittenBeforeStart = llvm::function_ref<bool(const llvm::Instruction&)>;
+
+    /// Whether `instruction` runs only before `creation` in a run of the function holding both:
+    /// no path leads from the creation to it, and the function calls nothing returning twice,
+    /// which could run earlier code again. Whether that function runs once in the program is the
+    /// caller's to tell.
+    [[nodiscard]] bool runsOnlyBeforeCreation(const llvm::Instruction& instruction,
+                                              const llvm::CallBase& creation,
+                                              const llvm::DominatorTree& dominators,
+                                              const llvm::LoopInfo& loops);
 
     /// Whether the code `runners` run, themselves and through the functions they call but not
     /// the threads they start, may write the bytes of the handle the pthread_create `creation`
