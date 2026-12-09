@@ -1259,6 +1259,37 @@ namespace
                           "else is reported");
     }
 
+    /// main hands the task its thread publishes a pointer in to swap_published, which another unit
+    /// defines: that unit tells what swap_published writes aside, but not what it writes through
+    /// its parameter, and it reads the copy the thread left in the task there and swaps the
+    /// thread's handle with the spare's through it. main's join then ends the spare, and main's
+    /// read past it races with the thread, which is all that is reported, as it is without the
+    /// unit defining swap_published (#241).
+    bool testTaskHandedToAnotherUnitThatMayFollowThePublishedPointer()
+    {
+        const std::string_view fixture = "creator-hands-published-task-to-another-unit";
+        const std::vector<std::string> race{"main.c:main:54 ~ main.c:writer:33"};
+        bool ok = true;
+        for (const std::vector<std::string_view>& units :
+             std::vector<std::vector<std::string_view>>{{"main.c", "swapping.c"}, {"main.c"}})
+        {
+            std::string named;
+            for (const std::string_view unit : units)
+                named += (named.empty() ? "" : " + ") + std::string(unit);
+            const std::optional<DiagnosticReport> report = analyzeProject(fixture, units);
+            if (!assertTrue(report.has_value(), named + " compile"))
+            {
+                ok = false;
+                continue;
+            }
+            ok = assertTrue(report->diagnostics.size() == 1 && racesOn(*report, "shared") == race,
+                            "main's read past its join races with the thread in " + named +
+                                ", and nothing else") &&
+                 ok;
+        }
+        return ok;
+    }
+
     /// A helper defined in a header races with the thread it starts, and both units run their own
     /// copy: main's initial thread one, the thread main starts the other. Each unit finds the race
     /// inside the helper, which the program has once: the project reports it once, beside main's
@@ -2233,6 +2264,7 @@ int main()
     ok = testGlobalHandleOfAThreadCallingAnotherUnitIsJudgedByWhatThatUnitWrites() && ok;
     ok = testPointerReadPastStoreThroughPointerAnotherUnitSetsMayBeTheHandlesTask() && ok;
     ok = testLocalTaskPublishedToAnotherUnitIsJudgedByWhatTheThreadsCalleeWrites() && ok;
+    ok = testTaskHandedToAnotherUnitThatMayFollowThePublishedPointer() && ok;
     ok = testSavedIdentifierOfAHandleAnotherUnitsThreadWritesEndsNoThread() && ok;
     ok = testRaceTwoUnitsReachThroughTheirCopiesIsReportedOnce() && ok;
     ok = testInlineHelperHandedOneObjectByTheOtherUnitOutlivesItsJoin() && ok;

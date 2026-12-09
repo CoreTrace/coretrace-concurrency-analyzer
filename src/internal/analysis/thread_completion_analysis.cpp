@@ -6084,16 +6084,22 @@ namespace ctrace::concurrency::internal::analysis
                 return false;
             }
 
+            /// Whether `call` may run code without a body here other than the library's: through
+            /// a pointer, or a function another unit defines or may replace.
+            [[nodiscard]] bool runsUnseenCode(const llvm::CallBase& call) const
+            {
+                const llvm::Function* callee = footprints_.classifier().directCallee(call);
+                return callee == nullptr || callee->isInterposable() ||
+                       (callee->isDeclaration() && !isLibraryFunction(*callee));
+            }
+
             /// Whether the pointer `call` returns may be such a pointer whatever it is handed:
             /// one a function of the walk returns, or one code without a body here returns.
             [[nodiscard]] bool returnsReadOut(const llvm::CallBase& call) const
             {
                 const llvm::Function* callee = footprints_.classifier().directCallee(call);
-                if (callee == nullptr || callee->isInterposable())
-                    return true;
-                if (callee->isDeclaration())
-                    return !isLibraryFunction(*callee);
-                return returnsReadOut_.contains(callee);
+                return runsUnseenCode(call) ||
+                       (callee != nullptr && returnsReadOut_.contains(callee));
             }
 
             /// Whether `call` may write through the pointer it is handed at `use`.
@@ -6216,9 +6222,18 @@ namespace ctrace::concurrency::internal::analysis
                     }
                     else if (const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
                              call != nullptr && !llvm::isa<llvm::IntrinsicInst>(call) &&
-                             footprints_.classifier().classify(*call) == CallKind::Unknown &&
-                             returnsReadOut(*call))
-                        taint(*call);
+                             footprints_.classifier().classify(*call) == CallKind::Unknown)
+                    {
+                        // Code without a body here handed the object may read the copy there and
+                        // write past it, whatever the units defining it tell of what they write
+                        // aside: they leave out what they write through their parameters.
+                        for (const llvm::Use& argument : call->args())
+                            if (argument->getType()->isPointerTy() && runsUnseenCode(*call) &&
+                                mayLieInObject(*argument))
+                                return true;
+                        if (returnsReadOut(*call))
+                            taint(*call);
+                    }
                 }
                 while (!pending.empty())
                 {

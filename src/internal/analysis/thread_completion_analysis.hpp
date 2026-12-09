@@ -389,8 +389,10 @@ namespace ctrace::concurrency::internal::analysis
     /// pointers formed from it, those read through it, the locals and bytes it is copied into,
     /// and the calls handed it or returning it, or put where the walk does not follow it, such a
     /// pointer may lead to any object whose address may come back. Code without a body here, run
-    /// on their thread, may write the handle as `ownHandleRewriteBy` judges such code. Both
-    /// pointers are followed to the objects every frame names through `callsInto`.
+    /// on their thread, may write the handle as `ownHandleRewriteBy` judges such code and, handed
+    /// memory the object may lead to, may follow the copy there and write past it, whatever the
+    /// units defining it tell of what they write aside. Both pointers are followed to the objects
+    /// every frame names through `callsInto`.
     [[nodiscard]] OwnHandleRewrite
     writesPastReadOut(const llvm::CallBase& creation,
                       const std::vector<const llvm::Function*>& runners, CallsInto callsInto,
