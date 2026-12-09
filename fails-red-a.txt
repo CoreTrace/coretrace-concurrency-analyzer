@@ -1,0 +1,9 @@
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_starting_thread_through_self_field_before_task_holds_itself_no_fp.c (a thread started through the self field before the writer starts replaces no handle): data-race expected 0 diagnostic(s), got 1
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_copying_self_field_before_task_holds_itself_no_fp.c (copies taken before the task holds its own address do not lead back to it): data-race expected 0 diagnostic(s), got 1
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_writing_through_self_field_before_starting_writer_no_fp.c (what main writes through the self field before the writer starts replaces no handle): data-race expected 0 diagnostic(s), got 1
+[FAIL] the join waits for the writer before main reads shared
+80% tests passed, 4 tests failed out of 20
+	  5 - coretrace_concurrency_analysis_tests_shard_0 (Failed)
+	  6 - coretrace_concurrency_analysis_tests_shard_1 (Failed)
+	  7 - coretrace_concurrency_analysis_tests_shard_2 (Failed)
+	 18 - coretrace_concurrency_cross_tu_tests (Failed)
