@@ -6189,6 +6189,11 @@ define void @volatile_start() {
              .intent = "a join through the field the task keeps its own address in waits for the "
                        "thread started through it"},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_beside_publishing_thread_race.c",
+             .intent = "the field pointed elsewhere after keeping the task's address leads the join "
+                       "elsewhere",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
              .intent = "the creator assigning the handle through what a call handed the published "
                        "pointer returns",
