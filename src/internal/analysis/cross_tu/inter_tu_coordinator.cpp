@@ -25,6 +25,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -32,6 +33,8 @@ namespace ctrace::concurrency::internal::analysis::cross_tu
 {
     namespace
     {
+        constexpr std::string_view kProgramEntryFunction = "main";
+
         /// Stable identity of a diagnostic, used to drop the copies produced when several units
         /// include the same header and analyse the same inline body.
         /// What makes two units report the same diagnostic: its rule, its places and its message.
@@ -139,8 +142,14 @@ namespace ctrace::concurrency::internal::analysis::cross_tu
                 for (const std::string& functionId : facts.functionsJudgedFromTheirCalls)
                 {
                     const auto symbol = program.functionSymbolsById.find(functionId);
-                    if (symbol != program.functionSymbolsById.end() &&
-                        index.calledElsewhere(symbol->second, unit))
+                    if (symbol == program.functionSymbolsById.end())
+                        continue;
+                    if (index.calledElsewhere(symbol->second, unit))
+                        return true;
+                    // The program's entry, taken to run once, runs again wherever another unit
+                    // calls it, whatever it hands it: such a call is reported only with pointers.
+                    if (functionId == kProgramEntryFunction &&
+                        index.appearsInSeveralUnits(symbol->second))
                         return true;
                 }
                 for (const std::string& global : facts.globalsJudgedNotKept)

@@ -2280,6 +2280,8 @@ namespace ctrace::concurrency::internal::analysis
                     (program_ != nullptr &&
                      program_->appearsInSeveralUnits(programSymbol(function))))
                     return false;
+                // Taken from this unit alone: a unit of the project not yet known may call it.
+                judgedFromTheirCalls_.insert(&function);
                 return !llvm::isPotentiallyReachable(&creation, &instruction, nullptr,
                                                      &analyses_.getDominatorTree(function),
                                                      &analyses_.getLoopInfo(function));
