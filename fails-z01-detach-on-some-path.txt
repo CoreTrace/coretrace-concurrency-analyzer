@@ -1,0 +1,9 @@
+[FAIL] tests/fixtures/concurrency/missing-join/pthread_thread_exiting_before_detaching_itself_reports_missing_join.c (a thread ending through pthread_exit before detaching itself ends joinable): missing-join expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/missing-join/pthread_thread_looping_for_ever_detaching_itself_on_one_path_reports_missing_join.c (a thread running for ever past its detach on one path stays joinable): missing-join expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/missing-join/pthread_helper_detaching_caller_on_one_path_reports_missing_join.c (a helper detaching its caller on one path only leaves it joinable): missing-join expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/missing-join/pthread_thread_detaching_itself_on_one_path_reports_missing_join.c (a thread detaching itself on one path only stays joinable on the other): missing-join expected 1 diagnostic(s), got 0
+69% tests passed, 4 tests failed out of 13
+	  5 - coretrace_concurrency_analysis_tests_shard_0 (Failed)
+	  8 - coretrace_concurrency_analysis_tests_shard_3 (Failed)
+	  9 - coretrace_concurrency_analysis_tests_shard_4 (Failed)
+	 16 - coretrace_concurrency_analysis_tests_shard_11 (Failed)

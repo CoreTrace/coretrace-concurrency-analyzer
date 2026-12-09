@@ -1,0 +1,3 @@
+[FAIL] tests/fixtures/concurrency/missing-join/pthread_thread_detaching_itself_through_helper_no_missing_join.c (a thread detaching itself through a helper it calls resolves its handle): missing-join expected 0 diagnostic(s), got 1
+92% tests passed, 1 tests failed out of 13
+	 14 - coretrace_concurrency_analysis_tests_shard_9 (Failed)

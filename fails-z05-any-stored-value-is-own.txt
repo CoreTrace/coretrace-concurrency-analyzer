@@ -1,0 +1,3 @@
+[FAIL] tests/fixtures/concurrency/missing-join/pthread_thread_detaching_identifier_it_overwrites_reports_missing_join.c (a thread overwriting its identifier before detaching it stays joinable): missing-join expected 1 diagnostic(s), got 0
+92% tests passed, 1 tests failed out of 13
+	  7 - coretrace_concurrency_analysis_tests_shard_2 (Failed)

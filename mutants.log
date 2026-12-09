@@ -1,0 +1,10 @@
+KILLED        z01-detach-on-some-path: 69% tests passed, 4 tests failed out of 13
+KILLED        z02-ends-do-not-end: 0% tests passed, 13 tests failed out of 13
+KILLED        z03-loops-do-not-loop: 92% tests passed, 1 tests failed out of 13
+KILLED        z04-any-local-read-is-own: 92% tests passed, 1 tests failed out of 13
+KILLED        z05-any-stored-value-is-own: 92% tests passed, 1 tests failed out of 13
+KILLED        z06-any-detach-is-own: 85% tests passed, 2 tests failed out of 13
+KILLED        z07-callees-not-followed: 92% tests passed, 1 tests failed out of 13
+KILLED        z08-weak-entries-run: 92% tests passed, 1 tests failed out of 13
+KILLED        z09-detach-at-creation-unmarked: 92% tests passed, 1 tests failed out of 13
+tree rebuilt unmutated

@@ -1,0 +1,3 @@
+[FAIL] only the other unit's thread is left joinable beside one detaching itself
+92% tests passed, 1 tests failed out of 13
+	 18 - coretrace_concurrency_cross_tu_tests (Failed)
