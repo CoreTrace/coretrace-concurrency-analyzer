@@ -533,6 +533,40 @@ namespace
             "the join waits for the writer before main reads shared");
     }
 
+    /// In a project, a thread whose entry another unit defines is judged by what that unit tells
+    /// it writes: one writing nothing leaves the writer's handle alone, and the join through the
+    /// task's self field waits for the writer.
+    bool testThreadDefinedElsewhereWritingNothingLeavesTheHandle()
+    {
+        CompiledProject project;
+        if (!project.add("cross-tu-thread-elsewhere-writing-nothing/main.c") ||
+            !project.add("cross-tu-thread-elsewhere-writing-nothing/idle.c"))
+        {
+            return false;
+        }
+
+        return assertTrue(
+            ProjectConcurrencyAnalyzer().analyze(project.units()).report.diagnostics.empty(),
+            "the join waits for the writer before main reads shared");
+    }
+
+    /// The same summary tells when such a thread starts another thread into the writer's handle:
+    /// the join of that handle no longer waits for the writer, and main's read of shared races.
+    bool testThreadDefinedElsewhereStartingIntoTheHandleReplacesIt()
+    {
+        CompiledProject project;
+        if (!project.add("cross-tu-thread-elsewhere-replacing-handle/main.c") ||
+            !project.add("cross-tu-thread-elsewhere-replacing-handle/replace.c"))
+        {
+            return false;
+        }
+
+        const DiagnosticReport report =
+            ProjectConcurrencyAnalyzer().analyze(project.units()).report;
+        return assertTrue(report.diagnostics.size() == 1 && countRacesOn(report, "shared") == 1,
+                          "main's read of shared races with the writer, and nothing else");
+    }
+
     /// Existing single-unit fixtures, analysed as one-unit projects. The project mode adds
     /// knowledge; it must never subtract any. This is what catches a cross-unit change quietly
     /// losing a finding the single-unit path still makes.
@@ -2313,6 +2347,8 @@ int main()
     ok = testDetachedCreationResolvesNoOtherUnitsThread() && ok;
     ok = testWeakEntryDetachingItselfLeavesTheStrongOneJoinable() && ok;
     ok = testStartThroughSelfFieldBeforeWriterInAProject() && ok;
+    ok = testThreadDefinedElsewhereWritingNothingLeavesTheHandle() && ok;
+    ok = testThreadDefinedElsewhereStartingIntoTheHandleReplacesIt() && ok;
     ok = testLockWrapperDefinedInAnotherUnitClosesTheCycle() && ok;
     ok = testWorkerUnitWithoutTheHelpersReportsNoCycle() && ok;
     ok = testProjectModeKeepsEverySingleUnitFinding() && ok;
