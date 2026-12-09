@@ -6194,6 +6194,24 @@ define void @volatile_start() {
                        "elsewhere",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_starting_thread_through_self_field_before_task_holds_itself_no_fp.c",
+             .intent = "a thread started through the self field before the writer starts replaces "
+                       "no handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_writing_through_self_field_before_starting_writer_no_fp.c",
+             .intent = "what main writes through the self field before the writer starts replaces "
+                       "no handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_replacing_writer_handle_through_self_field_race.c",
+             .intent = "a thread started through the self field after the writer replaces its "
+                       "handle",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_jumping_back_to_replace_writer_handle_race.c",
+             .intent = "a start written before the writer's, run after it, replaces the writer's "
+                       "handle",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
              .intent = "the creator assigning the handle through what a call handed the published "
                        "pointer returns",
