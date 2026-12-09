@@ -362,6 +362,10 @@ namespace ctrace::concurrency::internal::analysis
         /// True once the fact has been rewritten onto a caller. Path-sensitive conclusions drawn
         /// inside the callee no longer describe the caller's control flow, so they are dropped.
         bool propagated = false;
+        /// For a Detach: the creation itself, starting its thread detached or on an entry that
+        /// detaches itself. It resolves that thread alone, not whatever else is started into the
+        /// same storage.
+        bool atCreation = false;
     };
 
     struct PendingAccess

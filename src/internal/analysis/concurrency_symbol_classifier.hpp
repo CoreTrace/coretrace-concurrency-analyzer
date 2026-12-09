@@ -120,6 +120,10 @@ namespace ctrace::concurrency::internal::analysis
         /// to: `free`, or an `operator delete` in any spelling the ABI gives it. Not a `CallKind`:
         /// classifying it would stop the call counting as an access to what it frees.
         [[nodiscard]] bool releasesMemory(const llvm::CallBase& call) const;
+        /// True for a call returning the identifier of the thread making it: `pthread_self`. Not
+        /// a `CallKind`: the call touches no memory of the program's, and every rule weighing
+        /// a call it does not classify would treat it differently.
+        [[nodiscard]] bool identifiesCallingThread(const llvm::CallBase& call) const;
         /// True when the call hands child termination to the system, which reaps the children
         /// itself. A program that does this leaves no zombie behind and owes no wait.
         [[nodiscard]] bool ignoresChildTermination(const llvm::CallBase& call) const;

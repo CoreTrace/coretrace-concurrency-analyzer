@@ -1652,11 +1652,13 @@ namespace ctrace::concurrency::internal::analysis
                       });
         }
 
-        // Published so another unit's creation of the same global handle knows it is resolved.
+        // Published so another unit's creation of the same global handle knows it is resolved. A
+        // creation starting its thread detached resolves that thread alone.
         for (const ThreadLifecycleFact& fact : facts.threadLifecycles)
         {
-            const bool resolves = fact.action == ThreadLifecycleAction::Join ||
-                                  fact.action == ThreadLifecycleAction::Detach;
+            const bool resolves =
+                fact.action == ThreadLifecycleAction::Join ||
+                (fact.action == ThreadLifecycleAction::Detach && !fact.atCreation);
             if (resolves && globalOfStorageGroupId(module, fact.handleGroupId) != nullptr)
                 facts.resolvedGlobalHandleIds.insert(fact.handleGroupId);
         }

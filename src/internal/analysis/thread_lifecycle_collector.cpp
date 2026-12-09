@@ -10,6 +10,7 @@
 #include <llvm/Analysis/LoopInfo.h>
 #include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/Analysis/CFG.h>
+#include <llvm/IR/CFG.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DebugInfoMetadata.h>
 #include <llvm/IR/Dominators.h>
@@ -22,6 +23,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -305,6 +307,136 @@ namespace ctrace::concurrency::internal::analysis
             const auto attrGroup = canonicalStorageGroupId(*call.getArgOperand(kAttrOperandIndex));
             return attrGroup.has_value() && detachedAttributeGroups.contains(*attrGroup);
         }
+
+        /// Whether `value` is the identifier of the thread computing it, as `pthread_self` gives
+        /// it: that call's result, or a local read back that is given nothing else. Reading the
+        /// local before it is given anything is undefined, not a path this answer follows.
+        bool isOwnIdentifier(const llvm::Value& value,
+                             const ConcurrencySymbolClassifier& classifier)
+        {
+            const auto identifies = [&classifier](const llvm::Value& candidate)
+            {
+                const auto* call = llvm::dyn_cast<llvm::CallBase>(&candidate);
+                return call != nullptr && classifier.identifiesCallingThread(*call);
+            };
+            if (identifies(value))
+                return true;
+
+            const auto* read = llvm::dyn_cast<llvm::LoadInst>(&value);
+            const auto* local = read != nullptr
+                                    ? llvm::dyn_cast<llvm::AllocaInst>(read->getPointerOperand())
+                                    : nullptr;
+            if (local == nullptr)
+                return false;
+
+            bool given = false;
+            for (const llvm::Use& use : local->uses())
+            {
+                const llvm::User* user = use.getUser();
+                if (llvm::isa<llvm::LoadInst>(user))
+                    continue;
+                if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(user);
+                    store != nullptr && use.getOperandNo() == store->getPointerOperandIndex() &&
+                    store->getValueOperand()->getType() == read->getType() &&
+                    identifies(*store->getValueOperand()))
+                {
+                    given = true;
+                    continue;
+                }
+                const auto* intrinsic = llvm::dyn_cast<llvm::IntrinsicInst>(user);
+                if (intrinsic == nullptr || !(intrinsic->isLifetimeStartOrEnd() ||
+                                              llvm::isa<llvm::DbgInfoIntrinsic>(intrinsic)))
+                    return false;
+            }
+            return given;
+        }
+
+        /// Whether every path through `function` from its entry passes a block of `stops`,
+        /// whether the path ends or runs forever.
+        bool everyPathStops(const llvm::Function& function,
+                            const llvm::SmallPtrSetImpl<const llvm::BasicBlock*>& stops)
+        {
+            // Depth first over the blocks no stop holds: one without a successor ends a path past
+            // every stop, and one met again on its own way around loops past them for ever.
+            std::unordered_map<const llvm::BasicBlock*, bool> onWay;
+            std::vector<std::pair<const llvm::BasicBlock*, unsigned>> way;
+            const auto enter = [&](const llvm::BasicBlock& block)
+            {
+                if (stops.contains(&block))
+                    return true;
+                const auto [seen, inserted] = onWay.try_emplace(&block, true);
+                if (!inserted)
+                    return !seen->second;
+                if (llvm::succ_empty(&block))
+                    return false;
+                way.emplace_back(&block, 0);
+                return true;
+            };
+
+            if (!enter(function.getEntryBlock()))
+                return false;
+            while (!way.empty())
+            {
+                const llvm::BasicBlock* block = way.back().first;
+                const unsigned next = way.back().second;
+                if (next == block->getTerminator()->getNumSuccessors())
+                {
+                    onWay[block] = false;
+                    way.pop_back();
+                    continue;
+                }
+                ++way.back().second;
+                if (!enter(*block->getTerminator()->getSuccessor(next)))
+                    return false;
+            }
+            return true;
+        }
+
+        /// Whether a thread running `function` detaches itself on every path through it: a
+        /// `pthread_detach` of its own identifier, made there or in a function it calls that
+        /// does so in turn, lies on every path from the entry, whether the path returns, ends
+        /// the thread joinable through a call that does not return, such as `pthread_exit`, or
+        /// loops for ever. A body this unit may not run detaches nothing, and a recursive call is
+        /// taken to detach nothing while the answer is worked out.
+        bool detachesItselfOnEveryPath(const llvm::Function& function,
+                                       const ConcurrencySymbolClassifier& classifier,
+                                       std::unordered_map<const llvm::Function*, bool>& known)
+        {
+            if (function.isDeclaration() || function.isInterposable())
+                return false;
+            if (const auto [answer, inserted] = known.try_emplace(&function, false); !inserted)
+                return answer->second;
+
+            llvm::SmallPtrSet<const llvm::BasicBlock*, 4> detaching;
+            for (const llvm::BasicBlock& block : function)
+            {
+                for (const llvm::Instruction& instruction : block)
+                {
+                    const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+                    if (call == nullptr)
+                        continue;
+                    const CallKind kind = classifier.classify(*call);
+                    const llvm::Function* callee =
+                        kind == CallKind::Unknown ? classifier.directCallee(*call) : nullptr;
+                    const bool detaches =
+                        kind == CallKind::PThreadDetach
+                            ? call->arg_size() != 0 &&
+                                  isOwnIdentifier(*call->getArgOperand(0), classifier)
+                            : callee != nullptr &&
+                                  detachesItselfOnEveryPath(*callee, classifier, known);
+                    if (detaches)
+                    {
+                        detaching.insert(&block);
+                        break;
+                    }
+                }
+            }
+
+            // Every path ends or loops, so with no detaching block none stops.
+            const bool onEveryPath = everyPathStops(function, detaching);
+            known[&function] = onEveryPath;
+            return onEveryPath;
+        }
     } // namespace
 
     ThreadLifecycleCollector::ThreadLifecycleCollector(
@@ -323,6 +455,7 @@ namespace ctrace::concurrency::internal::analysis
         const std::optional<std::filesystem::path> sourceRoot = primarySourceRoot(module);
         const std::unordered_set<std::string> detachedAttributeGroups =
             collectDetachedAttributeGroups(module, classifier_);
+        std::unordered_map<const llvm::Function*, bool> selfDetaching;
 
         for (const llvm::Function& function : module)
         {
@@ -459,11 +592,15 @@ namespace ctrace::concurrency::internal::analysis
                         .location = locations.userLocation,
                     };
 
-                    // A thread created detached needs no join at all, so the creation is resolved
-                    // where it stands.
+                    // A thread created detached, or detaching itself on every path, needs no join
+                    // at all, so the creation is resolved where it stands.
+                    const llvm::Function* entry =
+                        kind == CallKind::PThreadCreate ? entryNamedBy(*call) : nullptr;
                     const bool createdDetached =
                         kind == CallKind::PThreadCreate &&
-                        isDetachedAtCreation(*call, detachedAttributeGroups);
+                        (isDetachedAtCreation(*call, detachedAttributeGroups) ||
+                         (entry != nullptr &&
+                          detachesItselfOnEveryPath(*entry, classifier_, selfDetaching)));
 
                     if (descriptor->action == ThreadLifecycleAction::Create)
                     {
@@ -499,11 +636,13 @@ namespace ctrace::concurrency::internal::analysis
                         continue;
 
                     // `PTHREAD_CREATE_DETACHED` resolves the handle at creation, exactly like an
-                    // explicit `pthread_detach`.
+                    // explicit `pthread_detach`, and so does an entry detaching itself; for the
+                    // thread started there alone.
                     ThreadLifecycleFact detachFact = facts.back();
                     detachFact.action = ThreadLifecycleAction::Detach;
                     detachFact.resolvedOnAllPaths = true;
                     detachFact.insideLoop = false;
+                    detachFact.atCreation = true;
                     if (factKeys.insert(lifecycleKey(detachFact)).second)
                         facts.push_back(std::move(detachFact));
                 }
