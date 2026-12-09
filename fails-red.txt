@@ -1,0 +1,3 @@
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_joining_through_self_field_holding_its_task_no_fp.c (a join through the field the task keeps its own address in waits for the thread started through it): data-race expected 0 diagnostic(s), got 1
+95% tests passed, 1 tests failed out of 20
+	 14 - coretrace_concurrency_analysis_tests_shard_9 (Failed)
