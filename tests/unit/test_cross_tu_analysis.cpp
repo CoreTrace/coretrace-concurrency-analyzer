@@ -516,6 +516,23 @@ namespace
             "the strong entry never detaches itself and nobody joins its thread");
     }
 
+    /// In a project, as alone, a thread main starts through its task's self field before the
+    /// writer starts replaces no handle of the writer's, which publishes a pointer in the task:
+    /// nothing else in the project names main.
+    bool testStartThroughSelfFieldBeforeWriterInAProject()
+    {
+        CompiledProject project;
+        if (!project.add("cross-tu-start-through-self-before-writer/main.c") ||
+            !project.add("cross-tu-start-through-self-before-writer/report.c"))
+        {
+            return false;
+        }
+
+        return assertTrue(
+            ProjectConcurrencyAnalyzer().analyze(project.units()).report.diagnostics.empty(),
+            "the join waits for the writer before main reads shared");
+    }
+
     /// Existing single-unit fixtures, analysed as one-unit projects. The project mode adds
     /// knowledge; it must never subtract any. This is what catches a cross-unit change quietly
     /// losing a finding the single-unit path still makes.
@@ -2295,6 +2312,7 @@ int main()
     ok = testCreatingUnitAloneStillReportsTheHandle() && ok;
     ok = testDetachedCreationResolvesNoOtherUnitsThread() && ok;
     ok = testWeakEntryDetachingItselfLeavesTheStrongOneJoinable() && ok;
+    ok = testStartThroughSelfFieldBeforeWriterInAProject() && ok;
     ok = testLockWrapperDefinedInAnotherUnitClosesTheCycle() && ok;
     ok = testWorkerUnitWithoutTheHelpersReportsNoCycle() && ok;
     ok = testProjectModeKeepsEverySingleUnitFinding() && ok;
