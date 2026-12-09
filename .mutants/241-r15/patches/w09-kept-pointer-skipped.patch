@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6692,7 +6692,8 @@
+                         {
+                             if (use.getOperandNo() == llvm::StoreInst::getPointerOperandIndex()
+                                     ? !writtenBeforeStart_(*store)
+-                                    : !holdIn(*store->getPointerOperand()))
++                                    : !holdIn(*store->getPointerOperand()) &&
++                                          !writtenBeforeStart_(*store))
+                                 return true;
+                         }
+                         else if (const auto* update = llvm::dyn_cast<llvm::AtomicRMWInst>(user))

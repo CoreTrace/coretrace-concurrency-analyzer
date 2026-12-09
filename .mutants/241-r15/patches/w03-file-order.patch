@@ -1,0 +1,20 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2280,9 +2280,14 @@
+                     (program_ != nullptr &&
+                      program_->appearsInSeveralUnits(programSymbol(function))))
+                     return false;
+-                return !llvm::isPotentiallyReachable(&creation, &instruction, nullptr,
+-                                                     &analyses_.getDominatorTree(function),
+-                                                     &analyses_.getLoopInfo(function));
++                for (const llvm::BasicBlock& block : function)
++                {
++                    if (&block == instruction.getParent())
++                        return &block != creation.getParent() || instruction.comesBefore(&creation);
++                    if (&block == creation.getParent())
++                        return false;
++                }
++                return false;
+             }
+ 
+             /// `function` and the functions of this unit that may run it, through a call or as a

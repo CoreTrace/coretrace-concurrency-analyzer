@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6725,8 +6725,7 @@
+                             {
+                                 // The size of what it leads to is only measured.
+                                 if (llvm::isa<llvm::DbgInfoIntrinsic>(intrinsic) ||
+-                                    intrinsic->isLifetimeStartOrEnd() ||
+-                                    intrinsic->getIntrinsicID() == llvm::Intrinsic::objectsize)
++                                    intrinsic->isLifetimeStartOrEnd())
+                                     continue;
+                                 // Bytes filled or copied into it are written past it; bytes
+                                 // copied out of it are kept only in a local the walk follows.

@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2276,7 +2276,7 @@
+                     function.callsFunctionThatReturnsTwice())
+                     return false;
+                 const std::optional<std::vector<CallInto>> calls = callsIntoInSight(function);
+-                if (!calls.has_value() || !calls->empty() ||
++                if (!calls.has_value() ||
+                     (program_ != nullptr &&
+                      program_->appearsInSeveralUnits(programSymbol(function))))
+                     return false;

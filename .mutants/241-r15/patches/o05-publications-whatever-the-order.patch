@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -475,8 +475,6 @@
+                 Published before;
+                 for (const auto& [call, by] : published)
+                 {
+-                    if (!mayRunBefore(*call, at))
+-                        continue;
+                     before.anywhere = before.anywhere || by.anywhere;
+                     before.ranges.insert(before.ranges.end(), by.ranges.begin(), by.ranges.end());
+                 }

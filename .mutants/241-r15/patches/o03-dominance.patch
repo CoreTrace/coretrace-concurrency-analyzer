@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -462,8 +462,7 @@
+             const auto mayRunBefore =
+                 [&](const llvm::Instruction& earlier, const llvm::Instruction& at)
+             {
+-                return returnsTwice ||
+-                       llvm::isPotentiallyReachable(&earlier, &at, nullptr, &dominators);
++                return returnsTwice || dominators.dominates(&earlier, &at);
+             };
+             const auto keptBefore = [&](std::int64_t place, const llvm::Instruction& at)
+             {

@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -687,9 +687,6 @@
+                 if (before.anywhere)
+                     return std::nullopt;
+                 for (const auto& [place, held] : ownAt)
+-                    if (overlaps(at, bytes, place, layout.getPointerSize()) &&
+-                        keptBefore(place, *copy))
+-                        return std::nullopt;
+                 for (const ParameterFootprint::Range& range : before.ranges)
+                     if (overlaps(at, bytes, range.begin,
+                                  static_cast<std::uint64_t>(range.end - range.begin)))

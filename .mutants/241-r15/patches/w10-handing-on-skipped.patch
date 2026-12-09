@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6556,7 +6556,7 @@
+                     return false;
+                 if (callee->isDeclaration())
+                     return operand == 0 && fillsBytesOnly(*callee);
+-                return operand < callee->arg_size() && !footprints_.of(*callee, operand).handedOn;
++                return operand < callee->arg_size();
+             }
+ 
+             /// Walks `function`: whether it may write past such a pointer, and, in `returns`,

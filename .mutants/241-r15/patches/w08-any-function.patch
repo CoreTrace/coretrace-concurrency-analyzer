@@ -1,0 +1,10 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2272,7 +2272,6 @@
+             {
+                 const llvm::Function& function = *creation.getFunction();
+                 if (instruction.getFunction() != &function ||
+-                    functionId(function) != kProgramEntryFunction ||
+                     function.callsFunctionThatReturnsTwice())
+                     return false;
+                 const std::optional<std::vector<CallInto>> calls = callsIntoInSight(function);

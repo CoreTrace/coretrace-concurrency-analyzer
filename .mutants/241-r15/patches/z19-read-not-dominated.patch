@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -704,9 +704,6 @@
+                 for (const llvm::Instruction* other : otherWrites)
+                     if (llvm::isPotentiallyReachable(store, other, nullptr, &dominators))
+                         return std::nullopt;
+-            if (std::none_of(ownStores.begin(), ownStores.end(), [&](const llvm::StoreInst* store)
+-                             { return dominators.dominates(store, &read); }))
+-                return std::nullopt;
+             return held->second;
+         }
+ 

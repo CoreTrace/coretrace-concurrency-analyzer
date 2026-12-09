@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -467,8 +467,7 @@
+             };
+             const auto keptBefore = [&](std::int64_t place, const llvm::Instruction& at)
+             {
+-                return llvm::any_of(keptBy[place], [&](const llvm::StoreInst* store)
+-                                    { return mayRunBefore(*store, at); });
++                return false;
+             };
+             const auto publishedBefore = [&](const llvm::Instruction& at)
+             {

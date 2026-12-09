@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6549,7 +6549,7 @@
+                 case CallKind::Unknown:
+                     break;
+                 default:
+-                    return false;
++                    return true;
+                 }
+                 const llvm::Function* callee = footprints_.classifier().directCallee(call);
+                 if (callee == nullptr || callee->isInterposable())

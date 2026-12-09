@@ -1,0 +1,13 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2280,9 +2280,7 @@
+                     (program_ != nullptr &&
+                      program_->appearsInSeveralUnits(programSymbol(function))))
+                     return false;
+-                return !llvm::isPotentiallyReachable(&creation, &instruction, nullptr,
+-                                                     &analyses_.getDominatorTree(function),
+-                                                     &analyses_.getLoopInfo(function));
++                return true;
+             }
+ 
+             /// `function` and the functions of this unit that may run it, through a call or as a

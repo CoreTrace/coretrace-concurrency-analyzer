@@ -1,0 +1,13 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2276,9 +2276,7 @@
+                     function.callsFunctionThatReturnsTwice())
+                     return false;
+                 const std::optional<std::vector<CallInto>> calls = callsIntoInSight(function);
+-                if (!calls.has_value() || !calls->empty() ||
+-                    (program_ != nullptr &&
+-                     program_->appearsInSeveralUnits(programSymbol(function))))
++                if (!calls.has_value() || !calls->empty())
+                     return false;
+                 return !llvm::isPotentiallyReachable(&creation, &instruction, nullptr,
+                                                      &analyses_.getDominatorTree(function),

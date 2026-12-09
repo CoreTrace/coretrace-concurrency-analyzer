@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6555,7 +6555,7 @@
+                 if (callee == nullptr || callee->isInterposable())
+                     return false;
+                 if (callee->isDeclaration())
+-                    return operand == 0 && fillsBytesOnly(*callee);
++                    return true;
+                 return operand < callee->arg_size() && !footprints_.of(*callee, operand).handedOn;
+             }
+ 

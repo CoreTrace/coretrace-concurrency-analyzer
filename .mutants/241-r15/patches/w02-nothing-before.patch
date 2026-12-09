@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2253,7 +2253,7 @@
+                     const auto callsInto = [this](const llvm::Function& called)
+                     { return callsIntoInSight(called); };
+                     const auto writtenBeforeStart = [this, creation](const llvm::Instruction& write)
+-                    { return runsOnlyBefore(write, *creation); };
++                    { return false && runsOnlyBefore(write, *creation); };
+                     const OwnHandleRewrite verdict = writesPastReadOut(
+                         *creation, runsBeside(function), callsInto, writtenBeforeStart, footprints_,
+                         globalsFor(/*openWorld=*/false));

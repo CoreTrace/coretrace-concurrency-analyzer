@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -572,8 +572,6 @@
+                             if (!into.has_value())
+                                 return std::nullopt;
+                             const auto [held, inserted] = ownAt.emplace(*into, at);
+-                            if (!inserted && held->second != at)
+-                                held->second.reset();
+                             keptBy[*into].push_back(store);
+                             if (*into == slot && bytes == size && at.has_value())
+                                 ownStores.push_back(store);
