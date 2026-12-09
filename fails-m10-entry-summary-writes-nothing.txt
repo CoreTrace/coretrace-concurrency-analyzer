@@ -1,0 +1,3 @@
+[FAIL] main's read of shared races with the writer, and nothing else
+92% tests passed, 1 tests failed out of 13
+	 18 - coretrace_concurrency_cross_tu_tests (Failed)

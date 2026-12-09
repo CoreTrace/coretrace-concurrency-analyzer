@@ -1,0 +1,5 @@
+[FAIL] a write a loop brings back after the creation, though written above it, runs after it too
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_writing_through_self_field_before_starting_writer_no_fp.c (what main writes through the self field before the writer starts replaces no handle): data-race expected 0 diagnostic(s), got 1
+85% tests passed, 2 tests failed out of 13
+	  6 - coretrace_concurrency_analysis_tests_shard_1 (Failed)
+	 13 - coretrace_concurrency_analysis_tests_shard_8 (Failed)

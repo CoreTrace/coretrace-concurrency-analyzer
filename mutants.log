@@ -1,0 +1,9 @@
+KILLED        m01-earlier-run-ignored: 92% tests passed, 1 tests failed out of 13
+KILLED        m10-entry-summary-writes-nothing: 92% tests passed, 1 tests failed out of 13
+KILLED        m11-entry-always-unknown: 92% tests passed, 1 tests failed out of 13
+KILLED        m12-dominance-order: 85% tests passed, 2 tests failed out of 13
+SURVIVED      m13-returns-twice-ignored: 100% tests passed, 0 tests failed out of 13
+SURVIVED      m14-external-globals: 100% tests passed, 0 tests failed out of 13
+SURVIVED      m15-thread-local-globals: 100% tests passed, 0 tests failed out of 13
+SURVIVED      m16-entry-calls-ignored: 100% tests passed, 0 tests failed out of 13
+tree rebuilt unmutated
