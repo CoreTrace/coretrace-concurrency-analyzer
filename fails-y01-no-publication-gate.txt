@@ -1,0 +1,23 @@
+[FAIL] tests/fixtures/concurrency/data-race/data_race_helper_handle_mutation.c (an opaque call can replace the handle before its join; containment is unknown): data-race expected 1 diagnostic(s), got 3
+[FAIL] tests/fixtures/concurrency/data-race/data_race_handed_entry_also_run_through_global_pointer_race.c (a handed entry's address stored in a global may be called wherever the global is read (#235)): data-race expected 1 diagnostic(s), got 2
+[FAIL] tests/fixtures/concurrency/data-race/data_race_handed_entry_also_run_through_local_pointer_race.c (a call through a copy of a handed entry's address runs it where no spawn names its object (#235)): data-race expected 1 diagnostic(s), got 2
+[FAIL] reader races with the thread the other unit starts on other
+[FAIL] reader's read races with the write of the thread the other unit starts on its object, and nothing else races on shared
+[FAIL] every run of writer holds task's lock, as reader does, when the other unit refers to nothing of the entry
+[FAIL] reader's read races with writer's write, run by the other unit's copy on its own object, and nothing else races on shared
+[FAIL] tests/fixtures/concurrency/data-race/data_race_handed_entry_also_run_by_spawning_helper_race.c (a helper starting the entry it is handed and calling it too runs it on another object (#235)): data-race expected 1 diagnostic(s), got 2
+[FAIL] tests/fixtures/concurrency/data-race/data_race_handed_entry_also_run_by_helper_parameter_race.c (a helper calling the entry it is handed runs it where no spawn names its object (#235)): data-race expected 1 diagnostic(s), got 2
+[FAIL] data_race_handed_entry_also_run_through_local_pointer_race.c should race exactly at its expected places
+[FAIL] data_race_handed_entry_also_run_by_helper_parameter_race.c should race exactly at its expected places
+[FAIL] data_race_handed_entry_also_run_by_spawning_helper_race.c should race exactly at its expected places
+[FAIL] data_race_handed_entry_also_run_through_table_race.c should race exactly at its expected places
+[FAIL] data_race_handed_entry_also_run_through_global_pointer_race.c should race exactly at its expected places
+[FAIL] tests/fixtures/concurrency/data-race/data_race_handed_entry_also_run_through_table_race.c (a handed entry kept in a table may run wherever the table is read (#235)): data-race expected 1 diagnostic(s), got 2
+46% tests passed, 7 tests failed out of 13
+	 10 - coretrace_concurrency_analysis_tests_shard_5 (Failed)
+	 11 - coretrace_concurrency_analysis_tests_shard_6 (Failed)
+	 12 - coretrace_concurrency_analysis_tests_shard_7 (Failed)
+	 13 - coretrace_concurrency_analysis_tests_shard_8 (Failed)
+	 14 - coretrace_concurrency_analysis_tests_shard_9 (Failed)
+	 15 - coretrace_concurrency_analysis_tests_shard_10 (Failed)
+	 18 - coretrace_concurrency_cross_tu_tests (Failed)

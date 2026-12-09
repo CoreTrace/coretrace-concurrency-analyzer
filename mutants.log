@@ -1,0 +1,14 @@
+KILLED        y01-no-publication-gate: 46% tests passed, 7 tests failed out of 13
+KILLED        y02-others-never-replace: 15% tests passed, 11 tests failed out of 13
+KILLED        y03-publishes-not-merged: 92% tests passed, 1 tests failed out of 13
+KILLED        y04-peer-elsewhere-hands-nothing: 92% tests passed, 1 tests failed out of 13
+KILLED        y05-bytes-always-written: 92% tests passed, 1 tests failed out of 13
+KILLED        y06-no-code-beside: 23% tests passed, 10 tests failed out of 13
+KILLED        y07-nothing-read-out-of-object: 23% tests passed, 10 tests failed out of 13
+KILLED        y08-locals-not-followed: 92% tests passed, 1 tests failed out of 13
+KILLED        y09-beside-without-callers: 92% tests passed, 1 tests failed out of 13
+KILLED        y10a-callee-results-not-followed: 92% tests passed, 1 tests failed out of 13
+KILLED        y10b-handed-results-not-followed: 92% tests passed, 1 tests failed out of 13
+SURVIVED      y11-callees-write-nothing: 100% tests passed, 0 tests failed out of 13
+KILLED        y12-handle-out-of-reach: 23% tests passed, 10 tests failed out of 13
+tree rebuilt unmutated
