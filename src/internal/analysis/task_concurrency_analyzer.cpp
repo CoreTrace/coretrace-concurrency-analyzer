@@ -2301,7 +2301,7 @@ namespace ctrace::concurrency::internal::analysis
                 for (const llvm::Function* entry : entries)
                 {
                     if (entry != nullptr && !entry->isDeclaration() && !entry->arg_empty() &&
-                        footprints_.of(*entry, 0).publishes)
+                        footprints_.of(*entry, 0).publishes())
                         return true;
                 }
                 return false;

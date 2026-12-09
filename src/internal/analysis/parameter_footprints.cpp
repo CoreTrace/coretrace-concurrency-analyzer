@@ -281,13 +281,20 @@ namespace ctrace::concurrency::internal::analysis
                             touchWhole(footprint_.unshown, kind);
                     }
                     footprint_.handedOn = footprint_.handedOn || callee.handedOn;
-                    footprint_.publishes = footprint_.publishes || callee.publishes;
+                    footprint_.publishedAnywhere =
+                        footprint_.publishedAnywhere || callee.publishes();
                     return;
                 }
 
                 const std::int64_t shift = root->region.byteOffset;
                 footprint_.handedOn = footprint_.handedOn || callee.handedOn;
-                footprint_.publishes = footprint_.publishes || callee.publishes;
+                footprint_.publishedAnywhere =
+                    footprint_.publishedAnywhere || callee.publishedAnywhere;
+                for (const ParameterFootprint::Range& range : callee.publishedAt)
+                {
+                    footprint_.publishedAt.push_back(
+                        {range.begin + shift, range.end + shift, range.isAtomic});
+                }
                 for (const ParameterFootprint::Range& range : callee.all.reads)
                 {
                     addRange(footprint_.all, AccessKind::Read,
@@ -355,7 +362,14 @@ namespace ctrace::concurrency::internal::analysis
                         escape();
                         break;
                     }
-                    footprint_.publishes = true;
+                    const std::optional<MemoryRegion> place =
+                        placeInObject(*store->getPointerOperand(),
+                                      layout_.getTypeStoreSize(store->getValueOperand()->getType())
+                                          .getFixedValue());
+                    if (place.has_value())
+                        footprint_.publishedAt.push_back(rangeOf(*place, false));
+                    else
+                        footprint_.publishedAnywhere = true;
                 }
                 for (ParameterFootprint::Extent* extent : {&footprint_.all, &footprint_.unshown})
                 {
@@ -363,6 +377,7 @@ namespace ctrace::concurrency::internal::analysis
                     mergeRanges(extent->writes);
                 }
                 mergeRanges(footprint_.locks.ranges);
+                mergeRanges(footprint_.publishedAt);
                 return std::move(footprint_);
             }
 
