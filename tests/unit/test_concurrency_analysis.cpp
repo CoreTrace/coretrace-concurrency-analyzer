@@ -10,9 +10,11 @@
 #include "internal/ir_loader.hpp"
 #include "internal/diagnostics/diagnostic_catalog.hpp"
 
+#include <llvm/Analysis/LoopInfo.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DataLayout.h>
 #include <llvm/IR/DerivedTypes.h>
+#include <llvm/IR/Dominators.h>
 #include <llvm/IR/InstIterator.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/LLVMContext.h>
@@ -1346,6 +1348,76 @@ define i1 @keeping() {
         ok = assertTrue(analysis::ownAddressRead(*kept, kSelfField, kPointerSize, *keptRead,
                                                  footprints) == std::optional<std::int64_t>(0),
                         "a copy only compared leaves the field holding the task's own address") &&
+             ok;
+        return ok;
+    }
+
+    /// The order the publication walk relies on, asked of the internal predicate directly: a
+    /// write no path from the creation leads back to runs only before the thread starts, and may
+    /// be left out; one a loop brings back after the creation, though written above it, may not.
+    bool testWritesAroundACreationAreOrderedByItsPaths()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+declare i32 @pthread_create(ptr, ptr, ptr, ptr)
+
+define ptr @worker(ptr %argument) {
+  ret ptr null
+}
+
+define void @before(ptr %task, ptr %handle) {
+  store i32 1, ptr %task
+  %started = call i32 @pthread_create(ptr %handle, ptr null, ptr @worker, ptr %task)
+  ret void
+}
+
+define void @looping(ptr %task, ptr %handle, i32 %rounds) {
+entry:
+  br label %round
+round:
+  %count = phi i32 [ 0, %entry ], [ %next, %round ]
+  store i32 %count, ptr %task
+  %started = call i32 @pthread_create(ptr %handle, ptr null, ptr @worker, ptr %task)
+  %next = add i32 %count, 1
+  %again = icmp slt i32 %next, %rounds
+  br i1 %again, label %round, label %done
+done:
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of two writes parses: " + error.message))
+            return false;
+
+        const auto writtenOnlyBefore = [&](llvm::StringRef name) -> std::optional<bool>
+        {
+            llvm::Function* function = module->getFunction(name);
+            if (function == nullptr)
+                return std::nullopt;
+            const llvm::StoreInst* write = nullptr;
+            const llvm::CallBase* creation = nullptr;
+            for (const llvm::Instruction& instruction : llvm::instructions(*function))
+            {
+                if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(&instruction))
+                    write = store;
+                else if (const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction))
+                    creation = call;
+            }
+            if (write == nullptr || creation == nullptr)
+                return std::nullopt;
+            const llvm::DominatorTree dominators(*function);
+            const llvm::LoopInfo loops(dominators);
+            return analysis::runsOnlyBeforeCreation(*write, *creation, dominators, loops);
+        };
+
+        bool ok = assertTrue(writtenOnlyBefore("before") == std::optional<bool>(true),
+                             "a write no path from the creation leads back to runs only before it");
+        ok = assertTrue(writtenOnlyBefore("looping") == std::optional<bool>(false),
+                        "a write a loop brings back after the creation, though written above it, "
+                        "runs after it too") &&
              ok;
         return ok;
     }
@@ -8502,6 +8574,7 @@ int main(int argc, char** argv)
         testLocksInHandleStorageLeaveTheHandleOnlyWhenTyped,
         testTwoReadsOfOneCellAreOneObjectOnlyWhenPlain,
         testOwnAddressOfAStaticTaskCountsWhatAnEarlierRunLeft,
+        testWritesAroundACreationAreOrderedByItsPaths,
         testClassDataRaceReportsGlobalCounter,
         testSharedObjectByRefReportsGlobalCounter,
         testMutexProtectedFixtureHasNoDiagnostics,
