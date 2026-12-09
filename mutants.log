@@ -1,0 +1,9 @@
+KILLED        w01-reachability-ignored: 69% tests passed, 4 tests failed out of 13
+KILLED        w02-nothing-before: 69% tests passed, 4 tests failed out of 13
+SURVIVED      w03-file-order: 100% tests passed, 0 tests failed out of 13
+KILLED        w04-dominance: 92% tests passed, 1 tests failed out of 13
+SURVIVED      w05-returns-twice-ignored: 100% tests passed, 0 tests failed out of 13
+SURVIVED      w06-calls-to-entry-ignored: 100% tests passed, 0 tests failed out of 13
+SURVIVED      w07-other-units-ignored: 100% tests passed, 0 tests failed out of 13
+SURVIVED      w08-any-function: 100% tests passed, 0 tests failed out of 13
+tree rebuilt unmutated

@@ -1,0 +1,9 @@
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c (the creator assigning the handle through what a call handed the published pointer returns): data-race expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_handing_published_pointer_to_helper_assigning_handles_race.c (a helper handed the published pointer assigning the handle through it): data-race expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_handing_self_field_of_published_pointer_to_assigning_helper_race.c (a helper handed a pointer read through the published one assigning the handle through it): data-race expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_assigning_handle_of_holder_a_published_pointer_leads_to_race.c (the handle of a holder the published pointer leads to, assigned through a pointer read through it): data-race expected 1 diagnostic(s), got 0
+69% tests passed, 4 tests failed out of 13
+	  6 - coretrace_concurrency_analysis_tests_shard_1 (Failed)
+	 12 - coretrace_concurrency_analysis_tests_shard_7 (Failed)
+	 14 - coretrace_concurrency_analysis_tests_shard_9 (Failed)
+	 15 - coretrace_concurrency_analysis_tests_shard_10 (Failed)
