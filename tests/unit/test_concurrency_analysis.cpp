@@ -6110,6 +6110,9 @@ define void @volatile_start() {
              .intent = "the creator replacing the handle through a pointer its thread published",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_reading_through_pointer_its_thread_published_no_fp.c",
+             .intent = "the creator only reading through a pointer its thread published"},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_thread_moving_neighbours_spare_into_its_handle_without_lock_no_fp.c",
              .intent = "a handle moved within the tasks without the lock, no other thread writing "
                        "the thread's own"},
