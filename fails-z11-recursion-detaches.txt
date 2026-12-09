@@ -1,0 +1,3 @@
+[FAIL] tests/fixtures/concurrency/missing-join/pthread_threads_entering_recursion_that_never_detaches_report_missing_join.c (a recursion weighed while it is worked out detaches no thread entering it): missing-join expected 2 diagnostic(s), got 1
+92% tests passed, 1 tests failed out of 13
+	 10 - coretrace_concurrency_analysis_tests_shard_5 (Failed)
