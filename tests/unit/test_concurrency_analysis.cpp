@@ -6229,6 +6229,18 @@ define void @volatile_start() {
                        "join",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_through_copy_before_starting_writer_race.c",
+             .intent = "a copy of the field taken once it holds the task's address redirects the start",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_through_copy_a_loop_takes_before_starting_writer_race.c",
+             .intent = "a copy a loop takes once the field holds the task's address redirects the start",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_through_task_copy_before_starting_writer_race.c",
+             .intent = "a copy of the task taken once it holds its own address redirects the start",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_redirecting_self_field_on_one_path_race.c",
              .intent = "the field pointed elsewhere on one path leads the start elsewhere",
              .dataRace = 1, .missingJoin = 1},
