@@ -1,0 +1,9 @@
+KILLED        o01-kept-whatever-the-order: 92% tests passed, 1 tests failed out of 13
+SURVIVED      o02-kept-nowhere: 100% tests passed, 0 tests failed out of 13
+SURVIVED      o03-dominance: 100% tests passed, 0 tests failed out of 13
+SURVIVED      w09-kept-pointer-skipped: 100% tests passed, 0 tests failed out of 13
+SURVIVED      w10-handing-on-skipped: 100% tests passed, 0 tests failed out of 13
+SURVIVED      w11-any-library-skipped: 100% tests passed, 0 tests failed out of 13
+KILLED        w12-objectsize-writes: 92% tests passed, 1 tests failed out of 13
+SURVIVED      w13-any-runtime-call-skipped: 100% tests passed, 0 tests failed out of 13
+tree rebuilt unmutated

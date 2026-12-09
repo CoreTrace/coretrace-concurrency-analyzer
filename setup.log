@@ -1,0 +1,577 @@
+Get:1 http://security.ubuntu.com/ubuntu noble-security InRelease [126 kB]
+Get:2 https://download.docker.com/linux/ubuntu noble InRelease [48.5 kB]
+Get:3 http://archive.ubuntu.com/ubuntu noble InRelease [256 kB]
+Get:4 https://download.docker.com/linux/ubuntu noble/stable amd64 Packages [92.4 kB]
+Get:5 http://security.ubuntu.com/ubuntu noble-security/multiverse amd64 Packages [68.4 kB]
+Get:6 http://security.ubuntu.com/ubuntu noble-security/restricted amd64 Packages [2442 kB]
+Get:7 http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages [1612 kB]
+Get:8 http://archive.ubuntu.com/ubuntu noble-updates InRelease [126 kB]
+Get:9 http://archive.ubuntu.com/ubuntu noble-backports InRelease [126 kB]
+Get:10 http://security.ubuntu.com/ubuntu noble-security/universe amd64 Packages [1632 kB]
+Get:11 http://archive.ubuntu.com/ubuntu noble/restricted amd64 Packages [117 kB]
+Get:12 http://archive.ubuntu.com/ubuntu noble/universe amd64 Packages [19.3 MB]
+Get:13 http://archive.ubuntu.com/ubuntu noble/multiverse amd64 Packages [331 kB]
+Get:14 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages [1808 kB]
+Get:15 http://archive.ubuntu.com/ubuntu noble-updates/universe amd64 Packages [2233 kB]
+Get:16 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages [1914 kB]
+Get:17 http://archive.ubuntu.com/ubuntu noble-updates/multiverse amd64 Packages [61.2 kB]
+Get:18 http://archive.ubuntu.com/ubuntu noble-updates/restricted amd64 Packages [2565 kB]
+Get:19 http://archive.ubuntu.com/ubuntu noble-backports/main amd64 Packages [49.0 kB]
+Get:20 http://archive.ubuntu.com/ubuntu noble-backports/universe amd64 Packages [36.3 kB]
+Get:21 http://archive.ubuntu.com/ubuntu noble-backports/multiverse amd64 Packages [669 B]
+Fetched 35.0 MB in 1min 26s (405 kB/s)
+Reading package lists...
+Reading package lists...
+Building dependency tree...
+Reading state information...
+cmake is already the newest version (3.28.3-1build7).
+g++ is already the newest version (4:13.2.0-7ubuntu1).
+gnupg is already the newest version (2.4.4-2ubuntu17.6).
+lsb-release is already the newest version (12.0-2).
+ninja-build is already the newest version (1.11.1-2).
+software-properties-common is already the newest version (0.99.49.4).
+wget is already the newest version (1.21.4-1ubuntu4.5).
+The following additional packages will be installed:
+  git-man libexpat1 libexpat1-dev libpython3.12-dev libpython3.12-minimal
+  libpython3.12-stdlib libpython3.12t64 python3.12-dev python3.12-minimal
+Suggested packages:
+  gettext-base git-daemon-run | git-daemon-sysvinit git-doc git-email git-gui
+  gitk gitweb git-cvs git-mediawiki git-svn python3.12-doc binfmt-support
+Recommended packages:
+  ssh-client
+The following packages will be upgraded:
+  ca-certificates git git-man libexpat1 libexpat1-dev libpython3.12-dev
+  libpython3.12-minimal libpython3.12-stdlib libpython3.12t64 python3.12
+  python3.12-dev python3.12-minimal python3.12-venv
+13 upgraded, 0 newly installed, 0 to remove and 102 not upgraded.
+Need to get 19.6 MB of archives.
+After this operation, 44.0 kB of additional disk space will be used.
+Get:1 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libexpat1-dev amd64 2.6.1-2ubuntu0.9 [153 kB]
+Get:2 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libexpat1 amd64 2.6.1-2ubuntu0.9 [104 kB]
+Get:3 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 python3.12-dev amd64 3.12.3-1ubuntu0.18 [498 kB]
+Get:4 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libpython3.12-dev amd64 3.12.3-1ubuntu0.18 [5684 kB]
+Get:5 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libpython3.12t64 amd64 3.12.3-1ubuntu0.18 [2346 kB]
+Get:6 http://archive.ubuntu.com/ubuntu noble-updates/universe amd64 python3.12-venv amd64 3.12.3-1ubuntu0.18 [5682 B]
+Get:7 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 python3.12 amd64 3.12.3-1ubuntu0.18 [651 kB]
+Get:8 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libpython3.12-stdlib amd64 3.12.3-1ubuntu0.18 [2071 kB]
+Get:9 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 python3.12-minimal amd64 3.12.3-1ubuntu0.18 [2338 kB]
+Get:10 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libpython3.12-minimal amd64 3.12.3-1ubuntu0.18 [840 kB]
+Get:11 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 ca-certificates all 20261130ubuntu0.24.04.1 [131 kB]
+Get:12 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 git-man all 1:2.43.0-1ubuntu7.5 [1101 kB]
+Get:13 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 git amd64 1:2.43.0-1ubuntu7.5 [3687 kB]
+debconf: delaying package configuration, since apt-utils is not installed
+Fetched 19.6 MB in 37s (535 kB/s)
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 56373 files and directories currently installed.)
+Preparing to unpack .../00-libexpat1-dev_2.6.1-2ubuntu0.9_amd64.deb ...
+Unpacking libexpat1-dev:amd64 (2.6.1-2ubuntu0.9) over (2.6.1-2ubuntu0.6) ...
+Preparing to unpack .../01-libexpat1_2.6.1-2ubuntu0.9_amd64.deb ...
+Unpacking libexpat1:amd64 (2.6.1-2ubuntu0.9) over (2.6.1-2ubuntu0.6) ...
+Preparing to unpack .../02-python3.12-dev_3.12.3-1ubuntu0.18_amd64.deb ...
+Unpacking python3.12-dev (3.12.3-1ubuntu0.18) over (3.12.3-1ubuntu0.17) ...
+Preparing to unpack .../03-libpython3.12-dev_3.12.3-1ubuntu0.18_amd64.deb ...
+Unpacking libpython3.12-dev:amd64 (3.12.3-1ubuntu0.18) over (3.12.3-1ubuntu0.17) ...
+Preparing to unpack .../04-libpython3.12t64_3.12.3-1ubuntu0.18_amd64.deb ...
+Unpacking libpython3.12t64:amd64 (3.12.3-1ubuntu0.18) over (3.12.3-1ubuntu0.17) ...
+Preparing to unpack .../05-python3.12-venv_3.12.3-1ubuntu0.18_amd64.deb ...
+Unpacking python3.12-venv (3.12.3-1ubuntu0.18) over (3.12.3-1ubuntu0.17) ...
+Preparing to unpack .../06-python3.12_3.12.3-1ubuntu0.18_amd64.deb ...
+Unpacking python3.12 (3.12.3-1ubuntu0.18) over (3.12.3-1ubuntu0.17) ...
+Preparing to unpack .../07-libpython3.12-stdlib_3.12.3-1ubuntu0.18_amd64.deb ...
+Unpacking libpython3.12-stdlib:amd64 (3.12.3-1ubuntu0.18) over (3.12.3-1ubuntu0.17) ...
+Preparing to unpack .../08-python3.12-minimal_3.12.3-1ubuntu0.18_amd64.deb ...
+Unpacking python3.12-minimal (3.12.3-1ubuntu0.18) over (3.12.3-1ubuntu0.17) ...
+Preparing to unpack .../09-libpython3.12-minimal_3.12.3-1ubuntu0.18_amd64.deb ...
+Unpacking libpython3.12-minimal:amd64 (3.12.3-1ubuntu0.18) over (3.12.3-1ubuntu0.17) ...
+Preparing to unpack .../10-ca-certificates_20261130ubuntu0.24.04.1_all.deb ...
+Unpacking ca-certificates (20261130ubuntu0.24.04.1) over (20260816ubuntu0.24.04.2) ...
+Preparing to unpack .../11-git-man_1%3a2.43.0-1ubuntu7.5_all.deb ...
+Unpacking git-man (1:2.43.0-1ubuntu7.5) over (1:2.43.0-1ubuntu7.4) ...
+Preparing to unpack .../12-git_1%3a2.43.0-1ubuntu7.5_amd64.deb ...
+Unpacking git (1:2.43.0-1ubuntu7.5) over (1:2.43.0-1ubuntu7.4) ...
+Setting up libexpat1:amd64 (2.6.1-2ubuntu0.9) ...
+Setting up libpython3.12-minimal:amd64 (3.12.3-1ubuntu0.18) ...
+Setting up ca-certificates (20261130ubuntu0.24.04.1) ...
+Updating certificates in /etc/ssl/certs...
+rehash: warning: skipping ca-certificates.crt,it does not contain exactly one certificate or CRL
+0 added, 5 removed; done.
+Running hooks in /etc/ca-certificates/update.d...
+done.
+Setting up libexpat1-dev:amd64 (2.6.1-2ubuntu0.9) ...
+Setting up git-man (1:2.43.0-1ubuntu7.5) ...
+Setting up python3.12-minimal (3.12.3-1ubuntu0.18) ...
+Setting up libpython3.12-stdlib:amd64 (3.12.3-1ubuntu0.18) ...
+Setting up python3.12 (3.12.3-1ubuntu0.18) ...
+Setting up libpython3.12t64:amd64 (3.12.3-1ubuntu0.18) ...
+Setting up git (1:2.43.0-1ubuntu7.5) ...
+Setting up python3.12-venv (3.12.3-1ubuntu0.18) ...
+Setting up libpython3.12-dev:amd64 (3.12.3-1ubuntu0.18) ...
+Setting up python3.12-dev (3.12.3-1ubuntu0.18) ...
+Processing triggers for systemd (255.4-1ubuntu8.18) ...
+Processing triggers for libc-bin (2.39-0ubuntu8.12) ...
+Processing triggers for ca-certificates-java (20240118ubuntu0.24.04.2) ...
+Picked up JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts -Djavax.net.ssl.trustStoreType=JKS -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=42335 -Dhttp.nonProxyHosts=localhost|127.0.0.1|::1|127.*|0.*|::|169.254.*|api.anthropic.com|api-staging.anthropic.com|api-pr-preview.anthropic.com|mcp-proxy.anthropic.com|mcp-proxy-staging.anthropic.com|registry.npmjs.org|jsr.io|npm.jsr.io|pypi.org|files.pythonhosted.org|index.crates.io|proxy.golang.org|host.docker.internal|10.*|172.16.*|172.17.*|172.18.*|172.19.*|172.20.*|172.21.*|172.22.*|172.23.*|172.24.*|172.25.*|172.26.*|172.27.*|172.28.*|172.29.*|172.30.*|172.31.*|192.168.*|100.64.0.0/10|*.svc.cluster.local|*.svc.cluster.local -Djdk.http.auth.tunneling.disabledSchemes= -Djdk.http.auth.proxying.disabledSchemes=
+Picked up _JAVA_OPTIONS: -XX:+UnlockDiagnosticVMOptions -XX:DisableIntrinsic=_base64_encodeBlock,_base64_decodeBlock
+Removing debian:Buypass_Class_2_Root_CA.pem
+Removing debian:Buypass_Class_3_Root_CA.pem
+Removing debian:Certigna_Root_CA.pem
+Removing debian:QuoVadis_Root_CA_1_G3.pem
+Removing debian:QuoVadis_Root_CA_3_G3.pem
+done.
+2026-12-09 18:01:42 URL:https://apt.llvm.org/llvm.sh [8476/8476] -> "/tmp/llvm.sh" [1]
++ CURRENT_LLVM_STABLE=22
++ BASE_URL=https://apt.llvm.org
++ NEW_DEBIAN_DISTROS=("trixie" "forky" "unstable")
++ LLVM_VERSION=22
++ ALL=0
+++ lsb_release -is
++ DISTRO=Ubuntu
+++ lsb_release -cs
++ VERSION_CODENAME=noble
+++ lsb_release -sr
++ VERSION=24.04
++ UBUNTU_CODENAME=
++ CODENAME_FROM_ARGUMENTS=
++ source /etc/os-release
+++ PRETTY_NAME='Ubuntu 24.04.5 LTS'
+++ NAME=Ubuntu
+++ VERSION_ID=24.04
+++ VERSION='24.04.5 LTS (Noble Numbat)'
+++ VERSION_CODENAME=noble
+++ ID=ubuntu
+++ ID_LIKE=debian
+++ HOME_URL=https://www.ubuntu.com/
+++ SUPPORT_URL=https://help.ubuntu.com/
+++ BUG_REPORT_URL=https://bugs.launchpad.net/ubuntu/
+++ PRIVACY_POLICY_URL=https://www.ubuntu.com/legal/terms-and-policies/privacy-policy
+++ UBUNTU_CODENAME=noble
+++ LOGO=ubuntu-logo
++ DISTRO=ubuntu
++ is_new_debian=0
++ [[ ubuntu == \d\e\b\i\a\n ]]
++ needed_binaries=(lsb_release wget gpg)
++ [[ 0 -eq 0 ]]
++ needed_binaries+=(add-apt-repository)
++ missing_binaries=()
++ for binary in "${needed_binaries[@]}"
++ command -v lsb_release
++ for binary in "${needed_binaries[@]}"
++ command -v wget
++ for binary in "${needed_binaries[@]}"
++ command -v gpg
++ for binary in "${needed_binaries[@]}"
++ command -v add-apt-repository
++ [[ 0 -gt 0 ]]
++ case ${DISTRO} in
++ [[ -n noble ]]
++ CODENAME=noble
++ [[ -n noble ]]
++ LINKNAME=-noble
++ for arg in "$@"
++ case "${arg}" in
++ '[' 1 -ge 1 ']'
++ '[' 2 '!=' - ']'
++ '[' 20 '!=' all ']'
++ LLVM_VERSION=20
++ OPTIND=2
++ '[' 1 -ge 2 ']'
++ getopts :hm:n: arg
++ [[ 0 -ne 0 ]]
++ declare -A LLVM_VERSION_PATTERNS
++ LLVM_VERSION_PATTERNS[9]=-9
++ LLVM_VERSION_PATTERNS[10]=-10
++ LLVM_VERSION_PATTERNS[11]=-11
++ LLVM_VERSION_PATTERNS[12]=-12
++ LLVM_VERSION_PATTERNS[13]=-13
++ LLVM_VERSION_PATTERNS[14]=-14
++ LLVM_VERSION_PATTERNS[15]=-15
++ LLVM_VERSION_PATTERNS[16]=-16
++ LLVM_VERSION_PATTERNS[17]=-17
++ LLVM_VERSION_PATTERNS[18]=-18
++ LLVM_VERSION_PATTERNS[19]=-19
++ LLVM_VERSION_PATTERNS[20]=-20
++ LLVM_VERSION_PATTERNS[21]=-21
++ LLVM_VERSION_PATTERNS[22]=-22
++ LLVM_VERSION_PATTERNS[23]=-23
++ LLVM_VERSION_PATTERNS[24]=
++ '[' '!' _ ']'
++ LLVM_VERSION_STRING=-20
++ [[ -n noble ]]
++ REPO_NAME='deb https://apt.llvm.org/noble/  llvm-toolchain-noble-20 main'
++ check_url https://apt.llvm.org/noble/
++ local url=https://apt.llvm.org/noble/
++ command -v wget
++ wget -q --method=HEAD --timeout=15 --tries=3 https://apt.llvm.org/noble/
++ [[ ! -f /etc/apt/trusted.gpg.d/apt.llvm.org.asc ]]
++ GPG_KEY_URL=https://apt.llvm.org/llvm-snapshot.gpg.key
++ check_url https://apt.llvm.org/llvm-snapshot.gpg.key
++ local url=https://apt.llvm.org/llvm-snapshot.gpg.key
++ command -v wget
++ wget -q --method=HEAD --timeout=15 --tries=3 https://apt.llvm.org/llvm-snapshot.gpg.key
++ download_key https://apt.llvm.org/llvm-snapshot.gpg.key
++ local url=https://apt.llvm.org/llvm-snapshot.gpg.key
++ tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
++ command -v wget
++ wget -qO- --retry-connrefused --waitretry=1 --tries=3 https://apt.llvm.org/llvm-snapshot.gpg.key
+-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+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
+O9BuqGhXJW1iyMZ/Smhp993FdBBf4FA=
+=/NY6
+-----END PGP PUBLIC KEY BLOCK-----
+++ apt-key list
+++ grep -i llvm
++ [[ -z /etc/apt/trusted.gpg.d/apt.llvm.org.asc
+uid           [ unknown] Sylvestre Ledru - Debian LLVM packages <sylvestre@debian.org> ]]
++ [[ noble == \b\o\o\k\w\o\r\m ]]
++ [[ 0 -eq 1 ]]
++ add-apt-repository -y 'deb https://apt.llvm.org/noble/  llvm-toolchain-noble-20 main'
+Repository: 'deb https://apt.llvm.org/noble/ llvm-toolchain-noble-20 main'
+Description:
+Archive for codename: llvm-toolchain-noble-20 components: main
+More info: https://apt.llvm.org/noble/
+Adding repository.
+Adding deb entry to /etc/apt/sources.list.d/archive_uri-https_apt_llvm_org_noble_-noble.list
+Adding disabled deb-src entry to /etc/apt/sources.list.d/archive_uri-https_apt_llvm_org_noble_-noble.list
+Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:2 http://security.ubuntu.com/ubuntu noble-security InRelease
+Get:3 http://archive.ubuntu.com/ubuntu noble-updates InRelease [126 kB]
+Hit:4 https://download.docker.com/linux/ubuntu noble InRelease
+Get:5 https://apt.llvm.org/noble llvm-toolchain-noble-20 InRelease [5554 B]
+Get:6 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 Packages [13.2 kB]
+Get:7 http://archive.ubuntu.com/ubuntu noble-backports InRelease [126 kB]
+Get:8 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages [1915 kB]
+Fetched 2186 kB in 1s (1611 kB/s)
+Reading package lists...
++ apt-get update
+Hit:1 http://security.ubuntu.com/ubuntu noble-security InRelease
+Hit:2 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:3 http://archive.ubuntu.com/ubuntu noble-updates InRelease
+Hit:4 https://download.docker.com/linux/ubuntu noble InRelease
+Hit:5 https://apt.llvm.org/noble llvm-toolchain-noble-20 InRelease
+Hit:6 http://archive.ubuntu.com/ubuntu noble-backports InRelease
+Reading package lists...
++ PKG='clang-20 lldb-20 lld-20 clangd-20'
++ [[ 0 -eq 1 ]]
++ apt-get install -y clang-20 lldb-20 lld-20 clangd-20
+Reading package lists...
+Building dependency tree...
+Reading state information...
+The following additional packages will be installed:
+  clang-tools-20 icu-devtools lib32gcc-s1 lib32stdc++6 libc-bin libc-dev-bin
+  libc6 libc6-dbg libc6-dev libc6-i386 libcares2 libclang-common-20-dev
+  libclang-cpp20 libclang-rt-20-dev libclang1-20 libgrpc++1.51t64 libgrpc29t64
+  libicu-dev libicu74 liblldb-20 libllvm20 libprotobuf32t64 libprotoc32t64
+  libre2-10 libxml2-dev llvm-20 llvm-20-dev llvm-20-linker-tools
+  llvm-20-runtime llvm-20-tools locales python3-lldb-20 python3-pygments
+Suggested packages:
+  clang-20-doc wasi-libc manpages glibc-doc libnss-nis libnss-nisplus
+  manpages-dev icu-doc llvm-20-doc python-pygments-doc ttf-bitstream-vera
+Recommended packages:
+  manpages manpages-dev libc-devtools
+The following packages will be REMOVED:
+  lldb lldb-18 python3-lldb-18
+The following NEW packages will be installed:
+  clang-20 clang-tools-20 clangd-20 icu-devtools lib32gcc-s1 lib32stdc++6
+  libc6-i386 libcares2 libclang-common-20-dev libclang-cpp20
+  libclang-rt-20-dev libclang1-20 libgrpc++1.51t64 libgrpc29t64 libicu-dev
+  liblldb-20 libprotobuf32t64 libprotoc32t64 libre2-10 libxml2-dev lld-20
+  lldb-20 llvm-20 llvm-20-dev llvm-20-linker-tools llvm-20-runtime
+  llvm-20-tools python3-lldb-20 python3-pygments
+The following packages will be upgraded:
+  libc-bin libc-dev-bin libc6 libc6-dbg libc6-dev libicu74 libllvm20 locales
+8 upgraded, 29 newly installed, 3 to remove and 95 not upgraded.
+Need to get 204 MB of archives.
+After this operation, 836 MB of additional disk space will be used.
+Get:1 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libc6-dbg amd64 2.39-0ubuntu8.13 [7462 kB]
+Get:2 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 libllvm20 amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [30.6 MB]
+Get:3 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libc6-dev amd64 2.39-0ubuntu8.13 [2124 kB]
+Get:4 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libc-dev-bin amd64 2.39-0ubuntu8.13 [20.4 kB]
+Get:5 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libc6 amd64 2.39-0ubuntu8.13 [3265 kB]
+Get:6 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libc-bin amd64 2.39-0ubuntu8.13 [682 kB]
+Get:7 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libicu74 amd64 74.2-1ubuntu3.3 [10.9 MB]
+Get:8 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 libclang-cpp20 amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [14.3 MB]
+Get:9 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 libclang-common-20-dev amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [780 kB]
+Get:10 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 llvm-20-linker-tools amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [1381 kB]
+Get:11 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 libclang1-20 amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [8379 kB]
+Get:12 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 locales all 2.39-0ubuntu8.13 [4232 kB]
+Get:13 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 clang-20 amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [121 kB]
+Get:14 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 clang-tools-20 amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [9631 kB]
+Get:15 http://archive.ubuntu.com/ubuntu noble/main amd64 python3-pygments all 2.17.2+dfsg-1 [819 kB]
+Get:16 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 clangd-20 amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [3591 kB]
+Get:17 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libcares2 amd64 1.27.0-1.0ubuntu1.1 [74.2 kB]
+Get:18 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 libclang-rt-20-dev amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [4740 kB]
+Get:19 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 liblldb-20 amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [4628 kB]
+Get:20 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libprotobuf32t64 amd64 3.21.12-8.2ubuntu0.4 [923 kB]
+Get:21 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 lld-20 amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [1537 kB]
+Get:22 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 python3-lldb-20 amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [166 kB]
+Get:23 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 lldb-20 amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [1390 kB]
+Get:24 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 llvm-20-runtime amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [601 kB]
+Get:25 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 llvm-20 amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [19.8 MB]
+Get:26 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libprotoc32t64 amd64 3.21.12-8.2ubuntu0.4 [683 kB]
+Get:27 http://archive.ubuntu.com/ubuntu noble/main amd64 libre2-10 amd64 20230301-3build1 [168 kB]
+Get:28 http://archive.ubuntu.com/ubuntu noble/universe amd64 libgrpc29t64 amd64 1.51.1-4.1build5 [2768 kB]
+Get:29 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 llvm-20-tools amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [558 kB]
+Get:30 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 llvm-20-dev amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [51.0 MB]
+Get:31 http://archive.ubuntu.com/ubuntu noble/universe amd64 libgrpc++1.51t64 amd64 1.51.1-4.1build5 [481 kB]
+Get:32 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 icu-devtools amd64 74.2-1ubuntu3.3 [212 kB]
+Get:33 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libc6-i386 amd64 2.39-0ubuntu8.13 [2787 kB]
+Get:34 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 lib32gcc-s1 amd64 14.2.0-4ubuntu2~24.04.1 [92.3 kB]
+Get:35 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 lib32stdc++6 amd64 14.2.0-4ubuntu2~24.04.1 [814 kB]
+Get:36 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libicu-dev amd64 74.2-1ubuntu3.3 [11.9 MB]
+Get:37 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libxml2-dev amd64 2.9.14+dfsg-1.3ubuntu3.10 [781 kB]
+debconf: delaying package configuration, since apt-utils is not installed
+Fetched 204 MB in 2s (129 MB/s)
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 56365 files and directories currently installed.)
+Preparing to unpack .../libc6-dbg_2.39-0ubuntu8.13_amd64.deb ...
+Unpacking libc6-dbg:amd64 (2.39-0ubuntu8.13) over (2.39-0ubuntu8.12) ...
+Preparing to unpack .../libc6-dev_2.39-0ubuntu8.13_amd64.deb ...
+Unpacking libc6-dev:amd64 (2.39-0ubuntu8.13) over (2.39-0ubuntu8.12) ...
+Preparing to unpack .../libc-dev-bin_2.39-0ubuntu8.13_amd64.deb ...
+Unpacking libc-dev-bin (2.39-0ubuntu8.13) over (2.39-0ubuntu8.12) ...
+Preparing to unpack .../libc6_2.39-0ubuntu8.13_amd64.deb ...
+Unpacking libc6:amd64 (2.39-0ubuntu8.13) over (2.39-0ubuntu8.12) ...
+Setting up libc6:amd64 (2.39-0ubuntu8.13) ...
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 56359 files and directories currently installed.)
+Preparing to unpack .../libc-bin_2.39-0ubuntu8.13_amd64.deb ...
+Unpacking libc-bin (2.39-0ubuntu8.13) over (2.39-0ubuntu8.12) ...
+Setting up libc-bin (2.39-0ubuntu8.13) ...
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 56359 files and directories currently installed.)
+Removing lldb:amd64 (1:18.0-59~exp2) ...
+Removing lldb-18 (1:18.1.3-1ubuntu1) ...
+Removing python3-lldb-18 (1:18.1.3-1ubuntu1) ...
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 56297 files and directories currently installed.)
+Preparing to unpack .../00-libicu74_74.2-1ubuntu3.3_amd64.deb ...
+Unpacking libicu74:amd64 (74.2-1ubuntu3.3) over (74.2-1ubuntu3.1) ...
+Preparing to unpack .../01-locales_2.39-0ubuntu8.13_all.deb ...
+Unpacking locales (2.39-0ubuntu8.13) over (2.39-0ubuntu8.12) ...
+Selecting previously unselected package python3-pygments.
+Preparing to unpack .../02-python3-pygments_2.17.2+dfsg-1_all.deb ...
+Unpacking python3-pygments (2.17.2+dfsg-1) ...
+Preparing to unpack .../03-libllvm20_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking libllvm20:amd64 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) over (1:20.1.2-0ubuntu1~24.04.3) ...
+Selecting previously unselected package libclang-cpp20.
+Preparing to unpack .../04-libclang-cpp20_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking libclang-cpp20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Selecting previously unselected package libclang-common-20-dev:amd64.
+Preparing to unpack .../05-libclang-common-20-dev_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking libclang-common-20-dev:amd64 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Selecting previously unselected package llvm-20-linker-tools.
+Preparing to unpack .../06-llvm-20-linker-tools_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking llvm-20-linker-tools (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Selecting previously unselected package libclang1-20.
+Preparing to unpack .../07-libclang1-20_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking libclang1-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Selecting previously unselected package clang-20.
+Preparing to unpack .../08-clang-20_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking clang-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Selecting previously unselected package clang-tools-20.
+Preparing to unpack .../09-clang-tools-20_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking clang-tools-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Selecting previously unselected package libcares2:amd64.
+Preparing to unpack .../10-libcares2_1.27.0-1.0ubuntu1.1_amd64.deb ...
+Unpacking libcares2:amd64 (1.27.0-1.0ubuntu1.1) ...
+Selecting previously unselected package libprotobuf32t64:amd64.
+Preparing to unpack .../11-libprotobuf32t64_3.21.12-8.2ubuntu0.4_amd64.deb ...
+Unpacking libprotobuf32t64:amd64 (3.21.12-8.2ubuntu0.4) ...
+Selecting previously unselected package libprotoc32t64:amd64.
+Preparing to unpack .../12-libprotoc32t64_3.21.12-8.2ubuntu0.4_amd64.deb ...
+Unpacking libprotoc32t64:amd64 (3.21.12-8.2ubuntu0.4) ...
+Selecting previously unselected package libre2-10:amd64.
+Preparing to unpack .../13-libre2-10_20230301-3build1_amd64.deb ...
+Unpacking libre2-10:amd64 (20230301-3build1) ...
+Selecting previously unselected package libgrpc29t64:amd64.
+Preparing to unpack .../14-libgrpc29t64_1.51.1-4.1build5_amd64.deb ...
+Unpacking libgrpc29t64:amd64 (1.51.1-4.1build5) ...
+Selecting previously unselected package libgrpc++1.51t64:amd64.
+Preparing to unpack .../15-libgrpc++1.51t64_1.51.1-4.1build5_amd64.deb ...
+Unpacking libgrpc++1.51t64:amd64 (1.51.1-4.1build5) ...
+Selecting previously unselected package clangd-20.
+Preparing to unpack .../16-clangd-20_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking clangd-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Selecting previously unselected package icu-devtools.
+Preparing to unpack .../17-icu-devtools_74.2-1ubuntu3.3_amd64.deb ...
+Unpacking icu-devtools (74.2-1ubuntu3.3) ...
+Selecting previously unselected package libc6-i386.
+Preparing to unpack .../18-libc6-i386_2.39-0ubuntu8.13_amd64.deb ...
+Unpacking libc6-i386 (2.39-0ubuntu8.13) ...
+Selecting previously unselected package lib32gcc-s1.
+Preparing to unpack .../19-lib32gcc-s1_14.2.0-4ubuntu2~24.04.1_amd64.deb ...
+Unpacking lib32gcc-s1 (14.2.0-4ubuntu2~24.04.1) ...
+Selecting previously unselected package lib32stdc++6.
+Preparing to unpack .../20-lib32stdc++6_14.2.0-4ubuntu2~24.04.1_amd64.deb ...
+Unpacking lib32stdc++6 (14.2.0-4ubuntu2~24.04.1) ...
+Selecting previously unselected package libclang-rt-20-dev.
+Preparing to unpack .../21-libclang-rt-20-dev_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking libclang-rt-20-dev (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Selecting previously unselected package libicu-dev:amd64.
+Preparing to unpack .../22-libicu-dev_74.2-1ubuntu3.3_amd64.deb ...
+Unpacking libicu-dev:amd64 (74.2-1ubuntu3.3) ...
+Selecting previously unselected package liblldb-20.
+Preparing to unpack .../23-liblldb-20_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking liblldb-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Selecting previously unselected package libxml2-dev:amd64.
+Preparing to unpack .../24-libxml2-dev_2.9.14+dfsg-1.3ubuntu3.10_amd64.deb ...
+Unpacking libxml2-dev:amd64 (2.9.14+dfsg-1.3ubuntu3.10) ...
+Selecting previously unselected package lld-20.
+Preparing to unpack .../25-lld-20_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking lld-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Selecting previously unselected package python3-lldb-20.
+Preparing to unpack .../26-python3-lldb-20_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking python3-lldb-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Selecting previously unselected package lldb-20.
+Preparing to unpack .../27-lldb-20_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking lldb-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Selecting previously unselected package llvm-20-runtime.
+Preparing to unpack .../28-llvm-20-runtime_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking llvm-20-runtime (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Selecting previously unselected package llvm-20.
+Preparing to unpack .../29-llvm-20_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking llvm-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Selecting previously unselected package llvm-20-tools.
+Preparing to unpack .../30-llvm-20-tools_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking llvm-20-tools (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Selecting previously unselected package llvm-20-dev.
+Preparing to unpack .../31-llvm-20-dev_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking llvm-20-dev (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up libprotobuf32t64:amd64 (3.21.12-8.2ubuntu0.4) ...
+Setting up libre2-10:amd64 (20230301-3build1) ...
+Setting up libclang-common-20-dev:amd64 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up locales (2.39-0ubuntu8.13) ...
+Generating locales (this might take a while)...
+Generation complete.
+Setting up libc6-dbg:amd64 (2.39-0ubuntu8.13) ...
+Setting up python3-pygments (2.17.2+dfsg-1) ...
+Setting up libcares2:amd64 (1.27.0-1.0ubuntu1.1) ...
+Setting up libllvm20:amd64 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up libicu74:amd64 (74.2-1ubuntu3.3) ...
+Setting up libc6-i386 (2.39-0ubuntu8.13) ...
+Setting up libprotoc32t64:amd64 (3.21.12-8.2ubuntu0.4) ...
+Setting up libc-dev-bin (2.39-0ubuntu8.13) ...
+Setting up libclang1-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up llvm-20-runtime (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up lld-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up llvm-20-linker-tools (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up llvm-20-tools (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up lib32gcc-s1 (14.2.0-4ubuntu2~24.04.1) ...
+Setting up lib32stdc++6 (14.2.0-4ubuntu2~24.04.1) ...
+Setting up libclang-cpp20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up libgrpc29t64:amd64 (1.51.1-4.1build5) ...
+Setting up llvm-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up icu-devtools (74.2-1ubuntu3.3) ...
+Setting up libc6-dev:amd64 (2.39-0ubuntu8.13) ...
+Setting up liblldb-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up libicu-dev:amd64 (74.2-1ubuntu3.3) ...
+Setting up clang-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up python3-lldb-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up clang-tools-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up libgrpc++1.51t64:amd64 (1.51.1-4.1build5) ...
+Setting up libclang-rt-20-dev (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up libxml2-dev:amd64 (2.9.14+dfsg-1.3ubuntu3.10) ...
+Setting up clangd-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up llvm-20-dev (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up lldb-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Processing triggers for systemd (255.4-1ubuntu8.18) ...
+Processing triggers for libc-bin (2.39-0ubuntu8.13) ...
+Hit:1 http://security.ubuntu.com/ubuntu noble-security InRelease
+Hit:2 http://archive.ubuntu.com/ubuntu noble InRelease
+Hit:3 http://archive.ubuntu.com/ubuntu noble-updates InRelease
+Hit:4 https://download.docker.com/linux/ubuntu noble InRelease
+Hit:5 https://apt.llvm.org/noble llvm-toolchain-noble-20 InRelease
+Hit:6 http://archive.ubuntu.com/ubuntu noble-backports InRelease
+Reading package lists...
+Reading package lists...
+Building dependency tree...
+Reading state information...
+clang-20 is already the newest version (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139).
+llvm-20-dev is already the newest version (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139).
+llvm-20-dev set to manually installed.
+The following additional packages will be installed:
+  libgcc-14-dev
+Suggested packages:
+  libstdc++-14-doc
+The following NEW packages will be installed:
+  clang-format-20 libclang-20-dev libgcc-14-dev libstdc++-14-dev
+0 upgraded, 4 newly installed, 0 to remove and 95 not upgraded.
+Need to get 36.1 MB of archives.
+After this operation, 356 MB of additional disk space will be used.
+Get:1 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libgcc-14-dev amd64 14.2.0-4ubuntu2~24.04.1 [2820 kB]
+Get:2 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 clang-format-20 amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [98.3 kB]
+Get:3 http://archive.ubuntu.com/ubuntu noble-updates/universe amd64 libstdc++-14-dev amd64 14.2.0-4ubuntu2~24.04.1 [2507 kB]
+Get:4 https://apt.llvm.org/noble llvm-toolchain-noble-20/main amd64 libclang-20-dev amd64 1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139 [30.7 MB]
+debconf: delaying package configuration, since apt-utils is not installed
+Fetched 36.1 MB in 1s (37.0 MB/s)
+Selecting previously unselected package clang-format-20.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 61469 files and directories currently installed.)
+Preparing to unpack .../clang-format-20_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking clang-format-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Selecting previously unselected package libclang-20-dev.
+Preparing to unpack .../libclang-20-dev_1%3a20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139_amd64.deb ...
+Unpacking libclang-20-dev (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Selecting previously unselected package libgcc-14-dev:amd64.
+Preparing to unpack .../libgcc-14-dev_14.2.0-4ubuntu2~24.04.1_amd64.deb ...
+Unpacking libgcc-14-dev:amd64 (14.2.0-4ubuntu2~24.04.1) ...
+Selecting previously unselected package libstdc++-14-dev:amd64.
+Preparing to unpack .../libstdc++-14-dev_14.2.0-4ubuntu2~24.04.1_amd64.deb ...
+Unpacking libstdc++-14-dev:amd64 (14.2.0-4ubuntu2~24.04.1) ...
+Setting up libclang-20-dev (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up clang-format-20 (1:20.1.8~++20250804090239+87f0227cb601-1~exp1~20250804210352.139) ...
+Setting up libgcc-14-dev:amd64 (14.2.0-4ubuntu2~24.04.1) ...
+Setting up libstdc++-14-dev:amd64 (14.2.0-4ubuntu2~24.04.1) ...
+ok        Ubuntu: 24.04
+ok        architecture: x86_64
+ok        clang-20 (compiles the analyzed sources): 20.1.8
+ok        LLVM libraries: 20.1.8
+ok        libstdc++ clang-20 selects: 14
+ok        g++ (builds the project): 13.3.0
+ok        cmake: 3.28.3
+ok        ninja: 1.11.1
+ok        clang-format-20: 20.1.8
+ok        python (/opt/cta-venv): 3.12.3
+ok        pytest (/opt/cta-venv): 9.2.0
+cores: 4, memory: 16 GB
