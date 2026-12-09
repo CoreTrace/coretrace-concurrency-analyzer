@@ -1,0 +1,46 @@
+Internal ctest changing into directory: /tmp/cta/build-gcc
+Test project /tmp/cta/build-gcc
+      Start 13: coretrace_concurrency_analysis_tests_shard_8
+      Start 10: coretrace_concurrency_analysis_tests_shard_5
+      Start  6: coretrace_concurrency_analysis_tests_shard_1
+      Start  7: coretrace_concurrency_analysis_tests_shard_2
+ 1/20 Test  #6: coretrace_concurrency_analysis_tests_shard_1 ...................   Passed   56.00 sec
+      Start 12: coretrace_concurrency_analysis_tests_shard_7
+ 2/20 Test  #7: coretrace_concurrency_analysis_tests_shard_2 ...................   Passed   58.57 sec
+      Start 16: coretrace_concurrency_analysis_tests_shard_11
+ 3/20 Test #10: coretrace_concurrency_analysis_tests_shard_5 ...................   Passed   60.77 sec
+      Start  5: coretrace_concurrency_analysis_tests_shard_0
+ 4/20 Test #13: coretrace_concurrency_analysis_tests_shard_8 ...................   Passed   60.95 sec
+      Start 15: coretrace_concurrency_analysis_tests_shard_10
+ 5/20 Test #15: coretrace_concurrency_analysis_tests_shard_10 ..................   Passed   47.38 sec
+      Start  9: coretrace_concurrency_analysis_tests_shard_4
+ 6/20 Test #12: coretrace_concurrency_analysis_tests_shard_7 ...................   Passed   53.00 sec
+      Start  8: coretrace_concurrency_analysis_tests_shard_3
+ 7/20 Test  #5: coretrace_concurrency_analysis_tests_shard_0 ...................   Passed   49.74 sec
+      Start 11: coretrace_concurrency_analysis_tests_shard_6
+ 8/20 Test #16: coretrace_concurrency_analysis_tests_shard_11 ..................   Passed   55.83 sec
+      Start 14: coretrace_concurrency_analysis_tests_shard_9
+ 9/20 Test  #8: coretrace_concurrency_analysis_tests_shard_3 ...................   Passed   49.56 sec
+      Start 18: coretrace_concurrency_cross_tu_tests
+10/20 Test  #9: coretrace_concurrency_analysis_tests_shard_4 ...................   Passed   51.82 sec
+      Start 19: coretrace_concurrency_cli_cpp_tests
+11/20 Test #14: coretrace_concurrency_analysis_tests_shard_9 ...................   Passed   46.40 sec
+      Start 20: coretrace_concurrency_human_output_golden_tests
+12/20 Test #20: coretrace_concurrency_human_output_golden_tests ................   Passed    0.31 sec
+      Start  1: coretrace_concurrency_arch_tests
+13/20 Test  #1: coretrace_concurrency_arch_tests ...............................   Passed    0.04 sec
+      Start 17: coretrace_concurrency_analysis_tests_refuse_shard_past_count
+14/20 Test #17: coretrace_concurrency_analysis_tests_refuse_shard_past_count ...   Passed    0.02 sec
+      Start  3: coretrace_concurrency_ir_cache_tests
+15/20 Test  #3: coretrace_concurrency_ir_cache_tests ...........................   Passed    0.01 sec
+      Start  2: coretrace_concurrency_compdb_tests
+16/20 Test  #2: coretrace_concurrency_compdb_tests .............................   Passed    0.01 sec
+      Start  4: coretrace_concurrency_error_tests
+17/20 Test  #4: coretrace_concurrency_error_tests ..............................   Passed    0.00 sec
+18/20 Test #11: coretrace_concurrency_analysis_tests_shard_6 ...................   Passed   51.97 sec
+19/20 Test #19: coretrace_concurrency_cli_cpp_tests ............................   Passed   12.11 sec
+20/20 Test #18: coretrace_concurrency_cross_tu_tests ...........................   Passed   30.94 sec
+
+100% tests passed, 0 tests failed out of 20
+
+Total Test time (real) = 189.52 sec
