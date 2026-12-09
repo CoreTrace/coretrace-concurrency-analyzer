@@ -1,0 +1,5 @@
+KILLED        z18-later-writes-ignored: 92% tests passed, 1 tests failed out of 13
+KILLED        z20-calls-never-write: 92% tests passed, 1 tests failed out of 13
+KILLED        z24-two-held-offsets-kept: 92% tests passed, 1 tests failed out of 13
+SURVIVED      z26-address-read-as-aggregate-followed: 100% tests passed, 0 tests failed out of 13
+tree rebuilt unmutated
