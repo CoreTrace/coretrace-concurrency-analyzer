@@ -1273,6 +1273,83 @@ define void @volatile_start() {
         return ok;
     }
 
+    /// The proof that a static task's self field holds the task's own address, asked directly:
+    /// a function that may run again finds in the field, before its own store, the address an
+    /// earlier run left there, and a write through that copy is a write of the field (#241).
+    bool testOwnAddressOfAStaticTaskCountsWhatAnEarlierRunLeft()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@redirected = internal global %struct.Task zeroinitializer
+@kept = internal global %struct.Task zeroinitializer
+@other = internal global %struct.Task zeroinitializer
+
+define void @redirecting() {
+  %previous = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @redirected, i32 0, i32 2)
+  store ptr @redirected, ptr getelementptr inbounds (%struct.Task, ptr @redirected, i32 0, i32 2)
+  %field = getelementptr inbounds %struct.Task, ptr %previous, i32 0, i32 2
+  store ptr @other, ptr %field
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @redirected, i32 0, i32 2)
+  ret void
+}
+
+define i1 @keeping() {
+  %previous = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @kept, i32 0, i32 2)
+  %none = icmp eq ptr %previous, null
+  store ptr @kept, ptr getelementptr inbounds (%struct.Task, ptr @kept, i32 0, i32 2)
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @kept, i32 0, i32 2)
+  ret i1 %none
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr,
+                        "the module of two static tasks parses: " + error.message))
+            return false;
+
+        // The read asked about is the last load of each function.
+        const auto readIn = [&](llvm::StringRef name) -> const llvm::Instruction*
+        {
+            const llvm::Function* function = module->getFunction(name);
+            if (function == nullptr)
+                return nullptr;
+            const llvm::Instruction* read = nullptr;
+            for (const llvm::Instruction& instruction : llvm::instructions(*function))
+                if (llvm::isa<llvm::LoadInst>(instruction))
+                    read = &instruction;
+            return read;
+        };
+        const llvm::GlobalVariable* redirected =
+            module->getGlobalVariable("redirected", /*AllowInternal=*/true);
+        const llvm::GlobalVariable* kept =
+            module->getGlobalVariable("kept", /*AllowInternal=*/true);
+        const llvm::Instruction* redirectedRead = readIn("redirecting");
+        const llvm::Instruction* keptRead = readIn("keeping");
+        if (!assertTrue(redirected != nullptr && kept != nullptr && redirectedRead != nullptr &&
+                            keptRead != nullptr,
+                        "each function reads its task's self field"))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        constexpr std::int64_t kSelfField = 16;
+        constexpr std::uint64_t kPointerSize = 8;
+        bool ok = assertTrue(
+            !analysis::ownAddressRead(*redirected, kSelfField, kPointerSize, *redirectedRead,
+                                      footprints)
+                 .has_value(),
+            "a write through the copy an earlier run may have left in the field leaves it unknown");
+        ok = assertTrue(analysis::ownAddressRead(*kept, kSelfField, kPointerSize, *keptRead,
+                                                 footprints) == std::optional<std::int64_t>(0),
+                        "a copy only compared leaves the field holding the task's own address") &&
+             ok;
+        return ok;
+    }
+
     /// What a function is summarised as joining (#195): a handle at a constant offset into the
     /// object a parameter points to is an entry of its own, offsets compose through the helpers a
     /// function calls, and a recursion stepping its parameter's offset stays bounded.
@@ -8424,6 +8501,7 @@ int main(int argc, char** argv)
         testArgumentEffectsTellWritesFromKeeping,
         testLocksInHandleStorageLeaveTheHandleOnlyWhenTyped,
         testTwoReadsOfOneCellAreOneObjectOnlyWhenPlain,
+        testOwnAddressOfAStaticTaskCountsWhatAnEarlierRunLeft,
         testClassDataRaceReportsGlobalCounter,
         testSharedObjectByRefReportsGlobalCounter,
         testMutexProtectedFixtureHasNoDiagnostics,
