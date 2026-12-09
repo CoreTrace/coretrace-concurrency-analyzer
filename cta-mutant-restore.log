@@ -1,0 +1,9 @@
+[1/9] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/thread_completion_analysis.cpp.o
+[2/9] Linking CXX static library libcoretrace_concurrency_analyzer_lib.a
+[3/9] Linking CXX executable coretrace_concurrency_compdb_tests
+[4/9] Linking CXX executable coretrace_concurrency_ir_cache_tests
+[5/9] Linking CXX executable coretrace_concurrency_error_tests
+[6/9] Linking CXX executable coretrace_concurrency_arch_tests
+[7/9] Linking CXX executable coretrace_concurrency_analyzer
+[8/9] Linking CXX executable coretrace_concurrency_analysis_tests
+[9/9] Linking CXX executable coretrace_concurrency_cross_tu_tests
