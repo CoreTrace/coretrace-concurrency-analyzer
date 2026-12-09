@@ -1,0 +1,10 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -583,7 +583,6 @@
+                                 written(*transfer, at, bytes);
+                                 continue;
+                             }
+-                            copiedOut.emplace_back(at, bytes);
+                             continue;
+                         }
+                         const CallKind kind = footprints.classifier().classify(*call);

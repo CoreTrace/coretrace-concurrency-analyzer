@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -595,8 +595,7 @@
+                             written(*call, at, handleSize(*use.get(), layout).value_or(kUnbounded));
+                             continue;
+                         }
+-                        if (!at.has_value() ||
+-                            callMayWriteBytes(*call, use, at, slot, size, footprints))
++                        if (!at.has_value())
+                             return std::nullopt;
+                         const Published by = publishedBy(*call, use, *at, footprints);
+                         published.anywhere = published.anywhere || by.anywhere;

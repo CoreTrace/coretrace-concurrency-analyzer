@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -598,7 +598,7 @@
+                         if (!at.has_value() ||
+                             callMayWriteBytes(*call, use, at, slot, size, footprints))
+                             return std::nullopt;
+-                        const Published by = publishedBy(*call, use, *at, footprints);
++                        const Published by{};
+                         published.anywhere = published.anywhere || by.anywhere;
+                         published.ranges.insert(published.ranges.end(), by.ranges.begin(),
+                                                 by.ranges.end());

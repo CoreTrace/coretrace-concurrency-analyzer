@@ -1,0 +1,10 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -592,7 +592,6 @@
+                             continue;
+                         if (kind == CallKind::PThreadCreate && operand == 0)
+                         {
+-                            written(*call, at, handleSize(*use.get(), layout).value_or(kUnbounded));
+                             continue;
+                         }
+                         if (!at.has_value() ||
