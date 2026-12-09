@@ -6329,6 +6329,24 @@ namespace ctrace::concurrency::internal::analysis
             return aside;
         }
 
+        /// The places the thread running `entry` may write by other ways than the pointers its
+        /// creation hands it: those `placesWrittenAside` finds when this unit holds the entry's
+        /// code; when it holds a declaration only, what the units defining it tell in a project,
+        /// as for a function the thread calls. Unknown code otherwise, as for an entry no call
+        /// names or one another unit may replace.
+        WrittenAside writtenAsideByEntry(const llvm::Function* entry, const llvm::Module& module,
+                                         ParameterFootprints& footprints,
+                                         const GlobalAddressKeeping* globals)
+        {
+            if (entry == nullptr || entry->isInterposable())
+                return WrittenAside{.runsUnknownCode = true};
+            if (!entry->isDeclaration())
+                return placesWrittenAside(*entry, footprints, globals);
+            WrittenAside aside;
+            aside.runsUnknownCode = !writtenElsewhereIsKnown(*entry, module, globals, aside.places);
+            return aside;
+        }
+
         /// Answers, for the handle `size` bytes long at `handle`, the questions the places
         /// `aside` writes ask, and whether code without a body here may reach it, into `verdict`.
         void answerAside(const PlacedPointer& handle, std::optional<std::uint64_t> size,
@@ -6858,19 +6876,15 @@ namespace ctrace::concurrency::internal::analysis
         // The thread may reach its handle by other ways than what it is handed: a global it
         // writes, a pointer it reads from memory, one a function it calls is handed. Each such
         // place is judged against the handle's storage the same way. Code without a body here,
-        // its entry's or that of a function it calls, may write whatever another unit reaches.
+        // its entry's or that of a function it calls, may write whatever another unit reaches,
+        // unless the units defining it tell what it writes.
         // ponytail: a std::thread's callable is not walked here, as before; its writes aside
         // and the code without a body it runs are left to a change of their own.
         const PlacedPointer handlePlaced{.base = handlePlace->first, .offset = handlePlace->second};
-        const bool runsUnknownCode =
-            kind == CallKind::PThreadCreate &&
-            (entry == nullptr || entry->isDeclaration() || entry->isInterposable());
-        if (!verdict.always && kind == CallKind::PThreadCreate && !runsUnknownCode)
-            answerAside(handlePlaced, size, placesWrittenAside(*entry, footprints, globals), layout,
-                        footprints, globals, verdict);
-        else if (!verdict.always && runsUnknownCode)
-            answerAside(handlePlaced, size, WrittenAside{.runsUnknownCode = true}, layout,
-                        footprints, globals, verdict);
+        if (!verdict.always && kind == CallKind::PThreadCreate)
+            answerAside(handlePlaced, size,
+                        writtenAsideByEntry(entry, *creation.getModule(), footprints, globals),
+                        layout, footprints, globals, verdict);
         if (verdict.always)
             verdict.ifCallersAlias.clear();
         return verdict;
