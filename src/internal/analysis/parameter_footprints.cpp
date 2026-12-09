@@ -281,11 +281,13 @@ namespace ctrace::concurrency::internal::analysis
                             touchWhole(footprint_.unshown, kind);
                     }
                     footprint_.handedOn = footprint_.handedOn || callee.handedOn;
+                    footprint_.publishes = footprint_.publishes || callee.publishes;
                     return;
                 }
 
                 const std::int64_t shift = root->region.byteOffset;
                 footprint_.handedOn = footprint_.handedOn || callee.handedOn;
+                footprint_.publishes = footprint_.publishes || callee.publishes;
                 for (const ParameterFootprint::Range& range : callee.all.reads)
                 {
                     addRange(footprint_.all, AccessKind::Read,
@@ -353,6 +355,7 @@ namespace ctrace::concurrency::internal::analysis
                         escape();
                         break;
                     }
+                    footprint_.publishes = true;
                 }
                 for (ParameterFootprint::Extent* extent : {&footprint_.all, &footprint_.unshown})
                 {

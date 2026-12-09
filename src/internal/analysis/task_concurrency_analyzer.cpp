@@ -1402,7 +1402,7 @@ namespace ctrace::concurrency::internal::analysis
                     handleKept ? std::optional(spawn.handleGroupId) : spawnHandle(function, spawn);
                 if (handle.has_value())
                     kills.byHandle = joinsOf(function, *handle);
-                else if (!mayRewriteOwnHandle(spawn))
+                else if (!mayReplaceHandle(spawn))
                 {
                     // In place, a join ends the thread as long as its storage holds no other.
                     for (const JoinSite& join : sitesOf(function).joins)
@@ -2079,7 +2079,7 @@ namespace ctrace::concurrency::internal::analysis
                                                                  const SpawnSite& spawn) const
             {
                 if (!isNameableHandle(spawn.handleGroupId) ||
-                    ambiguousIn(function, spawn.handleGroupId) || mayRewriteOwnHandle(spawn))
+                    ambiguousIn(function, spawn.handleGroupId) || mayReplaceHandle(spawn))
                 {
                     return std::nullopt;
                 }
@@ -2100,7 +2100,7 @@ namespace ctrace::concurrency::internal::analysis
             {
                 if (std::optional<std::string> handle = spawnHandle(function, spawn))
                     return handle;
-                if (!isNameableHandle(spawn.handleGroupId) || mayRewriteOwnHandle(spawn))
+                if (!isNameableHandle(spawn.handleGroupId) || mayReplaceHandle(spawn))
                     return std::nullopt;
                 const auto* creation = llvm::dyn_cast<llvm::CallBase>(spawn.instruction);
                 const auto completion =
@@ -2200,6 +2200,233 @@ namespace ctrace::concurrency::internal::analysis
                     }
                 }
                 return ownHandleRewrites_.emplace(creation, std::move(rewrite)).first->second;
+            }
+
+            /// Whether the handle `spawn` fills may hold another thread when one of its joins
+            /// runs: the thread it starts may replace it, or, once that thread publishes a pointer
+            /// in the object it is handed, another thread may, as `othersMayReplaceHandle` tells.
+            [[nodiscard]] bool mayReplaceHandle(const SpawnSite& spawn) const
+            {
+                return mayRewriteOwnHandle(spawn) || othersMayReplaceHandle(spawn);
+            }
+
+            /// Whether a thread other than those `spawn` starts may write the bytes of their
+            /// handle, once the thread `spawn` starts publishes a pointer in the object it is
+            /// handed, as `ParameterFootprint::publishes` tells: whoever follows that copy may
+            /// replace the handle, and a join of it then waits for whatever thread is installed
+            /// there. Another thread this unit starts may, as `mayRewriteOwnHandle` judges a
+            /// thread's own handle: through what its creation hands it, the places it writes
+            /// aside or code without a body here. A creation in the function making `spawn` is
+            /// judged in that frame; one elsewhere, through the objects both pointers lead to.
+            /// Which thread runs first is not asked. A thread that publishes nothing is judged on
+            /// its own, as before, and the threads code this unit does not see starts are not
+            /// judged, alone or in a project.
+            [[nodiscard]] bool othersMayReplaceHandle(const SpawnSite& spawn) const
+            {
+                const auto* creation = llvm::dyn_cast<llvm::CallBase>(spawn.instruction);
+                if (creation == nullptr || creation->arg_empty())
+                    return false;
+                if (const auto known = othersReplaceHandle_.find(creation);
+                    known != othersReplaceHandle_.end())
+                    return known->second;
+                bool may = false;
+                if (!publishes(spawn))
+                {
+                    othersReplaceHandle_.emplace(creation, may);
+                    return may;
+                }
+                for (const auto& [starting, data] : functions_)
+                {
+                    for (const SpawnSite& other : sitesOf(*starting).spawns)
+                    {
+                        if (other.instruction != spawn.instruction &&
+                            otherMayWriteHandle(*creation, *starting, other))
+                            may = true;
+                    }
+                }
+                // So may the function making the creation and the ones running it, which run on
+                // beside the thread: what they write aside, through a pointer read from memory
+                // above all, may be the handle the copy leads to.
+                constexpr unsigned kThreadArgumentOperand = 3;
+                const llvm::Function& function = *creation->getFunction();
+                const auto callsInto = [this](const llvm::Function& called)
+                { return callsIntoInSight(called); };
+                for (const llvm::Function* runner : runsBeside(function))
+                {
+                    if (may || creation->arg_size() <= kThreadArgumentOperand)
+                        break;
+                    const OwnHandleRewrite verdict = handleWrittenAsideBy(
+                        *creation->getArgOperand(0), *runner,
+                        *creation->getArgOperand(kThreadArgumentOperand), callsInto, footprints_,
+                        globalsFor(/*openWorld=*/false));
+                    may = verdict.always || someCallMakesAlias(function, verdict.ifCallersAlias, 0);
+                }
+                othersReplaceHandle_.emplace(creation, may);
+                return may;
+            }
+
+            /// `function` and the functions of this unit that may run it, through a call or as a
+            /// thread's entry: the code running on beside a thread `function` starts.
+            [[nodiscard]] std::vector<const llvm::Function*>
+            runsBeside(const llvm::Function& function) const
+            {
+                std::vector<const llvm::Function*> runners{&function};
+                std::set<const llvm::Function*> seen{&function};
+                for (std::size_t index = 0; index < runners.size(); ++index)
+                {
+                    const std::optional<std::vector<CallInto>> calls =
+                        callsIntoInSight(*runners[index]);
+                    if (!calls.has_value())
+                        continue;
+                    for (const CallInto& into : *calls)
+                    {
+                        if (seen.insert(into.call->getFunction()).second)
+                            runners.push_back(into.call->getFunction());
+                    }
+                }
+                return runners;
+            }
+
+            /// Whether the thread `spawn` starts, on some entry it may run, publishes a pointer in
+            /// the object a pthread_create hands it.
+            [[nodiscard]] bool publishes(const SpawnSite& spawn) const
+            {
+                const auto* creation = llvm::dyn_cast<llvm::CallBase>(spawn.instruction);
+                if (creation == nullptr ||
+                    classifier_.classify(*creation) != CallKind::PThreadCreate)
+                    return false;
+                std::vector<const llvm::Function*> entries{entryNamedBy(*creation)};
+                if (isParameterEntry(spawn.entryFunctionId))
+                {
+                    const std::optional<std::vector<const llvm::Function*>> settled =
+                        settledEntries(spawn.entryFunctionId, functionId(*creation->getFunction()));
+                    entries = settled.value_or(std::vector<const llvm::Function*>{});
+                }
+                for (const llvm::Function* entry : entries)
+                {
+                    if (entry != nullptr && !entry->isDeclaration() && !entry->arg_empty() &&
+                        footprints_.of(*entry, 0).publishes)
+                        return true;
+                }
+                return false;
+            }
+
+            /// Whether the thread `other` starts in `starting` may write the bytes of the handle
+            /// `creation` fills, for each entry it may run, an unknown one running code without a
+            /// body here.
+            [[nodiscard]] bool otherMayWriteHandle(const llvm::CallBase& creation,
+                                                   const llvm::Function& starting,
+                                                   const SpawnSite& other) const
+            {
+                const auto* starts = llvm::dyn_cast<llvm::CallBase>(other.instruction);
+                if (starts == nullptr)
+                    return true;
+                const CallKind kind = classifier_.classify(*starts);
+                std::vector<const llvm::Function*> entries{nullptr};
+                if (!isParameterEntry(other.entryFunctionId))
+                    entries = {entryNamedBy(*starts)};
+                else if (const std::optional<std::vector<const llvm::Function*>> settled =
+                             settledEntries(other.entryFunctionId, functionId(starting));
+                         settled.has_value() && !settled->empty())
+                    entries = *settled;
+                const llvm::Function& function = *creation.getFunction();
+                const bool inFrame = &starting == &function;
+                for (const llvm::Function* entry : entries)
+                {
+                    const OwnHandleRewrite verdict =
+                        handleRewriteBy(*creation.getArgOperand(0), *starts, kind, entry, inFrame,
+                                        footprints_, globalsFor(/*openWorld=*/false));
+                    if (verdict.always || someCallMakesAlias(function, verdict.ifCallersAlias, 0) ||
+                        (!inFrame && handsPointerReachingHandle(creation, *starts, kind, entry)))
+                        return true;
+                }
+                return false;
+            }
+
+            /// Whether `starts`, in another function than `creation`, hands the thread it starts
+            /// on `entry` a pointer that may lead to the bytes of the handle `creation` fills, and
+            /// the thread may write through it: both pointers are followed to the objects every
+            /// frame names, a place unknown on either side counting as one that may.
+            [[nodiscard]] bool handsPointerReachingHandle(const llvm::CallBase& creation,
+                                                          const llvm::CallBase& starts,
+                                                          CallKind kind,
+                                                          const llvm::Function* entry) const
+            {
+                constexpr unsigned kRoutineOperand = 2;
+                constexpr unsigned kThreadArgumentOperand = 3;
+                const llvm::DataLayout& layout = creation.getModule()->getDataLayout();
+                const auto callsInto = [this](const llvm::Function& function)
+                { return callsIntoInSight(function); };
+                const llvm::Value& handle = *creation.getArgOperand(0);
+                const auto handleRoots = rootedPlaces(handle, 0, callsInto, layout);
+                const std::optional<std::uint64_t> size = handleBytes(handle, layout);
+                for (const llvm::Use& argument : starts.args())
+                {
+                    const unsigned operand = starts.getArgOperandNo(&argument);
+                    if (operand == 0 || !argument.get()->getType()->isPointerTy() ||
+                        isThreadAttributes(kind, operand) ||
+                        (kind == CallKind::PThreadCreate && operand == kRoutineOperand))
+                        continue;
+                    const bool known = kind == CallKind::PThreadCreate &&
+                                       operand == kThreadArgumentOperand && entry != nullptr &&
+                                       !entry->isDeclaration() && !entry->isInterposable();
+                    if (known && !writesThroughParameter(*entry))
+                        continue;
+                    const auto handedRoots = rootedPlaces(*argument.get(), 0, callsInto, layout);
+                    if (!handleRoots.has_value() || !handedRoots.has_value())
+                        return true;
+                    for (const RootedPlace& place : *handleRoots)
+                    {
+                        for (const RootedPlace& handed : *handedRoots)
+                        {
+                            if (!rootedPlacesMayOverlap(place, size, handed, std::nullopt,
+                                                        classifier_, globalsFor(false)))
+                                continue;
+                            // In one object at known places, what the thread writes past the
+                            // pointer it is handed tells whether it reaches the handle's bytes.
+                            if (known && place.object != nullptr && place.object == handed.object &&
+                                place.offset.has_value() && handed.offset.has_value() &&
+                                size.has_value() &&
+                                !writesBytes(footprints_.of(*entry, 0),
+                                             *place.offset - *handed.offset, *size))
+                                continue;
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+
+            /// Whether a thread whose entry does `footprint` through the pointer it is handed may
+            /// write some of the `size` bytes `offset` bytes past that pointer.
+            [[nodiscard]] static bool writesBytes(const ParameterFootprint& footprint,
+                                                  std::int64_t offset, std::uint64_t size)
+            {
+                if (footprint.all.writesWholeObject || footprint.handedOn ||
+                    footprint.locks.wholeObject)
+                    return true;
+                const std::int64_t end = offset + static_cast<std::int64_t>(size);
+                for (const auto* written : {&footprint.all.writes, &footprint.locks.ranges})
+                {
+                    for (const ParameterFootprint::Range& range : *written)
+                    {
+                        if (range.begin < end && offset < range.end)
+                            return true;
+                    }
+                }
+                return false;
+            }
+
+            /// Whether the thread running `entry` writes anything through the pointer it is
+            /// handed: a write its footprint places or not, a lock it takes there, or the object
+            /// handed on to something that may write it.
+            [[nodiscard]] bool writesThroughParameter(const llvm::Function& entry) const
+            {
+                if (entry.arg_empty())
+                    return true;
+                const ParameterFootprint footprint = footprints_.of(entry, 0);
+                return footprint.all.writesAnything() || footprint.handedOn ||
+                       footprint.locks.wholeObject || !footprint.locks.ranges.empty();
             }
 
             /// Whether some call of `function` the runs this analysis follows make answers yes to
@@ -2767,7 +2994,7 @@ namespace ctrace::concurrency::internal::analysis
                 {
                     const SpawnSite& spawn = functions_.at(functionOf(site.calleeFunctionId))
                                                  .sites.spawns[*instance.settledAtCall];
-                    named = !mayRewriteOwnHandleAt(spawn, site);
+                    named = !othersMayReplaceHandle(spawn) && !mayRewriteOwnHandleAt(spawn, site);
                     if (named && instance.leavesOnlyRewritten)
                         return std::nullopt;
                 }
@@ -2932,6 +3159,7 @@ namespace ctrace::concurrency::internal::analysis
             mutable std::unordered_map<const llvm::Instruction*, bool> rewritesOwnHandle_;
             mutable std::unordered_map<const llvm::Instruction*, OwnHandleRewrite>
                 ownHandleRewrites_;
+            mutable std::unordered_map<const llvm::Instruction*, bool> othersReplaceHandle_;
             mutable std::unordered_set<const llvm::Function*> judgedFromTheirCalls_;
             /// The questions `someCallMakesAlias` is answering, each with the function asked.
             mutable std::set<AskedQuestion> asking_;

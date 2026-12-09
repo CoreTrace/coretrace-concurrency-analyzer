@@ -6088,9 +6088,27 @@ define void @volatile_start() {
                      "data_race_thread_copying_pointer_within_next_task_no_fp.c",
              .intent = "a pointer read out of the tasks and put back in them hands them to no one"},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_publishing_pointer_within_its_object_peer_swaps_handles_race.c",
+             .intent = "a peer replacing the handle through a pointer the thread published in its "
+                       "object",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_publishing_pointer_through_helper_peer_swaps_handles_race.c",
+             .intent = "so does one replacing it through a pointer a helper of the thread published",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_publishing_pointer_peer_started_by_helper_swaps_handles_"
+                     "race.c",
+             .intent = "so does a peer another function starts",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_thread_publishing_pointer_peer_started_by_helper_writes_other_"
                      "field_no_fp.c",
              .intent = "a peer another function starts writing another field leaves the handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_swapping_handle_through_pointer_its_thread_published_race.c",
+             .intent = "the creator replacing the handle through a pointer its thread published",
+             .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_thread_moving_neighbours_spare_into_its_handle_without_lock_no_fp.c",
              .intent = "a handle moved within the tasks without the lock, no other thread writing "

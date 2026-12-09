@@ -66,6 +66,11 @@ namespace ctrace::concurrency::internal::analysis
         /// it fills or passes by value, a lock `locks` places or the attributes it starts a thread
         /// with, a function that may keep its address, or an escape.
         bool handedOn = false;
+        /// Whether the function puts back in the object a pointer it read out of what the object
+        /// leads to. That hands the object on to no one who could not read it already, but leaves
+        /// one more copy where whoever reaches the object may read it: one who follows it there
+        /// may write anything it leads to, the object included.
+        bool publishes = false;
     };
 
     /// Footprints of the functions a module defines, computed on demand and kept for the module.

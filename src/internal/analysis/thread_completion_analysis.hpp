@@ -299,6 +299,17 @@ namespace ctrace::concurrency::internal::analysis
                        ParameterFootprints& footprints,
                        const GlobalAddressKeeping* globals = nullptr);
 
+    /// Whether the thread `creation` starts on `entry` may write the bytes of `handle`, a handle
+    /// another creation fills, judged as `ownHandleRewriteBy` judges a thread's own: through the
+    /// places it writes aside and the code without a body here it runs, and, with
+    /// `handedInFrame`, through the pointers `creation` hands it, which then lie in the frame of
+    /// the function `handle` is formed in. Without it, those pointers are left to the caller.
+    [[nodiscard]] OwnHandleRewrite handleRewriteBy(const llvm::Value& handle,
+                                                   const llvm::CallBase& creation, CallKind kind,
+                                                   const llvm::Function* entry, bool handedInFrame,
+                                                   ParameterFootprints& footprints,
+                                                   const GlobalAddressKeeping* globals = nullptr);
+
     /// What `call` answers to `question`, asked of `callee`, the function it runs: the question
     /// again with what the call passes for each parameter, in the frame of the function making
     /// the call, `dominators` being that function's. A pointer read from a parameter's object
@@ -358,6 +369,18 @@ namespace ctrace::concurrency::internal::analysis
     [[nodiscard]] std::optional<std::vector<RootedPlace>>
     rootedPlaces(const llvm::Value& pointer, std::int64_t offset, CallsInto callsInto,
                  const llvm::DataLayout& layout);
+
+    /// Whether the code `function` runs, itself and through the functions it calls, may write the
+    /// bytes of `handle` through a pointer read out of memory `object` leads to, as a copy a
+    /// thread leaves in its object may be: a place past such a pointer, at any step of its way,
+    /// that it writes aside, or code without a body here. Both pointers are followed to the
+    /// objects every frame names through `callsInto`. The threads `function` starts are not
+    /// walked, nor the handles its creations fill: those are judged on their own.
+    [[nodiscard]] OwnHandleRewrite
+    handleWrittenAsideBy(const llvm::Value& handle, const llvm::Function& function,
+                         const llvm::Value& object, CallsInto callsInto,
+                         ParameterFootprints& footprints,
+                         const GlobalAddressKeeping* globals = nullptr);
 
     /// Whether `firstSize` bytes at `first` and `secondSize` bytes at `second` may overlap, a
     /// size unknown covering the rest of the object. Two identified objects are distinct; a

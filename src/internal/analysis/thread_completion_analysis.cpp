@@ -5750,7 +5750,8 @@ namespace ctrace::concurrency::internal::analysis
         };
 
         DirectWritesAside directWritesAside(const llvm::Function& function,
-                                            ParameterFootprints& footprints)
+                                            ParameterFootprints& footprints,
+                                            bool walkThreads = true)
         {
             const ConcurrencySymbolClassifier& classifier = footprints.classifier();
             const llvm::DataLayout& layout = function.getParent()->getDataLayout();
@@ -5801,6 +5802,8 @@ namespace ctrace::concurrency::internal::analysis
                 if (call == nullptr || llvm::isa<llvm::IntrinsicInst>(call))
                     continue;
                 const CallKind kind = classifier.classify(*call);
+                if (!walkThreads && kind == CallKind::PThreadCreate)
+                    continue;
                 const llvm::Function* runs = nullptr;
                 if (kind == CallKind::PThreadCreate)
                     runs = entryNamedBy(*call);
@@ -5898,7 +5901,8 @@ namespace ctrace::concurrency::internal::analysis
         /// replace may also run as this unit has it: each is walked too.
         WrittenAside placesWrittenAside(const llvm::Function& entry,
                                         ParameterFootprints& footprints,
-                                        const GlobalAddressKeeping* globals)
+                                        const GlobalAddressKeeping* globals,
+                                        bool walkThreads = true)
         {
             WrittenAside aside;
             std::vector<const llvm::Function*> pending{&entry};
@@ -5910,7 +5914,8 @@ namespace ctrace::concurrency::internal::analysis
                 pending.pop_back();
                 if (!seen.insert(function).second)
                     continue;
-                const DirectWritesAside direct = directWritesAside(*function, footprints);
+                const DirectWritesAside direct =
+                    directWritesAside(*function, footprints, walkThreads);
                 aside.places.insert(aside.places.end(), direct.places.begin(), direct.places.end());
                 for (const llvm::Function* runs : direct.runs)
                 {
@@ -5930,6 +5935,30 @@ namespace ctrace::concurrency::internal::analysis
                 }
             }
             return aside;
+        }
+
+        /// Answers, for the handle `size` bytes long at `handle`, the questions the places
+        /// `aside` writes ask, and whether code without a body here may reach it, into `verdict`.
+        void answerAside(const PlacedPointer& handle, std::optional<std::uint64_t> size,
+                         const WrittenAside& aside, const llvm::DataLayout& layout,
+                         ParameterFootprints& footprints, const GlobalAddressKeeping* globals,
+                         OwnHandleRewrite& verdict)
+        {
+            for (const PlaceWritten& written : aside.places)
+            {
+                answer(
+                    HandleAliasQuestion{.handle = handle,
+                                        .size = size,
+                                        .handed = PlacedPointer{.base = written.place, .offset = 0},
+                                        .entry = nullptr,
+                                        .written = written.bytes},
+                    layout, footprints, globals, verdict);
+                if (verdict.always)
+                    return;
+            }
+            if (aside.runsUnknownCode)
+                answer(HandleAliasQuestion{.handle = handle, .size = size, .byUnknownCode = true},
+                       layout, footprints, globals, verdict);
         }
     } // namespace
 
@@ -5970,10 +5999,18 @@ namespace ctrace::concurrency::internal::analysis
                                         ParameterFootprints& footprints,
                                         const GlobalAddressKeeping* globals)
     {
-        OwnHandleRewrite verdict;
         if (creation.arg_empty())
-            return verdict;
-        const llvm::Value& handle = *creation.getArgOperand(0);
+            return {};
+        return handleRewriteBy(*creation.getArgOperand(0), creation, kind, entry,
+                               /*handedInFrame=*/true, footprints, globals);
+    }
+
+    OwnHandleRewrite handleRewriteBy(const llvm::Value& handle, const llvm::CallBase& creation,
+                                     CallKind kind, const llvm::Function* entry, bool handedInFrame,
+                                     ParameterFootprints& footprints,
+                                     const GlobalAddressKeeping* globals)
+    {
+        OwnHandleRewrite verdict;
         const llvm::DataLayout& layout = creation.getModule()->getDataLayout();
         const auto handlePlace = constantOffsetFrom(handle, 0, layout);
         if (!handlePlace.has_value())
@@ -5982,7 +6019,10 @@ namespace ctrace::concurrency::internal::analysis
             return verdict;
         }
         const std::optional<std::uint64_t> size = handleSize(handle, layout);
-        for (const llvm::Use& argument : creation.args())
+        const auto handed = handedInFrame
+                                ? creation.args()
+                                : llvm::make_range(creation.arg_end(), creation.arg_end());
+        for (const llvm::Use& argument : handed)
         {
             constexpr unsigned kRoutineOperand = 2;
             constexpr unsigned kThreadArgumentOperand = 3;
@@ -6017,29 +6057,74 @@ namespace ctrace::concurrency::internal::analysis
         // ponytail: a std::thread's callable is not walked here, as before; its writes aside
         // and the code without a body it runs are left to a change of their own.
         const PlacedPointer handlePlaced{.base = handlePlace->first, .offset = handlePlace->second};
-        bool runsUnknownCode =
+        const bool runsUnknownCode =
             kind == CallKind::PThreadCreate &&
             (entry == nullptr || entry->isDeclaration() || entry->isInterposable());
         if (!verdict.always && kind == CallKind::PThreadCreate && !runsUnknownCode)
+            answerAside(handlePlaced, size, placesWrittenAside(*entry, footprints, globals), layout,
+                        footprints, globals, verdict);
+        else if (!verdict.always && runsUnknownCode)
+            answerAside(handlePlaced, size, WrittenAside{.runsUnknownCode = true}, layout,
+                        footprints, globals, verdict);
+        if (verdict.always)
+            verdict.ifCallersAlias.clear();
+        return verdict;
+    }
+
+    OwnHandleRewrite handleWrittenAsideBy(const llvm::Value& handle, const llvm::Function& function,
+                                          const llvm::Value& object, CallsInto callsInto,
+                                          ParameterFootprints& footprints,
+                                          const GlobalAddressKeeping* globals)
+    {
+        // How many pointers read in turn out of memory a place is followed through.
+        constexpr unsigned kMaxReadSteps = 8;
+        OwnHandleRewrite verdict;
+        const llvm::DataLayout& layout = function.getParent()->getDataLayout();
+        const auto handlePlace = constantOffsetFrom(handle, 0, layout);
+        if (!handlePlace.has_value())
         {
-            const WrittenAside aside = placesWrittenAside(*entry, footprints, globals);
-            runsUnknownCode = aside.runsUnknownCode;
-            for (const PlaceWritten& written : aside.places)
-            {
-                answer(
-                    HandleAliasQuestion{.handle = handlePlaced,
-                                        .size = size,
-                                        .handed = PlacedPointer{.base = written.place, .offset = 0},
-                                        .entry = nullptr,
-                                        .written = written.bytes},
-                    layout, footprints, globals, verdict);
-                if (verdict.always)
-                    break;
-            }
+            verdict.always = true;
+            return verdict;
         }
-        if (!verdict.always && runsUnknownCode)
-            answer(HandleAliasQuestion{.handle = handlePlaced, .size = size, .byUnknownCode = true},
-                   layout, footprints, globals, verdict);
+        const auto objectRoots = rootedPlaces(object, 0, callsInto, layout);
+        // Whether `place` lies past a pointer read out of memory `object` may lead to, at some
+        // step of its way: a copy the thread left there may be that pointer.
+        const auto pastReadOut = [&](const llvm::Value& place)
+        {
+            const llvm::Value* step = &place;
+            for (unsigned depth = 0; depth < kMaxReadSteps; ++depth)
+            {
+                const auto* read = llvm::dyn_cast<llvm::LoadInst>(
+                    llvm::getUnderlyingObject(step)->stripPointerCasts());
+                if (read == nullptr)
+                    return false;
+                const auto readRoots =
+                    rootedPlaces(*read->getPointerOperand(), 0, callsInto, layout);
+                if (!objectRoots.has_value() || !readRoots.has_value())
+                    return true;
+                for (const RootedPlace& root : *objectRoots)
+                {
+                    for (const RootedPlace& readAt : *readRoots)
+                    {
+                        if (rootedPlacesMayOverlap(root, std::nullopt, readAt, std::nullopt,
+                                                   footprints.classifier(), globals))
+                            return true;
+                    }
+                }
+                step = read->getPointerOperand();
+            }
+            return true;
+        };
+        const WrittenAside written =
+            placesWrittenAside(function, footprints, globals, /*walkThreads=*/false);
+        WrittenAside aside{.runsUnknownCode = written.runsUnknownCode};
+        for (const PlaceWritten& place : written.places)
+        {
+            if (pastReadOut(*place.place))
+                aside.places.push_back(place);
+        }
+        answerAside(PlacedPointer{.base = handlePlace->first, .offset = handlePlace->second},
+                    handleSize(handle, layout), aside, layout, footprints, globals, verdict);
         if (verdict.always)
             verdict.ifCallersAlias.clear();
         return verdict;
