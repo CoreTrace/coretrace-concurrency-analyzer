@@ -6116,6 +6116,10 @@ define void @volatile_start() {
                      "data_race_creator_handing_published_pointer_to_reading_thread_no_fp.c",
              .intent = "a peer started on the published pointer only reading through it"},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_started_into_handle_its_task_leads_to_no_fp.c",
+             .intent = "the creation filling the handle a pointer in the task leads to is no "
+                       "replacement"},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_swapping_handle_through_self_field_of_published_pointer_"
                      "race.c",
              .intent = "the creator replacing the handle through a pointer read through the "
