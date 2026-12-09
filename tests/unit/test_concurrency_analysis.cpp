@@ -6243,6 +6243,30 @@ define void @volatile_start() {
              .intent = "a copy of the task taken once it holds its own address redirects the start",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_on_one_path_race.c",
+             .intent = "the field pointed elsewhere on one path leads the start elsewhere",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_redirecting_self_field_on_one_path_race.c",
+             .intent = "a helper pointing the field elsewhere on one path leads the start "
+                       "elsewhere",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_keeping_own_address_on_one_path_race.c",
+             .intent = "the field keeping the task's address on one path only may lead the start "
+                       "elsewhere",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_keeping_own_address_through_choice_race.c",
+             .intent = "the field given the task's address through a choice may lead the start "
+                       "elsewhere",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_keeping_own_address_at_two_offsets_in_turn_race.c",
+             .intent = "the field given two addresses within the object in turn may lead the start "
+                       "elsewhere",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
              .intent = "the creator assigning the handle through what a call handed the published "
                        "pointer returns",
