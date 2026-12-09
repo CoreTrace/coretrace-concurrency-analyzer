@@ -37,6 +37,7 @@ namespace ctrace::concurrency::internal::analysis
     class LlvmFunctionAnalysisProvider;
     class ParameterFootprints;
     class ProgramSymbolIndex;
+    struct GlobalAddressKeeping;
 
     /// Where a join has certainly waited for its thread: after a `std::thread::join`, which
     /// throws otherwise, and after a `pthread_join` whose result is unused; on the branch taken
@@ -67,11 +68,12 @@ namespace ctrace::concurrency::internal::analysis
     /// The offset into `object`, a local of the function `read` is in or a static global, of
     /// the object's own address `read` finds `slot` bytes into it, `size` bytes long, when every
     /// write of those bytes that may come before `read` keeps that address there (#241).
-    /// Nothing when a write, a copy or a call that may change them goes unjudged.
-    [[nodiscard]] std::optional<std::int64_t> ownAddressRead(const llvm::Value& object,
-                                                             std::int64_t slot, std::uint64_t size,
-                                                             const llvm::Instruction& read,
-                                                             ParameterFootprints& footprints);
+    /// Nothing when a write, a copy or a call that may change them goes unjudged. A static
+    /// global's bytes follow the order of a run only in the entry `globals` tells runs once.
+    [[nodiscard]] std::optional<std::int64_t>
+    ownAddressRead(const llvm::Value& object, std::int64_t slot, std::uint64_t size,
+                   const llvm::Instruction& read, ParameterFootprints& footprints,
+                   const GlobalAddressKeeping* globals = nullptr);
 
     /// The pointer one store left in the `size` bytes `offset` bytes into `object`, a local of
     /// the function making `call`, when `call` hands the local on. The local's address goes
@@ -273,7 +275,10 @@ namespace ctrace::concurrency::internal::analysis
     /// `judgedNotKept`, so that the unit can be analysed again once another one turns out to.
     /// What a function without a body here writes is read from `program`, which knows the units
     /// defining it; the functions it does not know yet are added to `judgedUnknownCode`, for the
-    /// same reason.
+    /// same reason. `entryRunningOnce` is the program's entry when it runs once as the unit sees
+    /// it, no call in sight naming it and no other unit of a project either: what it does to a
+    /// static global follows its own order within that run (#241). A unit analysed alone knows
+    /// nothing else.
     struct GlobalAddressKeeping
     {
         bool assumeKept = false;
@@ -281,6 +286,7 @@ namespace ctrace::concurrency::internal::analysis
         std::unordered_set<std::string>* judgedNotKept = nullptr;
         const ProgramSymbolIndex* program = nullptr;
         std::unordered_set<std::string>* judgedUnknownCode = nullptr;
+        const llvm::Function* entryRunningOnce = nullptr;
     };
 
     /// Whether the address of `global` goes, in this unit, where it can be read back from memory

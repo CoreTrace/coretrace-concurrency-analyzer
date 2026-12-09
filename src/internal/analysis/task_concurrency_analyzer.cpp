@@ -766,6 +766,8 @@ namespace ctrace::concurrency::internal::analysis
                 {
                     if (function.isDeclaration())
                         continue;
+                    if (runsOnce(function))
+                        globals_.entryRunningOnce = &function;
                     functionsById_.emplace(functionId(function), &function);
                     FunctionThreads& threads = functions_[&function];
                     threads.sites =
@@ -2264,15 +2266,24 @@ namespace ctrace::concurrency::internal::analysis
             }
 
             /// Whether `instruction` runs only before `creation`: both lie in the program's entry,
-            /// which runs once, as no call shows here and no other unit of a project names it, and
-            /// `runsOnlyBeforeCreation` holds of them in its run. Run alone, a unit takes its entry
-            /// for the program's, as everywhere else.
+            /// which runs once, and `runsOnlyBeforeCreation` holds of them in its run.
             [[nodiscard]] bool runsOnlyBefore(const llvm::Instruction& instruction,
                                               const llvm::CallBase& creation) const
             {
                 const llvm::Function& function = *creation.getFunction();
-                if (instruction.getFunction() != &function ||
-                    functionId(function) != kProgramEntryFunction)
+                if (instruction.getFunction() != &function || !runsOnce(function))
+                    return false;
+                return runsOnlyBeforeCreation(instruction, creation,
+                                              analyses_.getDominatorTree(function),
+                                              analyses_.getLoopInfo(function));
+            }
+
+            /// Whether `function` runs once: it is the program's entry, no call shows here and no
+            /// other unit of a project names it. Run alone, a unit takes its entry for the
+            /// program's, as everywhere else.
+            [[nodiscard]] bool runsOnce(const llvm::Function& function) const
+            {
+                if (functionId(function) != kProgramEntryFunction)
                     return false;
                 const std::optional<std::vector<CallInto>> calls = callsIntoInSight(function);
                 if (!calls.has_value() || !calls->empty() ||
@@ -2281,9 +2292,7 @@ namespace ctrace::concurrency::internal::analysis
                     return false;
                 // Taken from this unit alone: a unit of the project not yet known may call it.
                 judgedFromTheirCalls_.insert(&function);
-                return runsOnlyBeforeCreation(instruction, creation,
-                                              analyses_.getDominatorTree(function),
-                                              analyses_.getLoopInfo(function));
+                return true;
             }
 
             /// `function` and the functions of this unit that may run it, through a call or as a
@@ -2527,15 +2536,15 @@ namespace ctrace::concurrency::internal::analysis
             }
 
             /// What the judgment of an object's address knows of other units: nothing when the
-            /// unit is analysed alone, which takes its own code for the whole program; what the
-            /// program tells in a project; and, with `openWorld`, that another unit may keep the
-            /// address of any global it may name.
+            /// unit is analysed alone, which takes its own code for the whole program, but whether
+            /// its entry runs once; what the program tells in a project; and, with `openWorld`,
+            /// that another unit may keep the address of any global it may name.
             [[nodiscard]] const GlobalAddressKeeping* globalsFor(bool openWorld) const
             {
                 static constexpr GlobalAddressKeeping kAnyKept{.assumeKept = true};
                 if (openWorld)
                     return &kAnyKept;
-                return program_ != nullptr ? &globals_ : nullptr;
+                return &globals_;
             }
 
             /// Whether `call`, running `callee`, answers yes to one of `questions`, asked of the

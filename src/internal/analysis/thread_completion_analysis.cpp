@@ -437,7 +437,8 @@ namespace ctrace::concurrency::internal::analysis
         std::optional<std::int64_t>
         ownAddressHeldAt(const llvm::Value& object, std::int64_t slot, std::uint64_t size,
                          const llvm::Instruction& read, const llvm::DataLayout& layout,
-                         const llvm::DominatorTree& dominators, ParameterFootprints& footprints)
+                         const llvm::DominatorTree& dominators, ParameterFootprints& footprints,
+                         const GlobalAddressKeeping* globals)
         {
             constexpr std::uint64_t kUnbounded = std::numeric_limits<std::uint64_t>::max();
             const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(&object);
@@ -475,13 +476,18 @@ namespace ctrace::concurrency::internal::analysis
             // A local is this run's own: until a store keeps its address at `place`, or a call
             // puts a pointer back in it, those bytes hold something else, unless a call returning
             // twice runs earlier code again. A global keeps what an earlier run of the function,
-            // another function or another thread left there, whatever comes first in this run.
+            // another function or another thread left there, whatever comes first in this run;
+            // only the program's entry, when it runs once, has no earlier run, and its own code
+            // follows the order of that run as a local's does.
             const llvm::Function& home = *read.getFunction();
             const bool returnsTwice = home.callsFunctionThatReturnsTwice();
+            const bool runsOnce =
+                global != nullptr && globals != nullptr && globals->entryRunningOnce == &home;
             const auto mayRunBefore =
                 [&](const llvm::Instruction& earlier, const llvm::Instruction& at)
             {
-                return returnsTwice || global != nullptr ||
+                return returnsTwice || (global != nullptr && !runsOnce) ||
+                       earlier.getFunction() != &home || at.getFunction() != &home ||
                        llvm::isPotentiallyReachable(&earlier, &at, nullptr, &dominators);
             };
             const auto keptBefore = [&](std::int64_t place, const llvm::Instruction& at)
@@ -774,14 +780,21 @@ namespace ctrace::concurrency::internal::analysis
                         return std::nullopt;
             }
             const auto held = ownAt.find(slot);
-            if (held == ownAt.end() || !held->second.has_value() || ownStores.empty() ||
-                (global != nullptr && !otherWrites.empty()))
+            if (held == ownAt.end() || !held->second.has_value() || ownStores.empty())
                 return std::nullopt;
-            // Whatever else writes those bytes comes before every store of the address, and one
-            // such store comes ahead of the read on every path.
+            // A global's bytes written by another function, or by any function that may run
+            // again, may change at any time; only the entry running once orders its own writes.
+            if (global != nullptr && !otherWrites.empty() &&
+                (!runsOnce || llvm::any_of(otherWrites, [&](const llvm::Instruction* other)
+                                           { return other->getFunction() != &home; })))
+                return std::nullopt;
+            // Whatever else writes those bytes comes before every store of the address the
+            // function makes, and one such store comes ahead of the read on every path. A store
+            // of the address elsewhere, by another function or thread, writes the same address.
             for (const llvm::StoreInst* store : ownStores)
                 for (const llvm::Instruction* other : otherWrites)
-                    if (llvm::isPotentiallyReachable(store, other, nullptr, &dominators))
+                    if (store->getFunction() == &home &&
+                        llvm::isPotentiallyReachable(store, other, nullptr, &dominators))
                         return std::nullopt;
             if (std::none_of(ownStores.begin(), ownStores.end(),
                              [&](const llvm::StoreInst* store)
@@ -831,11 +844,12 @@ namespace ctrace::concurrency::internal::analysis
 
     std::optional<std::int64_t> ownAddressRead(const llvm::Value& object, std::int64_t slot,
                                                std::uint64_t size, const llvm::Instruction& read,
-                                               ParameterFootprints& footprints)
+                                               ParameterFootprints& footprints,
+                                               const GlobalAddressKeeping* globals)
     {
         const llvm::DominatorTree dominators(const_cast<llvm::Function&>(*read.getFunction()));
         return ownAddressHeldAt(object, slot, size, read, read.getModule()->getDataLayout(),
-                                dominators, footprints);
+                                dominators, footprints, globals);
     }
 
     std::optional<std::vector<JoinBefore>>
@@ -1794,7 +1808,7 @@ namespace ctrace::concurrency::internal::analysis
                 {
                     if (const std::optional<std::int64_t> held = ownAddressRead(
                             *place->first, place->second, layout.getTypeStoreSize(read->getType()),
-                            *read, *footprints))
+                            *read, *footprints, globals))
                         return PointerRoot{.object = place->first,
                                            .offset = root.offset.has_value()
                                                          ? std::optional(*root.offset + *held)
