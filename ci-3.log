@@ -1,0 +1,6 @@
+CMAKE_CXX_COMPILER:FILEPATH=/usr/bin/c++
+100% tests passed, 0 tests failed out of 20
+Total Test time (real) = 195.29 sec
+10 passed in 3.26s
+81bf28171165f9ecf5b3bc37ca2fa33326833acf1eb2afb0089c862d63f4669b  /tmp/cta/build-gcc/coretrace_concurrency_analyzer
+exit=0 seconds=209
