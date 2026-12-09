@@ -3570,6 +3570,40 @@ define void @volatile_start() {
                      "pthread_detached_attribute_no_missing_join.c",
              .intent = "PTHREAD_CREATE_DETACHED resolves the handle at creation"},
             {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_thread_detaching_itself_no_missing_join.c",
+             .intent = "a thread detaching itself resolves its handle"},
+            {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_thread_detaching_itself_through_helper_no_missing_join.c",
+             .intent = "a thread detaching itself through a helper it calls resolves its handle"},
+            {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_thread_detaching_saved_identifier_no_missing_join.c",
+             .intent = "a thread detaching its identifier kept in a local resolves its handle"},
+            {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_thread_detaching_itself_on_one_path_reports_missing_join.c",
+             .intent = "a thread detaching itself on one path only stays joinable on the other",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_thread_exiting_before_detaching_itself_reports_missing_join.c",
+             .intent = "a thread ending through pthread_exit before detaching itself ends joinable",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_thread_detaching_another_thread_reports_missing_join.c",
+             .intent = "a thread detaching another thread leaves its own handle unresolved",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_thread_detaching_identifier_it_overwrites_reports_missing_join.c",
+             .intent = "a thread overwriting its identifier before detaching it stays joinable",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_helper_detaching_caller_on_one_path_reports_missing_join.c",
+             .intent = "a helper detaching its caller on one path only leaves it joinable",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_thread_looping_for_ever_detaching_itself_on_one_path_reports_"
+                     "missing_join.c",
+             .intent = "a thread running for ever past its detach on one path stays joinable",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/missing-join/"
                      "cpp_thread_vector_join_no_missing_join.cpp",
              .intent = "handles moved into a container are joined through it"},
             {.path = "tests/fixtures/concurrency/missing-join/"
