@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -651,8 +651,7 @@
+                                 continue;
+                             }
+                             const std::optional<std::int64_t> kept =
+-                                computed.contains(pointer) &&
+-                                        computedPlace(*store->getPointerOperand())
++                                computedPlace(*store->getPointerOperand())
+                                     ? at
+                                     : std::nullopt;
+                             const auto [held, inserted] = ownAt.emplace(*into, kept);

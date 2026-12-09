@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -7004,7 +7004,7 @@
+         const llvm::Function& function = *creation.getFunction();
+         return instruction.getFunction() == &function &&
+                !function.callsFunctionThatReturnsTwice() &&
+-               !llvm::isPotentiallyReachable(&creation, &instruction, nullptr, &dominators, &loops);
++               dominators.dominates(&instruction, &creation);
+     }
+ 
+     OwnHandleRewrite writesPastReadOut(const llvm::CallBase& creation,

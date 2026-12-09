@@ -1,0 +1,10 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -7003,7 +7003,6 @@
+     {
+         const llvm::Function& function = *creation.getFunction();
+         return instruction.getFunction() == &function &&
+-               !function.callsFunctionThatReturnsTwice() &&
+                !llvm::isPotentiallyReachable(&creation, &instruction, nullptr, &dominators, &loops);
+     }
+ 

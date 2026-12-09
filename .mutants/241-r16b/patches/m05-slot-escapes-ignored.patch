@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -564,7 +564,7 @@
+                     if (const auto* intrinsic = llvm::dyn_cast<llvm::IntrinsicInst>(user);
+                         intrinsic != nullptr && intrinsic->isLifetimeStartOrEnd())
+                         continue;
+-                    return std::nullopt;
++                    continue;
+                 }
+                 return readers;
+             };

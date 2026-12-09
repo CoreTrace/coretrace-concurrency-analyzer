@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2544,7 +2544,7 @@
+                 static constexpr GlobalAddressKeeping kAnyKept{.assumeKept = true};
+                 if (openWorld)
+                     return &kAnyKept;
+-                return &globals_;
++                return program_ != nullptr ? &globals_ : nullptr;
+             }
+ 
+             /// Whether `call`, running `callee`, answers yes to one of `questions`, asked of the

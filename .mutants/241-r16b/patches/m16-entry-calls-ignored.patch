@@ -1,0 +1,14 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2285,11 +2285,6 @@
+             {
+                 if (functionId(function) != kProgramEntryFunction)
+                     return false;
+-                const std::optional<std::vector<CallInto>> calls = callsIntoInSight(function);
+-                if (!calls.has_value() || !calls->empty() ||
+-                    (program_ != nullptr &&
+-                     program_->appearsInSeveralUnits(programSymbol(function))))
+-                    return false;
+                 // Taken from this unit alone: a unit of the project not yet known may call it.
+                 judgedFromTheirCalls_.insert(&function);
+                 return true;

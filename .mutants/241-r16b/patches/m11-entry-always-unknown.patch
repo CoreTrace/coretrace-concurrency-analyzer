@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6445,7 +6445,7 @@
+                                          ParameterFootprints& footprints,
+                                          const GlobalAddressKeeping* globals)
+         {
+-            if (entry == nullptr || entry->isInterposable())
++            if (entry == nullptr || entry->isInterposable() || entry->isDeclaration())
+                 return WrittenAside{.runsUnknownCode = true};
+             if (!entry->isDeclaration())
+                 return placesWrittenAside(*entry, footprints, globals);

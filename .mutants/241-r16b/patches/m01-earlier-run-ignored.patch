@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -486,7 +486,7 @@
+             const auto mayRunBefore =
+                 [&](const llvm::Instruction& earlier, const llvm::Instruction& at)
+             {
+-                return returnsTwice || (global != nullptr && !runsOnce) ||
++                return returnsTwice ||
+                        earlier.getFunction() != &home || at.getFunction() != &home ||
+                        llvm::isPotentiallyReachable(&earlier, &at, nullptr, &dominators);
+             };

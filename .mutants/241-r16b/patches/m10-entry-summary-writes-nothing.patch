@@ -1,0 +1,10 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6451,6 +6451,7 @@
+                 return placesWrittenAside(*entry, footprints, globals);
+             WrittenAside aside;
+             aside.runsUnknownCode = !writtenElsewhereIsKnown(*entry, module, globals, aside.places);
++            aside.places.clear();
+             return aside;
+         }
+ 
