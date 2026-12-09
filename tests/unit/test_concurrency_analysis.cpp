@@ -6113,6 +6113,9 @@ define void @volatile_start() {
                      "data_race_creator_reading_through_pointer_its_thread_published_no_fp.c",
              .intent = "the creator only reading through a pointer its thread published"},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_handing_published_pointer_to_reading_thread_no_fp.c",
+             .intent = "a peer started on the published pointer only reading through it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_thread_moving_neighbours_spare_into_its_handle_without_lock_no_fp.c",
              .intent = "a handle moved within the tasks without the lock, no other thread writing "
                        "the thread's own"},
