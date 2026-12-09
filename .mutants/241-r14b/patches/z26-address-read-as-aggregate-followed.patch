@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -632,8 +632,6 @@
+                     if (is.has_value())
+                     {
+                         // An address read along with other bytes is beyond the walk.
+-                        if (!load->getType()->isPointerTy())
+-                            return std::nullopt;
+                         follow(*load, *is);
+                         grew = true;
+                     }
