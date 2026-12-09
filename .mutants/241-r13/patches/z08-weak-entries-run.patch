@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_lifecycle_collector.cpp
++++ b/src/internal/analysis/thread_lifecycle_collector.cpp
+@@ -402,7 +402,7 @@
+                                        const ConcurrencySymbolClassifier& classifier,
+                                        std::unordered_map<const llvm::Function*, bool>& known)
+         {
+-            if (function.isDeclaration() || function.isInterposable())
++            if (function.isDeclaration())
+                 return false;
+             if (const auto [answer, inserted] = known.try_emplace(&function, false); !inserted)
+                 return answer->second;

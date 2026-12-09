@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/thread_lifecycle_collector.cpp
++++ b/src/internal/analysis/thread_lifecycle_collector.cpp
+@@ -337,8 +337,7 @@
+                     continue;
+                 if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(user);
+                     store != nullptr && use.getOperandNo() == store->getPointerOperandIndex() &&
+-                    store->getValueOperand()->getType() == read->getType() &&
+-                    identifies(*store->getValueOperand()))
++                    store->getValueOperand()->getType() == read->getType())
+                 {
+                     given = true;
+                     continue;

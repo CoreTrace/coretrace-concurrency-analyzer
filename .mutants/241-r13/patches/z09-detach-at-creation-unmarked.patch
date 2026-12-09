@@ -1,0 +1,10 @@
+--- a/src/internal/analysis/thread_lifecycle_collector.cpp
++++ b/src/internal/analysis/thread_lifecycle_collector.cpp
+@@ -642,7 +642,6 @@
+                     detachFact.action = ThreadLifecycleAction::Detach;
+                     detachFact.resolvedOnAllPaths = true;
+                     detachFact.insideLoop = false;
+-                    detachFact.atCreation = true;
+                     if (factKeys.insert(lifecycleKey(detachFact)).second)
+                         facts.push_back(std::move(detachFact));
+                 }

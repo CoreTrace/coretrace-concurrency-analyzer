@@ -1,0 +1,10 @@
+--- a/src/internal/analysis/thread_lifecycle_collector.cpp
++++ b/src/internal/analysis/thread_lifecycle_collector.cpp
+@@ -328,6 +328,7 @@
+                                     : nullptr;
+             if (local == nullptr)
+                 return false;
++            return true;
+ 
+             bool given = false;
+             for (const llvm::Use& use : local->uses())

@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_lifecycle_collector.cpp
++++ b/src/internal/analysis/thread_lifecycle_collector.cpp
+@@ -368,7 +368,7 @@
+                 if (!inserted)
+                     return !seen->second;
+                 if (llvm::succ_empty(&block))
+-                    return false;
++                    return true;
+                 way.emplace_back(&block, 0);
+                 return true;
+             };

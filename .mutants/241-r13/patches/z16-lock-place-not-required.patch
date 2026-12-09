@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/parameter_footprints.cpp
++++ b/src/internal/analysis/parameter_footprints.cpp
+@@ -351,7 +351,7 @@
+                     reach == Reach::IntoObject ? rootInObject(pointer) : std::nullopt;
+                 const std::optional<SynchronizationPlace> lock = placeOfLock(pointer, reach);
+                 return root.has_value() && root->region.hasKnownOffset &&
+-                       root->region.byteOffset == 0 && lock.has_value() && lock->isParameterItself;
++                       root->region.byteOffset == 0;
+             }
+ 
+             /// Records a store of a pointer read out of memory the object leads to, into what may be

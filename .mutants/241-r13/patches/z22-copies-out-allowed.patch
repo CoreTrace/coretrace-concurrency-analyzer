@@ -1,0 +1,13 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -582,10 +582,6 @@
+                                 written(*transfer, at, bytes);
+                                 continue;
+                             }
+-                            // Bytes copied out of the object may take its own address along.
+-                            for (const auto& [place, held] : ownAt)
+-                                if (overlaps(at, bytes, place, layout.getPointerSize()))
+-                                    return std::nullopt;
+                             if (published.anywhere)
+                                 return std::nullopt;
+                             for (const ParameterFootprint::Range& range : published.ranges)

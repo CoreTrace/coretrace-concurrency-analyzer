@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_lifecycle_collector.cpp
++++ b/src/internal/analysis/thread_lifecycle_collector.cpp
+@@ -348,7 +348,7 @@
+                                               llvm::isa<llvm::DbgInfoIntrinsic>(intrinsic)))
+                     return false;
+             }
+-            return given;
++            return true;
+         }
+ 
+         /// Whether every path through `function` from its entry passes a block of `stops`,

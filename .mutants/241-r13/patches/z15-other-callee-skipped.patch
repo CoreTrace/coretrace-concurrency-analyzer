@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/parameter_footprints.cpp
++++ b/src/internal/analysis/parameter_footprints.cpp
+@@ -738,7 +738,7 @@
+                 {
+                     // The function calling itself on the parameter itself does to the object what
+                     // the footprint being worked out holds already.
+-                    if (callee != &function || argumentNumber != argumentIndex ||
++                    if (argumentNumber != argumentIndex ||
+                         !builder.isParameterItself(value, reach))
+                         builder.touchThroughCallee(value, reach, of(*callee, argumentNumber));
+                 }

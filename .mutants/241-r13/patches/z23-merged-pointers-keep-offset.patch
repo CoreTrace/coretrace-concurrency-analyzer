@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -510,7 +510,7 @@
+                         }
+                         if (llvm::isa<llvm::PHINode, llvm::SelectInst>(user))
+                         {
+-                            follow(*user, std::nullopt);
++                            follow(*user, at);
+                             continue;
+                         }
+                         if (llvm::isa<llvm::ICmpInst>(user))

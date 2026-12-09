@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/tu_facts_builder.cpp
++++ b/src/internal/analysis/tu_facts_builder.cpp
+@@ -1658,7 +1658,7 @@
+         {
+             const bool resolves =
+                 fact.action == ThreadLifecycleAction::Join ||
+-                (fact.action == ThreadLifecycleAction::Detach && !fact.atCreation);
++                (fact.action == ThreadLifecycleAction::Detach);
+             if (resolves && globalOfStorageGroupId(module, fact.handleGroupId) != nullptr)
+                 facts.resolvedGlobalHandleIds.insert(fact.handleGroupId);
+         }

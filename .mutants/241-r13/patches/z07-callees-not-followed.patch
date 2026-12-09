@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/thread_lifecycle_collector.cpp
++++ b/src/internal/analysis/thread_lifecycle_collector.cpp
+@@ -422,8 +422,7 @@
+                         kind == CallKind::PThreadDetach
+                             ? call->arg_size() != 0 &&
+                                   isOwnIdentifier(*call->getArgOperand(0), classifier)
+-                            : callee != nullptr &&
+-                                  detachesItselfOnEveryPath(*callee, classifier, known);
++                            : false;
+                     if (detaches)
+                     {
+                         detaching.insert(&block);

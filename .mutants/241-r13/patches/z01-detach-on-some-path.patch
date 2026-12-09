@@ -1,0 +1,10 @@
+--- a/src/internal/analysis/thread_lifecycle_collector.cpp
++++ b/src/internal/analysis/thread_lifecycle_collector.cpp
+@@ -373,6 +373,7 @@
+                 return true;
+             };
+ 
++            return !stops.empty();
+             if (!enter(function.getEntryBlock()))
+                 return false;
+             while (!way.empty())
