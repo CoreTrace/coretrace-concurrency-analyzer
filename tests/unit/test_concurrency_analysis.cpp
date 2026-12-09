@@ -6189,6 +6189,38 @@ define void @volatile_start() {
              .intent = "a join through the field the task keeps its own address in waits for the "
                        "thread started through it"},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_beside_publishing_thread_race.c",
+             .intent = "the field pointed elsewhere after keeping the task's address leads the join elsewhere",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_redirecting_self_field_beside_publishing_thread_race.c",
+             .intent = "a helper pointing the field elsewhere leads the join elsewhere",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_keeping_own_address_on_one_path_race.c",
+             .intent = "the field keeping the task's address on one path only may lead the start elsewhere",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_keeping_own_address_through_choice_race.c",
+             .intent = "the field given the task's address through a choice may lead the start elsewhere",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_keeping_own_address_at_two_offsets_race.c",
+             .intent = "the field given two addresses within the object may lead the start elsewhere",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_through_published_copy_race.c",
+             .intent = "a copy a helper leaves in the task lets main point the field elsewhere",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_through_byte_copy_race.c",
+             .intent = "a byte copy of the field lets main point it elsewhere",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_through_vector_copy_race.c",
+             .intent = "a vector read of the field handed by value lets a helper point it elsewhere",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
              .intent = "the creator assigning the handle through what a call handed the published "
                        "pointer returns",
