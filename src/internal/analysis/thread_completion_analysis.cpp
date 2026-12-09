@@ -6908,6 +6908,16 @@ namespace ctrace::concurrency::internal::analysis
         return verdict;
     }
 
+    bool runsOnlyBeforeCreation(const llvm::Instruction& instruction,
+                                const llvm::CallBase& creation,
+                                const llvm::DominatorTree& dominators, const llvm::LoopInfo& loops)
+    {
+        const llvm::Function& function = *creation.getFunction();
+        return instruction.getFunction() == &function &&
+               !function.callsFunctionThatReturnsTwice() &&
+               !llvm::isPotentiallyReachable(&creation, &instruction, nullptr, &dominators, &loops);
+    }
+
     OwnHandleRewrite writesPastReadOut(const llvm::CallBase& creation,
                                        const std::vector<const llvm::Function*>& runners,
                                        CallsInto callsInto, WrittenBeforeStart writtenBeforeStart,
