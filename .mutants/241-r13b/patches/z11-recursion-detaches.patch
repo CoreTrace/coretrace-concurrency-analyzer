@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_lifecycle_collector.cpp
++++ b/src/internal/analysis/thread_lifecycle_collector.cpp
+@@ -404,7 +404,7 @@
+         {
+             if (function.isDeclaration() || function.isInterposable())
+                 return false;
+-            if (const auto [answer, inserted] = known.try_emplace(&function, false); !inserted)
++            if (const auto [answer, inserted] = known.try_emplace(&function, true); !inserted)
+                 return answer->second;
+ 
+             llvm::SmallPtrSet<const llvm::BasicBlock*, 4> detaching;
