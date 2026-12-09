@@ -1,0 +1,3 @@
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_keeping_own_address_on_one_path_race.c (the field keeping the task's address on one path only may lead the start elsewhere): data-race expected 1 diagnostic(s), got 0
+92% tests passed, 1 tests failed out of 13
+	  6 - coretrace_concurrency_analysis_tests_shard_1 (Failed)

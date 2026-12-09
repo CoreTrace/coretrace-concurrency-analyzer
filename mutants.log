@@ -1,0 +1,10 @@
+SURVIVED      z18-later-writes-ignored: 100% tests passed, 0 tests failed out of 13
+KILLED        z19-read-not-dominated: 92% tests passed, 1 tests failed out of 13
+SURVIVED      z20-calls-never-write: 100% tests passed, 0 tests failed out of 13
+SURVIVED      z21-published-not-followed: 100% tests passed, 0 tests failed out of 13
+SURVIVED      z22-copies-out-allowed: 100% tests passed, 0 tests failed out of 13
+KILLED        z23-merged-pointers-keep-offset: 92% tests passed, 1 tests failed out of 13
+SURVIVED      z24-two-held-offsets-kept: 100% tests passed, 0 tests failed out of 13
+SURVIVED      z25-creation-into-slot-ignored: 100% tests passed, 0 tests failed out of 13
+SURVIVED      z26-address-read-as-aggregate-followed: 100% tests passed, 0 tests failed out of 13
+tree rebuilt unmutated
