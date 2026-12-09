@@ -425,9 +425,11 @@ namespace ctrace::concurrency::internal::analysis
         /// address in itself is followed as the object wherever the function reads it back, and
         /// so is any pointer a call puts back in the object, read out of what it leads to,
         /// wherever the function reads those bytes, or one a call it hands the object returns: a
-        /// write through any of them is a write of the object. The object being the run's own, a
+        /// write through any of them is a write of the object. A local being the run's own, a
         /// read no store of its address there, nor such a call, may run before reads something
-        /// else, unless the function calls one returning twice. Nothing otherwise.
+        /// else, unless the function calls one returning twice; a global outlives the run, and
+        /// such a store or call in an earlier run of the function, in another function or in
+        /// another thread may come before any read. Nothing otherwise.
         std::optional<std::int64_t>
         ownAddressHeldAt(const llvm::Value& object, std::int64_t slot, std::uint64_t size,
                          const llvm::Instruction& read, const llvm::DataLayout& layout,
@@ -461,16 +463,16 @@ namespace ctrace::concurrency::internal::analysis
                 copiedOut;
             // What each call handed the object may put back in it.
             std::vector<std::pair<const llvm::CallBase*, Published>> published;
-            // The object is this run's own: until a store keeps its address at `place`, or a call
+            // A local is this run's own: until a store keeps its address at `place`, or a call
             // puts a pointer back in it, those bytes hold something else, unless a call returning
-            // twice runs earlier code again. Of a global, another function may run any time.
+            // twice runs earlier code again. A global keeps what an earlier run of the function,
+            // another function or another thread left there, whatever comes first in this run.
             const llvm::Function& home = *read.getFunction();
             const bool returnsTwice = home.callsFunctionThatReturnsTwice();
             const auto mayRunBefore =
                 [&](const llvm::Instruction& earlier, const llvm::Instruction& at)
             {
-                return returnsTwice || earlier.getFunction() != &home ||
-                       at.getFunction() != &home ||
+                return returnsTwice || global != nullptr ||
                        llvm::isPotentiallyReachable(&earlier, &at, nullptr, &dominators);
             };
             const auto keptBefore = [&](std::int64_t place, const llvm::Instruction& at)
