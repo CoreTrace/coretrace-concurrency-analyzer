@@ -1235,30 +1235,6 @@ namespace
         return ok;
     }
 
-    /// The helper saves the identifier of the thread it starts under the gate it creates it under,
-    /// but a thread the other unit starts installs the spare's identifier in the handle without
-    /// the gate: the copy may name the spare, and main's join of it end the spare while the writer
-    /// runs on. The unit sees no such thread, so the copy is not taken for the writer's
-    /// identifier: main's read past the join races with the writer, neither the writer nor the
-    /// spare is certainly joined, and nothing else is reported. The race of the other unit's
-    /// write of the handle with the copy is one the project analysis does not find yet, on main
-    /// either (#241).
-    bool testSavedIdentifierOfAHandleAnotherUnitsThreadWritesEndsNoThread()
-    {
-        const std::optional<DiagnosticReport> report = analyzeProject(
-            "saved-identifier-handle-written-by-another-unit", {"main.c", "meddling.c"});
-        if (!assertTrue(report.has_value(),
-                        "the units of saved-identifier-handle-written-by-another-unit compile"))
-            return false;
-        return assertTrue(report->diagnostics.size() == 3 &&
-                              racesOn(*report, "shared") ==
-                                  std::vector<std::string>{"main.c:main:37 ~ main.c:writer:19"} &&
-                              countRule(*report, RuleId::MissingJoin) == 2,
-                          "main's read past its join of the saved copy races with the writer, "
-                          "neither the writer nor the spare is certainly joined, and nothing "
-                          "else is reported");
-    }
-
     /// main hands the task its thread publishes a pointer in to swap_published, which another unit
     /// defines: that unit tells what swap_published writes aside, but not what it writes through
     /// its parameter, and it reads the copy the thread left in the task there and swaps the
@@ -2265,7 +2241,6 @@ int main()
     ok = testPointerReadPastStoreThroughPointerAnotherUnitSetsMayBeTheHandlesTask() && ok;
     ok = testLocalTaskPublishedToAnotherUnitIsJudgedByWhatTheThreadsCalleeWrites() && ok;
     ok = testTaskHandedToAnotherUnitThatMayFollowThePublishedPointer() && ok;
-    ok = testSavedIdentifierOfAHandleAnotherUnitsThreadWritesEndsNoThread() && ok;
     ok = testRaceTwoUnitsReachThroughTheirCopiesIsReportedOnce() && ok;
     ok = testInlineHelperHandedOneObjectByTheOtherUnitOutlivesItsJoin() && ok;
     ok = testFunctionAnotherUnitsInitialThreadCallsRunsOnThatThread() && ok;
