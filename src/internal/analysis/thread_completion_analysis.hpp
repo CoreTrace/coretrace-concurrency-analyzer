@@ -382,6 +382,21 @@ namespace ctrace::concurrency::internal::analysis
                          ParameterFootprints& footprints,
                          const GlobalAddressKeeping* globals = nullptr);
 
+    /// Whether the code `runners` run, themselves and through the functions they call but not
+    /// the threads they start, may write the bytes of the handle the pthread_create `creation`
+    /// fills past a pointer read out of memory the object it starts its thread on may lead to,
+    /// where that thread may have left a copy of a pointer read there: followed through the
+    /// pointers formed from it, those read through it, the locals and bytes it is copied into,
+    /// and the calls handed it or returning it, or put where the walk does not follow it, such a
+    /// pointer may lead to any object whose address may come back. Code without a body here, run
+    /// on their thread, may write the handle as `ownHandleRewriteBy` judges such code. Both
+    /// pointers are followed to the objects every frame names through `callsInto`.
+    [[nodiscard]] OwnHandleRewrite
+    writesPastReadOut(const llvm::CallBase& creation,
+                      const std::vector<const llvm::Function*>& runners, CallsInto callsInto,
+                      ParameterFootprints& footprints,
+                      const GlobalAddressKeeping* globals = nullptr);
+
     /// Whether `firstSize` bytes at `first` and `secondSize` bytes at `second` may overlap, a
     /// size unknown covering the rest of the object. Two identified objects are distinct; a
     /// place without an object may lie in one only once its address may come back, as

@@ -6110,8 +6110,35 @@ define void @volatile_start() {
              .intent = "the creator replacing the handle through a pointer its thread published",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_caller_of_creator_swapping_handle_through_pointer_thread_published_"
+                     "race.c",
+             .intent = "the creator's caller replacing the handle through a published pointer it "
+                       "keeps in a local",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_helper_swapping_handle_through_pointer_thread_published_"
+                     "race.c",
+             .intent = "a helper the creator hands the task replacing the handle through the "
+                       "pointer published there",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_swapping_handle_through_pointer_helper_returns_race.c",
+             .intent = "the creator replacing the handle through a published pointer a helper "
+                       "returns",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_swapping_handle_through_copied_task_thread_published_race.c",
+             .intent = "the creator replacing the handle through the published pointer its copy "
+                       "of the task holds",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_reading_through_pointer_its_thread_published_no_fp.c",
              .intent = "the creator only reading through a pointer its thread published"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
+             .intent = "the creator assigning the handle through what a call handed the published "
+                       "pointer returns",
+             .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_handing_published_pointer_to_reading_thread_no_fp.c",
              .intent = "a peer started on the published pointer only reading through it"},
@@ -6124,6 +6151,16 @@ define void @volatile_start() {
                      "race.c",
              .intent = "the creator replacing the handle through a pointer read through the "
                        "published one",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_handing_on_local_holding_published_pointer_race.c",
+             .intent = "a helper handed the local the published pointer is kept in replacing the "
+                       "handle through it",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_keeping_published_pointer_in_global_race.c",
+             .intent = "the creator replacing the handle through the published pointer a global "
+                       "keeps",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_thread_moving_neighbours_spare_into_its_handle_without_lock_no_fp.c",

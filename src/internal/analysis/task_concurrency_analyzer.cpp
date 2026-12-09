@@ -2245,20 +2245,16 @@ namespace ctrace::concurrency::internal::analysis
                     }
                 }
                 // So may the function making the creation and the ones running it, which run on
-                // beside the thread: what they write aside, through a pointer read from memory
-                // above all, may be the handle the copy leads to.
-                constexpr unsigned kThreadArgumentOperand = 3;
+                // beside the thread: what they write past a pointer read out of the thread's
+                // object may be the handle the copy leads to.
                 const llvm::Function& function = *creation->getFunction();
-                const auto callsInto = [this](const llvm::Function& called)
-                { return callsIntoInSight(called); };
-                for (const llvm::Function* runner : runsBeside(function))
+                if (!may)
                 {
-                    if (may || creation->arg_size() <= kThreadArgumentOperand)
-                        break;
-                    const OwnHandleRewrite verdict = handleWrittenAsideBy(
-                        *creation->getArgOperand(0), *runner,
-                        *creation->getArgOperand(kThreadArgumentOperand), callsInto, footprints_,
-                        globalsFor(/*openWorld=*/false));
+                    const auto callsInto = [this](const llvm::Function& called)
+                    { return callsIntoInSight(called); };
+                    const OwnHandleRewrite verdict =
+                        writesPastReadOut(*creation, runsBeside(function), callsInto, footprints_,
+                                          globalsFor(/*openWorld=*/false));
                     may = verdict.always || someCallMakesAlias(function, verdict.ifCallersAlias, 0);
                 }
                 othersReplaceHandle_.emplace(creation, may);
