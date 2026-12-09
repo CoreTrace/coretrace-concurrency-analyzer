@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/cross_tu/inter_tu_coordinator.cpp
++++ b/src/internal/analysis/cross_tu/inter_tu_coordinator.cpp
+@@ -148,9 +148,6 @@
+                         return true;
+                     // The program's entry, taken to run once, runs again wherever another unit
+                     // calls it, whatever it hands it: such a call is reported only with pointers.
+-                    if (functionId == kProgramEntryFunction &&
+-                        index.appearsInSeveralUnits(symbol->second))
+-                        return true;
+                 }
+                 for (const std::string& global : facts.globalsJudgedNotKept)
+                 {

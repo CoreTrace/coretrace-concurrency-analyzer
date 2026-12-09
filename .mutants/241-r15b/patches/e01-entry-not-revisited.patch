@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2280,8 +2280,6 @@
+                     (program_ != nullptr &&
+                      program_->appearsInSeveralUnits(programSymbol(function))))
+                     return false;
+-                // Taken from this unit alone: a unit of the project not yet known may call it.
+-                judgedFromTheirCalls_.insert(&function);
+                 return !llvm::isPotentiallyReachable(&creation, &instruction, nullptr,
+                                                      &analyses_.getDominatorTree(function),
+                                                      &analyses_.getLoopInfo(function));
