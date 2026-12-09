@@ -6339,6 +6339,25 @@ done:
                        "elsewhere",
              .dataRace = 1, .missingJoin = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_joining_through_self_field_of_static_task_no_fp.c",
+             .intent = "a static task whose every write keeps its own address in its self field "
+                       "leads the join to the writer"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_keeping_static_task_address_on_one_path_race.c",
+             .intent = "a static task's self field holding its address on one path only may lead "
+                       "the start elsewhere",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_redirecting_static_task_self_field_on_one_path_race.c",
+             .intent = "a helper pointing a static task's self field elsewhere on one path leads "
+                       "the start elsewhere",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_static_task_through_kept_address_on_one_path_race.c",
+             .intent = "a static task's address kept aside lets main point its field elsewhere on "
+                       "one path",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
              .intent = "the creator assigning the handle through what a call handed the published "
                        "pointer returns",
