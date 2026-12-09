@@ -1,0 +1,6 @@
+-- The CXX compiler identification is Clang 20.1.8
+100% tests passed, 0 tests failed out of 20
+Total Test time (real) = 132.50 sec
+10 passed in 0.72s
+cce7ec91d5732a01e0ef294e53e41810b906ca31c4144318990181d592214ada  /tmp/cta/build-clang/coretrace_concurrency_analyzer
+exit=0
