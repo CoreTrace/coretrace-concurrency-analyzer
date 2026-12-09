@@ -1,0 +1,3 @@
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_keeping_published_pointer_in_global_race.c (the creator replacing the handle through the published pointer a global keeps): data-race expected 1 diagnostic(s), got 0
+92% tests passed, 1 tests failed out of 13
+	  7 - coretrace_concurrency_analysis_tests_shard_2 (Failed)

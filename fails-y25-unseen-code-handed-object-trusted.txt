@@ -1,0 +1,3 @@
+[FAIL] main's read past its join races with the thread in main.c + swapping.c, and nothing else
+92% tests passed, 1 tests failed out of 13
+	 18 - coretrace_concurrency_cross_tu_tests (Failed)

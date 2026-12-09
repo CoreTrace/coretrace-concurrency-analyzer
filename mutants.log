@@ -1,0 +1,14 @@
+KILLED        y13-copies-not-followed: 92% tests passed, 1 tests failed out of 13
+KILLED        y14-every-call-writes: 77% tests passed, 3 tests failed out of 13
+KILLED        y15-compare-counts-as-write: 92% tests passed, 1 tests failed out of 13
+KILLED        y15b-compared-local-hands-on: 92% tests passed, 1 tests failed out of 13
+KILLED        y16-own-creation-counts: 92% tests passed, 1 tests failed out of 13
+SURVIVED      y17-handle-values-written: 100% tests passed, 0 tests failed out of 13
+KILLED        y18-threads-handed-count: 92% tests passed, 1 tests failed out of 13
+KILLED        y20-stores-through-not-writes: 92% tests passed, 1 tests failed out of 13
+KILLED        y21-reads-through-not-followed: 85% tests passed, 2 tests failed out of 13
+SURVIVED      y22-handed-local-tolerated: 100% tests passed, 0 tests failed out of 13
+KILLED        y23-other-memory-tolerated: 92% tests passed, 1 tests failed out of 13
+KILLED        y24-numbers-followed: 92% tests passed, 1 tests failed out of 13
+KILLED        y25-unseen-code-handed-object-trusted: 92% tests passed, 1 tests failed out of 13
+tree rebuilt unmutated

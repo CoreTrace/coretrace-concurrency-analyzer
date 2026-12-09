@@ -1,0 +1,47 @@
+[1/9] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/thread_completion_analysis.cpp.o
+[2/9] Linking CXX static library libcoretrace_concurrency_analyzer_lib.a
+[3/9] Linking CXX executable coretrace_concurrency_compdb_tests
+[4/9] Linking CXX executable coretrace_concurrency_ir_cache_tests
+[5/9] Linking CXX executable coretrace_concurrency_error_tests
+[6/9] Linking CXX executable coretrace_concurrency_arch_tests
+[7/9] Linking CXX executable coretrace_concurrency_analyzer
+[8/9] Linking CXX executable coretrace_concurrency_analysis_tests
+[9/9] Linking CXX executable coretrace_concurrency_cross_tu_tests
+Internal ctest changing into directory: /tmp/cta/build-gcc
+Test project /tmp/cta/build-gcc
+      Start 13: coretrace_concurrency_analysis_tests_shard_8
+      Start  8: coretrace_concurrency_analysis_tests_shard_3
+      Start 12: coretrace_concurrency_analysis_tests_shard_7
+      Start  7: coretrace_concurrency_analysis_tests_shard_2
+ 1/13 Test  #7: coretrace_concurrency_analysis_tests_shard_2 ....   Passed   44.86 sec
+      Start 16: coretrace_concurrency_analysis_tests_shard_11
+ 2/13 Test #12: coretrace_concurrency_analysis_tests_shard_7 ....***Failed   46.44 sec
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_swapping_handle_through_copied_task_thread_published_race.c (the creator replacing the handle through the published pointer its copy of the task holds): data-race expected 1 diagnostic(s), got 0
+
+      Start 15: coretrace_concurrency_analysis_tests_shard_10
+ 3/13 Test  #8: coretrace_concurrency_analysis_tests_shard_3 ....   Passed   50.88 sec
+      Start  9: coretrace_concurrency_analysis_tests_shard_4
+ 4/13 Test #13: coretrace_concurrency_analysis_tests_shard_8 ....   Passed   51.56 sec
+      Start  6: coretrace_concurrency_analysis_tests_shard_1
+ 5/13 Test #16: coretrace_concurrency_analysis_tests_shard_11 ...   Passed   41.84 sec
+      Start  5: coretrace_concurrency_analysis_tests_shard_0
+ 6/13 Test #15: coretrace_concurrency_analysis_tests_shard_10 ...   Passed   40.81 sec
+      Start 11: coretrace_concurrency_analysis_tests_shard_6
+ 7/13 Test  #9: coretrace_concurrency_analysis_tests_shard_4 ....   Passed   42.78 sec
+      Start 14: coretrace_concurrency_analysis_tests_shard_9
+ 8/13 Test  #6: coretrace_concurrency_analysis_tests_shard_1 ....   Passed   43.06 sec
+      Start 10: coretrace_concurrency_analysis_tests_shard_5
+ 9/13 Test  #5: coretrace_concurrency_analysis_tests_shard_0 ....   Passed   41.18 sec
+      Start 18: coretrace_concurrency_cross_tu_tests
+10/13 Test #11: coretrace_concurrency_analysis_tests_shard_6 ....   Passed   41.54 sec
+11/13 Test #10: coretrace_concurrency_analysis_tests_shard_5 ....   Passed   36.42 sec
+12/13 Test #14: coretrace_concurrency_analysis_tests_shard_9 ....   Passed   38.31 sec
+13/13 Test #18: coretrace_concurrency_cross_tu_tests ............   Passed   25.35 sec
+
+92% tests passed, 1 tests failed out of 13
+
+Total Test time (real) = 153.23 sec
+
+The following tests FAILED:
+	 12 - coretrace_concurrency_analysis_tests_shard_7 (Failed)
+Errors while running CTest

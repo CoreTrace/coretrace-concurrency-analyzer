@@ -1,0 +1,7 @@
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_reading_through_pointer_its_thread_published_no_fp.c (the creator only reading through a pointer its thread published): data-race expected 0 diagnostic(s), got 1
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_started_into_handle_its_task_leads_to_no_fp.c (the creation filling the handle a pointer in the task leads to is no replacement): data-race expected 0 diagnostic(s), got 1
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_handing_published_pointer_to_reading_thread_no_fp.c (a peer started on the published pointer only reading through it): data-race expected 0 diagnostic(s), got 1
+77% tests passed, 3 tests failed out of 13
+	 13 - coretrace_concurrency_analysis_tests_shard_8 (Failed)
+	 15 - coretrace_concurrency_analysis_tests_shard_10 (Failed)
+	 16 - coretrace_concurrency_analysis_tests_shard_11 (Failed)

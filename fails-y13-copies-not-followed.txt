@@ -1,0 +1,3 @@
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_swapping_handle_through_copied_task_thread_published_race.c (the creator replacing the handle through the published pointer its copy of the task holds): data-race expected 1 diagnostic(s), got 0
+92% tests passed, 1 tests failed out of 13
+	 12 - coretrace_concurrency_analysis_tests_shard_7 (Failed)
