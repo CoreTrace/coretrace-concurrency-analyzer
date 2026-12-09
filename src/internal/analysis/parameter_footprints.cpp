@@ -342,6 +342,18 @@ namespace ctrace::concurrency::internal::analysis
                 return readOut_.contains(value.stripPointerCasts());
             }
 
+            /// Whether `pointer`, reached `reach`, is the parameter itself, through the copies
+            /// made of it, as the access path and the lock place both see it: whatever a callee
+            /// does through it, accesses and locks, lands where the function's own do.
+            [[nodiscard]] bool isParameterItself(const llvm::Value& pointer, Reach reach) const
+            {
+                const std::optional<RootBinding> root =
+                    reach == Reach::IntoObject ? rootInObject(pointer) : std::nullopt;
+                const std::optional<SynchronizationPlace> lock = placeOfLock(pointer, reach);
+                return root.has_value() && root->region.hasKnownOffset &&
+                       root->region.byteOffset == 0 && lock.has_value() && lock->isParameterItself;
+            }
+
             /// Records a store of a pointer read out of memory the object leads to, into what may be
             /// a place in the object. `finish` tells whether it is.
             void moveWithin(const llvm::StoreInst& store)
@@ -724,7 +736,11 @@ namespace ctrace::concurrency::internal::analysis
                 if (callee != nullptr && !callee->isDeclaration() &&
                     argumentNumber < callee->arg_size())
                 {
-                    builder.touchThroughCallee(value, reach, of(*callee, argumentNumber));
+                    // The function calling itself on the parameter itself does to the object what
+                    // the footprint being worked out holds already.
+                    if (callee != &function || argumentNumber != argumentIndex ||
+                        !builder.isParameterItself(value, reach))
+                        builder.touchThroughCallee(value, reach, of(*callee, argumentNumber));
                 }
                 else
                 {
