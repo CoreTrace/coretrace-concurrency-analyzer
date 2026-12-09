@@ -421,7 +421,10 @@ namespace ctrace::concurrency::internal::analysis
         /// write in sight. The
         /// object's address goes nowhere but into its own bytes and to calls that write none of
         /// those bytes and hand nothing on, themselves or through the thread they start: a call
-        /// this unit does not hold the code of may write anything. What the object keeps of its own
+        /// this unit does not hold the code of may write anything. A store keeps the address only
+        /// when both the address and where it goes are computed from the object; one through or
+        /// of a pointer read back, merged or returned by a call may write or keep something else,
+        /// and leaves those bytes unknown. What the object keeps of its own
         /// address in itself is followed as the object wherever the function reads it back, and
         /// so is any pointer a call puts back in the object, read out of what it leads to,
         /// wherever the function reads those bytes, or one a call it hands the object returns: a
@@ -447,10 +450,15 @@ namespace ctrace::concurrency::internal::analysis
                 return *begin < at + static_cast<std::int64_t>(length) &&
                        at < *begin + static_cast<std::int64_t>(bytes);
             };
-            // The pointers known to be the object, each with how many bytes into it, when known.
+            // The pointers that may be the object, each with how many bytes into it they lie when
+            // they are, when known.
             std::unordered_map<const llvm::Value*, std::optional<std::int64_t>> alias;
             std::vector<const llvm::Value*> pending{&object};
             alias.emplace(&object, 0);
+            // Among them, those computed from the object's own address, a constant distance past
+            // it. Any other may be something else when used: read back from memory, merged with
+            // another pointer or returned by a call.
+            std::unordered_set<const llvm::Value*> computed{&object};
             // Where the object keeps its own address in itself: each place, with the offset of the
             // address it holds, unknown once two differ, and the stores keeping it there.
             std::map<std::int64_t, std::optional<std::int64_t>> ownAt;
@@ -517,6 +525,12 @@ namespace ctrace::concurrency::internal::analysis
                     return std::nullopt;
                 return *known->second + place->second;
             };
+            // Whether such a pointer is computed from the object's own address.
+            const auto computedPlace = [&](const llvm::Value& pointer)
+            {
+                const auto place = constantOffsetFrom(pointer, 0, layout);
+                return place.has_value() && computed.contains(place->first);
+            };
             const auto written = [&](const llvm::Instruction& by, std::optional<std::int64_t> at,
                                      std::uint64_t bytes)
             {
@@ -543,12 +557,16 @@ namespace ctrace::concurrency::internal::analysis
                             const bool constant = at.has_value() &&
                                                   gep->accumulateConstantOffset(layout, step) &&
                                                   step.getSignificantBits() <= 64;
+                            if (constant && computed.contains(pointer))
+                                computed.insert(gep);
                             follow(*gep, constant ? llvm::checkedAdd(*at, step.getSExtValue())
                                                   : std::nullopt);
                             continue;
                         }
                         if (llvm::isa<llvm::BitCastOperator, llvm::AddrSpaceCastInst>(user))
                         {
+                            if (computed.contains(pointer))
+                                computed.insert(user);
                             follow(*user, at);
                             continue;
                         }
@@ -576,16 +594,25 @@ namespace ctrace::concurrency::internal::analysis
                                     written(*store, at, bytes);
                                 continue;
                             }
-                            // The object's address kept in itself reaches no one it does not.
+                            // The object's address kept in itself reaches no one it does not. It is
+                            // known to be kept at a place only when computed from the object and
+                            // stored through a pointer computed from it: any other store there may
+                            // keep something else, or write another object, and leaves what the
+                            // place holds unknown.
                             const std::optional<std::int64_t> into =
                                 placeOf(*store->getPointerOperand());
                             if (!into.has_value())
                                 return std::nullopt;
-                            const auto [held, inserted] = ownAt.emplace(*into, at);
-                            if (!inserted && held->second != at)
+                            const std::optional<std::int64_t> kept =
+                                computed.contains(pointer) &&
+                                        computedPlace(*store->getPointerOperand())
+                                    ? at
+                                    : std::nullopt;
+                            const auto [held, inserted] = ownAt.emplace(*into, kept);
+                            if (!inserted && held->second != kept)
                                 held->second.reset();
                             keptBy[*into].push_back(store);
-                            if (*into == slot && bytes == size && at.has_value())
+                            if (*into == slot && bytes == size && kept.has_value())
                                 ownStores.push_back(store);
                             else
                                 written(*store, into, bytes);
