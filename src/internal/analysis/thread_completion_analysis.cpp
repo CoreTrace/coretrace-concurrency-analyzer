@@ -637,8 +637,7 @@ namespace ctrace::concurrency::internal::analysis
                                 // Kept in a local slot whose address goes nowhere, it reaches only
                                 // what reads the slot back: each read may be the object in turn,
                                 // whatever else the slot holds by then, and is followed as such.
-                                const auto readers =
-                                    privateSlotLoads(*store->getPointerOperand());
+                                const auto readers = privateSlotLoads(*store->getPointerOperand());
                                 if (!readers.has_value())
                                     return std::nullopt;
                                 for (const llvm::LoadInst* reader : *readers)
