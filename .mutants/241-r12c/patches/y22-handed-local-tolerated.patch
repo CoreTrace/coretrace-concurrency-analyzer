@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6184,7 +6184,8 @@
+                                       llvm::isa<llvm::DbgInfoIntrinsic>(intrinsic) ||
+                                       intrinsic->isLifetimeStartOrEnd()))
+                                 continue;
+-                            else if (!llvm::isa<llvm::ICmpInst>(user))
++                            else if (!llvm::isa<llvm::ICmpInst>(user) &&
++                                     !llvm::isa<llvm::CallBase>(user))
+                                 return false;
+                         }
+                     }

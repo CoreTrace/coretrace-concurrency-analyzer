@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -6242,6 +6242,8 @@
+                             if (gep->getPointerOperand() == value)
+                                 taint(*gep);
+                         }
++                        else if (llvm::isa<llvm::LoadInst>(user))
++                            continue;
+                         else if (llvm::isa<llvm::BitCastOperator>(user) ||
+                                  llvm::isa<llvm::AddrSpaceCastOperator>(user) ||
+                                  llvm::isa<llvm::PHINode>(user) ||
