@@ -427,8 +427,9 @@ namespace ctrace::concurrency::internal::analysis
         /// and leaves those bytes unknown. What the object keeps of its own
         /// address in itself is followed as the object wherever the function reads it back, and
         /// so is any pointer a call puts back in the object, read out of what it leads to,
-        /// wherever the function reads those bytes, or one a call it hands the object returns: a
-        /// write through any of them is a write of the object. A local being the run's own, a
+        /// wherever the function reads those bytes, or one a call it hands the object returns, and
+        /// any copy kept in a local slot whose address goes nowhere, wherever the slot is read
+        /// back: a write through any of them is a write of the object. A local being the run's own, a
         /// read no store of its address there, nor such a call, may run before reads something
         /// else, unless the function calls one returning twice; a global outlives the run, and
         /// such a store or call in an earlier run of the function, in another function or in
@@ -531,6 +532,36 @@ namespace ctrace::concurrency::internal::analysis
                 const auto place = constantOffsetFrom(pointer, 0, layout);
                 return place.has_value() && computed.contains(place->first);
             };
+            // The loads of a local slot whose address goes nowhere: only they can give back what is
+            // stored there. Nothing when anything else reaches the slot, or reads it as other than
+            // a pointer.
+            const auto privateSlotLoads =
+                [](const llvm::Value& pointer) -> std::optional<std::vector<const llvm::LoadInst*>>
+            {
+                const auto* slot = llvm::dyn_cast<llvm::AllocaInst>(&pointer);
+                if (slot == nullptr)
+                    return std::nullopt;
+                std::vector<const llvm::LoadInst*> readers;
+                for (const llvm::Use& use : slot->uses())
+                {
+                    const llvm::User* user = use.getUser();
+                    if (const auto* load = llvm::dyn_cast<llvm::LoadInst>(user))
+                    {
+                        if (!load->getType()->isPointerTy())
+                            return std::nullopt;
+                        readers.push_back(load);
+                        continue;
+                    }
+                    if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(user);
+                        store != nullptr && use.getOperandNo() == store->getPointerOperandIndex())
+                        continue;
+                    if (const auto* intrinsic = llvm::dyn_cast<llvm::IntrinsicInst>(user);
+                        intrinsic != nullptr && intrinsic->isLifetimeStartOrEnd())
+                        continue;
+                    return std::nullopt;
+                }
+                return readers;
+            };
             const auto written = [&](const llvm::Instruction& by, std::optional<std::int64_t> at,
                                      std::uint64_t bytes)
             {
@@ -602,7 +633,18 @@ namespace ctrace::concurrency::internal::analysis
                             const std::optional<std::int64_t> into =
                                 placeOf(*store->getPointerOperand());
                             if (!into.has_value())
-                                return std::nullopt;
+                            {
+                                // Kept in a local slot whose address goes nowhere, it reaches only
+                                // what reads the slot back: each read may be the object in turn,
+                                // whatever else the slot holds by then, and is followed as such.
+                                const auto readers =
+                                    privateSlotLoads(*store->getPointerOperand());
+                                if (!readers.has_value())
+                                    return std::nullopt;
+                                for (const llvm::LoadInst* reader : *readers)
+                                    follow(*reader, at);
+                                continue;
+                            }
                             const std::optional<std::int64_t> kept =
                                 computed.contains(pointer) &&
                                         computedPlace(*store->getPointerOperand())
