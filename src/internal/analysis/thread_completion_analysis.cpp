@@ -5974,24 +5974,59 @@ namespace ctrace::concurrency::internal::analysis
         /// the C++ standard library or the runtime: such a function names no global of the
         /// program, and writes only through the pointers it is handed and its own state. Any other
         /// function without a body here may be another unit of the program.
-        bool isLibraryFunction(const llvm::Function& function)
+        /// The name `function` bears in the C library, and the same without the underscore
+        /// Mach-O prefixes every C symbol with, which the asm labels some headers give keep.
+        std::pair<llvm::StringRef, llvm::StringRef> libraryNames(const llvm::Function& function)
         {
             llvm::StringRef name = function.getName();
             name.consume_front("\x01");
             const llvm::Triple triple(function.getParent()->getTargetTriple());
-            // Mach-O prefixes every C symbol with an underscore, which the asm labels some
-            // headers give keep.
             const llvm::StringRef bare =
                 triple.isOSBinFormatMachO() && name.starts_with("_") ? name.drop_front() : name;
+            return {name, bare};
+        }
+
+        /// The C library function `function` is, if any.
+        std::optional<llvm::LibFunc> libraryFunctionOf(const llvm::Function& function)
+        {
+            const auto [name, bare] = libraryNames(function);
+            const llvm::TargetLibraryInfoImpl library(
+                llvm::Triple(function.getParent()->getTargetTriple()));
+            llvm::LibFunc known = llvm::LibFunc::NumLibFuncs;
+            if (library.getLibFunc(bare, known) || library.getLibFunc(name, known))
+                return known;
+            return std::nullopt;
+        }
+
+        bool isLibraryFunction(const llvm::Function& function)
+        {
+            const auto [name, bare] = libraryNames(function);
             static constexpr std::string_view kRuntimePrefixes[] = {
                 "pthread_", "sched_", "sem_", "__cxa_", "__gxx_",      "_Unwind_",
                 "_ZNSt",    "_ZNKSt", "_ZSt", "_ZNVSt", "__stack_chk_"};
             for (const std::string_view prefix : kRuntimePrefixes)
                 if (bare.starts_with(prefix) || name.starts_with(prefix))
                     return true;
-            const llvm::TargetLibraryInfoImpl library(triple);
-            llvm::LibFunc known = llvm::LibFunc::NumLibFuncs;
-            return library.getLibFunc(bare, known) || library.getLibFunc(name, known);
+            return libraryFunctionOf(function).has_value();
+        }
+
+        /// Whether `function`, which this unit does not define, is the C library's fill or copy
+        /// of bytes, checked or not: it writes where its first parameter points while it runs,
+        /// and keeps none of the pointers it is handed.
+        bool fillsBytesOnly(const llvm::Function& function)
+        {
+            switch (libraryFunctionOf(function).value_or(llvm::LibFunc::NumLibFuncs))
+            {
+            case llvm::LibFunc_memset:
+            case llvm::LibFunc_memcpy:
+            case llvm::LibFunc_memmove:
+            case llvm::LibFunc_memset_chk:
+            case llvm::LibFunc_memcpy_chk:
+            case llvm::LibFunc_memmove_chk:
+                return true;
+            default:
+                return false;
+            }
         }
 
         /// The program's code a call may run back on the calling thread, where the analyses do
@@ -6341,12 +6376,17 @@ namespace ctrace::concurrency::internal::analysis
         /// locals they are kept in, the bytes copied from them and the calls handed them or
         /// returning them. A store, an update or a fill of bytes through one, or a call that may
         /// write through one, writes past it; so does one put where the walk does not follow it.
+        /// A write done before the thread starts is not counted: the creation fills the handle
+        /// after it. A pointer put where the walk does not follow it is counted wherever that is
+        /// done, as it may be written past later.
         class ReadOutWalk
         {
           public:
             ReadOutWalk(const llvm::CallBase& creation, CallsInto callsInto,
-                        ParameterFootprints& footprints, const GlobalAddressKeeping* globals)
-                : creation_(creation), callsInto_(callsInto), footprints_(footprints),
+                        WrittenBeforeStart writtenBeforeStart, ParameterFootprints& footprints,
+                        const GlobalAddressKeeping* globals)
+                : creation_(creation), callsInto_(callsInto),
+                  writtenBeforeStart_(writtenBeforeStart), footprints_(footprints),
                   globals_(globals), layout_(creation.getModule()->getDataLayout()),
                   objectRoots_(rootedPlaces(*creation.getArgOperand(kThreadArgumentOperand), 0,
                                             callsInto, layout_))
@@ -6437,6 +6477,45 @@ namespace ctrace::concurrency::internal::analysis
                            footprint.locks.wholeObject || !footprint.locks.ranges.empty();
                 }
                 return true;
+            }
+
+            /// Whether `call` may write through the pointer it is handed at `use` only until it
+            /// returns: a creation filling the handle there, the C runtime locking, unlocking or
+            /// setting up what lies there or leaving a joined thread's result there, or a function
+            /// with a body here that hands it on to nothing. Any other call may keep the pointer
+            /// and write through it later.
+            [[nodiscard]] bool writesOnlyWhileRunning(const llvm::CallBase& call,
+                                                      const llvm::Use& use) const
+            {
+                const unsigned operand = call.getArgOperandNo(&use);
+                switch (footprints_.classifier().classify(call))
+                {
+                case CallKind::PThreadCreate:
+                    return operand == 0;
+                case CallKind::PThreadJoin:
+                case CallKind::PThreadMutexLock:
+                case CallKind::PThreadMutexUnlock:
+                case CallKind::PThreadMutexTryLock:
+                case CallKind::PThreadRwLockAcquire:
+                case CallKind::PThreadRwLockTryAcquire:
+                case CallKind::PThreadRwLockUnlock:
+                case CallKind::PThreadSpinLock:
+                case CallKind::PThreadSpinUnlock:
+                case CallKind::PThreadSpinTryLock:
+                case CallKind::PThreadMutexInit:
+                case CallKind::PThreadMutexAttrSetType:
+                    return true;
+                case CallKind::Unknown:
+                    break;
+                default:
+                    return false;
+                }
+                const llvm::Function* callee = footprints_.classifier().directCallee(call);
+                if (callee == nullptr || callee->isInterposable())
+                    return false;
+                if (callee->isDeclaration())
+                    return operand == 0 && fillsBytesOnly(*callee);
+                return operand < callee->arg_size() && !footprints_.of(*callee, operand).handedOn;
             }
 
             /// Walks `function`: whether it may write past such a pointer, and, in `returns`,
@@ -6566,25 +6645,33 @@ namespace ctrace::concurrency::internal::analysis
                             taint(*user);
                         else if (llvm::isa<llvm::ReturnInst>(user))
                             returns = true;
+                        // Written through, such a pointer is written past; stored, it is put in
+                        // memory.
                         else if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(user))
                         {
-                            if (store->getPointerOperand() == value ||
-                                !holdIn(*store->getPointerOperand()))
+                            if (use.getOperandNo() == llvm::StoreInst::getPointerOperandIndex()
+                                    ? !writtenBeforeStart_(*store)
+                                    : !holdIn(*store->getPointerOperand()))
                                 return true;
                         }
                         else if (const auto* update = llvm::dyn_cast<llvm::AtomicRMWInst>(user))
                         {
-                            if (update->getPointerOperand() == value ||
-                                !holdIn(*update->getPointerOperand()))
+                            if (use.getOperandNo() == llvm::AtomicRMWInst::getPointerOperandIndex()
+                                    ? !writtenBeforeStart_(*update)
+                                    : !holdIn(*update->getPointerOperand()))
                                 return true;
+                            // What it reads through such a pointer, as a load would.
+                            taint(*update);
                         }
                         else if (const auto* exchange =
                                      llvm::dyn_cast<llvm::AtomicCmpXchgInst>(user))
                         {
                             // The value compared comes back as the old one on success.
-                            if (exchange->getPointerOperand() == value ||
-                                (exchange->getNewValOperand() == value &&
-                                 !holdIn(*exchange->getPointerOperand())))
+                            if (use.getOperandNo() ==
+                                        llvm::AtomicCmpXchgInst::getPointerOperandIndex()
+                                    ? !writtenBeforeStart_(*exchange)
+                                    : exchange->getNewValOperand() == value &&
+                                          !holdIn(*exchange->getPointerOperand()))
                                 return true;
                             taint(*exchange);
                         }
@@ -6595,16 +6682,28 @@ namespace ctrace::concurrency::internal::analysis
                                 continue;
                             if (const auto* intrinsic = llvm::dyn_cast<llvm::IntrinsicInst>(call))
                             {
+                                // The size of what it leads to is only measured.
                                 if (llvm::isa<llvm::DbgInfoIntrinsic>(intrinsic) ||
-                                    intrinsic->isLifetimeStartOrEnd())
+                                    intrinsic->isLifetimeStartOrEnd() ||
+                                    intrinsic->getIntrinsicID() == llvm::Intrinsic::objectsize)
                                     continue;
+                                // Bytes filled or copied into it are written past it; bytes
+                                // copied out of it are kept only in a local the walk follows.
+                                if (const auto* fill = llvm::dyn_cast<llvm::MemIntrinsic>(call);
+                                    fill != nullptr && &use == &fill->getRawDestUse())
+                                {
+                                    if (!writtenBeforeStart_(*call))
+                                        return true;
+                                    continue;
+                                }
                                 const auto* transfer = llvm::dyn_cast<llvm::MemTransferInst>(call);
                                 if (transfer == nullptr || transfer->getRawSource() != value ||
                                     !holdIn(*transfer->getRawDest()))
                                     return true;
                                 continue;
                             }
-                            if (writesThrough(*call, use))
+                            if (writesThrough(*call, use) &&
+                                !(writesOnlyWhileRunning(*call, use) && writtenBeforeStart_(*call)))
                                 return true;
                             // What a call handed such a pointer returns may be one.
                             taint(*call);
@@ -6618,6 +6717,7 @@ namespace ctrace::concurrency::internal::analysis
 
             const llvm::CallBase& creation_;
             CallsInto callsInto_;
+            WrittenBeforeStart writtenBeforeStart_;
             ParameterFootprints& footprints_;
             const GlobalAddressKeeping* globals_;
             const llvm::DataLayout& layout_;
@@ -6737,7 +6837,8 @@ namespace ctrace::concurrency::internal::analysis
 
     OwnHandleRewrite writesPastReadOut(const llvm::CallBase& creation,
                                        const std::vector<const llvm::Function*>& runners,
-                                       CallsInto callsInto, ParameterFootprints& footprints,
+                                       CallsInto callsInto, WrittenBeforeStart writtenBeforeStart,
+                                       ParameterFootprints& footprints,
                                        const GlobalAddressKeeping* globals)
     {
         constexpr unsigned kThreadArgumentOperand = 3;
@@ -6767,7 +6868,8 @@ namespace ctrace::concurrency::internal::analysis
                              return rootedPlacesMayOverlap(root, size, RootedPlace{}, std::nullopt,
                                                            footprints.classifier(), globals);
                          });
-        if (reachable && ReadOutWalk(creation, callsInto, footprints, globals).writes(code))
+        if (reachable &&
+            ReadOutWalk(creation, callsInto, writtenBeforeStart, footprints, globals).writes(code))
         {
             verdict.always = true;
             return verdict;

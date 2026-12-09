@@ -2252,13 +2252,37 @@ namespace ctrace::concurrency::internal::analysis
                 {
                     const auto callsInto = [this](const llvm::Function& called)
                     { return callsIntoInSight(called); };
-                    const OwnHandleRewrite verdict =
-                        writesPastReadOut(*creation, runsBeside(function), callsInto, footprints_,
-                                          globalsFor(/*openWorld=*/false));
+                    const auto writtenBeforeStart = [this, creation](const llvm::Instruction& write)
+                    { return runsOnlyBefore(write, *creation); };
+                    const OwnHandleRewrite verdict = writesPastReadOut(
+                        *creation, runsBeside(function), callsInto, writtenBeforeStart, footprints_,
+                        globalsFor(/*openWorld=*/false));
                     may = verdict.always || someCallMakesAlias(function, verdict.ifCallersAlias, 0);
                 }
                 othersReplaceHandle_.emplace(creation, may);
                 return may;
+            }
+
+            /// Whether `instruction` runs only before `creation`: both lie in the program's entry,
+            /// which runs once, as no call shows here, no other unit of a project names it and no
+            /// call returning twice runs its code again, and no path leads from the creation to the
+            /// instruction. Run alone, a unit takes its entry for the program's, as everywhere else.
+            [[nodiscard]] bool runsOnlyBefore(const llvm::Instruction& instruction,
+                                              const llvm::CallBase& creation) const
+            {
+                const llvm::Function& function = *creation.getFunction();
+                if (instruction.getFunction() != &function ||
+                    functionId(function) != kProgramEntryFunction ||
+                    function.callsFunctionThatReturnsTwice())
+                    return false;
+                const std::optional<std::vector<CallInto>> calls = callsIntoInSight(function);
+                if (!calls.has_value() || !calls->empty() ||
+                    (program_ != nullptr &&
+                     program_->appearsInSeveralUnits(programSymbol(function))))
+                    return false;
+                return !llvm::isPotentiallyReachable(&creation, &instruction, nullptr,
+                                                     &analyses_.getDominatorTree(function),
+                                                     &analyses_.getLoopInfo(function));
             }
 
             /// `function` and the functions of this unit that may run it, through a call or as a

@@ -370,13 +370,20 @@ namespace ctrace::concurrency::internal::analysis
     rootedPlaces(const llvm::Value& pointer, std::int64_t offset, CallsInto callsInto,
                  const llvm::DataLayout& layout);
 
+    /// Whether every write `instruction` makes is done before the thread a creation starts, as
+    /// the code making that creation can tell: the creation fills its handle afterwards.
+    using WrittenBeforeStart = llvm::function_ref<bool(const llvm::Instruction&)>;
+
     /// Whether the code `runners` run, themselves and through the functions they call but not
     /// the threads they start, may write the bytes of the handle the pthread_create `creation`
     /// fills past a pointer read out of memory the object it starts its thread on may lead to,
     /// where that thread may have left a copy of a pointer read there: followed through the
     /// pointers formed from it, those read through it, the locals and bytes it is copied into,
     /// and the calls handed it or returning it, or put where the walk does not follow it, such a
-    /// pointer may lead to any object whose address may come back. Code without a body here, run
+    /// pointer may lead to any object whose address may come back. A write an instruction makes
+    /// past such a pointer while it runs does not count when `writtenBeforeStart` tells it is
+    /// done before the thread starts; such a pointer put where the walk does not follow it counts
+    /// wherever that is done, as it may be written past later. Code without a body here, run
     /// on their thread, may write the handle as `ownHandleRewriteBy` judges such code and, handed
     /// memory the object may lead to, may follow the copy there and write past it, whatever the
     /// units defining it tell of what they write aside. Both pointers are followed to the objects
@@ -384,7 +391,7 @@ namespace ctrace::concurrency::internal::analysis
     [[nodiscard]] OwnHandleRewrite
     writesPastReadOut(const llvm::CallBase& creation,
                       const std::vector<const llvm::Function*>& runners, CallsInto callsInto,
-                      ParameterFootprints& footprints,
+                      WrittenBeforeStart writtenBeforeStart, ParameterFootprints& footprints,
                       const GlobalAddressKeeping* globals = nullptr);
 
     /// Whether `firstSize` bytes at `first` and `secondSize` bytes at `second` may overlap, a
