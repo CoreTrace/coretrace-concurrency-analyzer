@@ -1,0 +1,10 @@
+KILLED        z10-publication-counts-creation: 92% tests passed, 1 tests failed out of 13
+SURVIVED      z11-recursion-detaches: 100% tests passed, 0 tests failed out of 13
+SURVIVED      z12-ungiven-local-is-own: 100% tests passed, 0 tests failed out of 13
+KILLED        z13-any-self-call-skipped: 92% tests passed, 1 tests failed out of 13
+KILLED        z14-other-parameter-skipped: 92% tests passed, 1 tests failed out of 13
+KILLED        z15-other-callee-skipped: 54% tests passed, 6 tests failed out of 13
+SURVIVED      z16-lock-place-not-required: 100% tests passed, 0 tests failed out of 13
+SURVIVED      z17-root-offset-not-required: 100% tests passed, 0 tests failed out of 13
+SURVIVED      z18-later-writes-ignored: 100% tests passed, 0 tests failed out of 13
+tree rebuilt unmutated

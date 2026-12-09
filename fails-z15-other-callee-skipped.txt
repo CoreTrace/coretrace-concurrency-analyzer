@@ -1,0 +1,19 @@
+[FAIL] tests/fixtures/concurrency/data-race/data_race_locked_recursive_helper_moving_to_task_holding_handle_race.c (a helper calling itself on the next task reaches the handle that task holds): data-race expected 1 diagnostic(s), got 0
+[FAIL] so is one a helper handed the object takes
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_rewriting_handle_through_callee_race.c (nor one replacing it through a function it calls; main's join of spare against the call's whole effect is not pinned): data-race expected at least 3 diagnostic(s), got 1
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_rewriting_handle_through_callee_race.c (nor one replacing it through a function it calls; main's join of spare against the call's whole effect is not pinned): thread-arg-escape expected at least 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_rewriting_handle_through_callee_race.c (nor one replacing it through a function it calls; main's join of spare against the call's whole effect is not pinned): expected a race on 'shared'
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_publishing_pointer_through_helper_peer_swaps_handles_race.c (so does one replacing it through a pointer a helper of the thread published): data-race expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_child_started_through_callee_rewriting_handle_race.c should report first against second
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_rewriting_handle_through_callee_race.c should report first against second
+[FAIL] tests/fixtures/concurrency/data-race/data_race_locked_recursive_helper_swapping_handle_at_its_end_race.c (a helper calling itself on the task still swaps the handle at its end): data-race expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_child_started_through_callee_rewriting_handle_race.c (nor one whose child, started by a function it calls, replaces it): data-race expected 2 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_child_started_through_callee_rewriting_handle_race.c (nor one whose child, started by a function it calls, replaces it): thread-arg-escape expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_child_started_through_callee_rewriting_handle_race.c (nor one whose child, started by a function it calls, replaces it): expected a race on 'shared'
+54% tests passed, 6 tests failed out of 13
+	  5 - coretrace_concurrency_analysis_tests_shard_0 (Failed)
+	  6 - coretrace_concurrency_analysis_tests_shard_1 (Failed)
+	 10 - coretrace_concurrency_analysis_tests_shard_5 (Failed)
+	 11 - coretrace_concurrency_analysis_tests_shard_6 (Failed)
+	 12 - coretrace_concurrency_analysis_tests_shard_7 (Failed)
+	 16 - coretrace_concurrency_analysis_tests_shard_11 (Failed)
