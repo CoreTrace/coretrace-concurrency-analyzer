@@ -370,18 +370,6 @@ namespace ctrace::concurrency::internal::analysis
     rootedPlaces(const llvm::Value& pointer, std::int64_t offset, CallsInto callsInto,
                  const llvm::DataLayout& layout);
 
-    /// Whether the code `function` runs, itself and through the functions it calls, may write the
-    /// bytes of `handle` through a pointer read out of memory `object` leads to, as a copy a
-    /// thread leaves in its object may be: a place past such a pointer, at any step of its way,
-    /// that it writes aside, or code without a body here. Both pointers are followed to the
-    /// objects every frame names through `callsInto`. The threads `function` starts are not
-    /// walked, nor the handles its creations fill: those are judged on their own.
-    [[nodiscard]] OwnHandleRewrite
-    handleWrittenAsideBy(const llvm::Value& handle, const llvm::Function& function,
-                         const llvm::Value& object, CallsInto callsInto,
-                         ParameterFootprints& footprints,
-                         const GlobalAddressKeeping* globals = nullptr);
-
     /// Whether the code `runners` run, themselves and through the functions they call but not
     /// the threads they start, may write the bytes of the handle the pthread_create `creation`
     /// fills past a pointer read out of memory the object it starts its thread on may lead to,

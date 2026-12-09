@@ -5751,8 +5751,7 @@ namespace ctrace::concurrency::internal::analysis
         };
 
         DirectWritesAside directWritesAside(const llvm::Function& function,
-                                            ParameterFootprints& footprints,
-                                            bool walkThreads = true)
+                                            ParameterFootprints& footprints)
         {
             const ConcurrencySymbolClassifier& classifier = footprints.classifier();
             const llvm::DataLayout& layout = function.getParent()->getDataLayout();
@@ -5803,8 +5802,6 @@ namespace ctrace::concurrency::internal::analysis
                 if (call == nullptr || llvm::isa<llvm::IntrinsicInst>(call))
                     continue;
                 const CallKind kind = classifier.classify(*call);
-                if (!walkThreads && kind == CallKind::PThreadCreate)
-                    continue;
                 const llvm::Function* runs = nullptr;
                 if (kind == CallKind::PThreadCreate)
                     runs = entryNamedBy(*call);
@@ -5902,8 +5899,7 @@ namespace ctrace::concurrency::internal::analysis
         /// replace may also run as this unit has it: each is walked too.
         WrittenAside placesWrittenAside(const llvm::Function& entry,
                                         ParameterFootprints& footprints,
-                                        const GlobalAddressKeeping* globals,
-                                        bool walkThreads = true)
+                                        const GlobalAddressKeeping* globals)
         {
             WrittenAside aside;
             std::vector<const llvm::Function*> pending{&entry};
@@ -5915,8 +5911,7 @@ namespace ctrace::concurrency::internal::analysis
                 pending.pop_back();
                 if (!seen.insert(function).second)
                     continue;
-                const DirectWritesAside direct =
-                    directWritesAside(*function, footprints, walkThreads);
+                const DirectWritesAside direct = directWritesAside(*function, footprints);
                 aside.places.insert(aside.places.end(), direct.places.begin(), direct.places.end());
                 for (const llvm::Function* runs : direct.runs)
                 {
@@ -6421,65 +6416,6 @@ namespace ctrace::concurrency::internal::analysis
         else if (!verdict.always && runsUnknownCode)
             answerAside(handlePlaced, size, WrittenAside{.runsUnknownCode = true}, layout,
                         footprints, globals, verdict);
-        if (verdict.always)
-            verdict.ifCallersAlias.clear();
-        return verdict;
-    }
-
-    OwnHandleRewrite handleWrittenAsideBy(const llvm::Value& handle, const llvm::Function& function,
-                                          const llvm::Value& object, CallsInto callsInto,
-                                          ParameterFootprints& footprints,
-                                          const GlobalAddressKeeping* globals)
-    {
-        // How many pointers read in turn out of memory a place is followed through.
-        constexpr unsigned kMaxReadSteps = 8;
-        OwnHandleRewrite verdict;
-        const llvm::DataLayout& layout = function.getParent()->getDataLayout();
-        const auto handlePlace = constantOffsetFrom(handle, 0, layout);
-        if (!handlePlace.has_value())
-        {
-            verdict.always = true;
-            return verdict;
-        }
-        const auto objectRoots = rootedPlaces(object, 0, callsInto, layout);
-        // Whether `place` lies past a pointer read out of memory `object` may lead to, at some
-        // step of its way: a copy the thread left there may be that pointer.
-        const auto pastReadOut = [&](const llvm::Value& place)
-        {
-            const llvm::Value* step = &place;
-            for (unsigned depth = 0; depth < kMaxReadSteps; ++depth)
-            {
-                const auto* read = llvm::dyn_cast<llvm::LoadInst>(
-                    llvm::getUnderlyingObject(step)->stripPointerCasts());
-                if (read == nullptr)
-                    return false;
-                const auto readRoots =
-                    rootedPlaces(*read->getPointerOperand(), 0, callsInto, layout);
-                if (!objectRoots.has_value() || !readRoots.has_value())
-                    return true;
-                for (const RootedPlace& root : *objectRoots)
-                {
-                    for (const RootedPlace& readAt : *readRoots)
-                    {
-                        if (rootedPlacesMayOverlap(root, std::nullopt, readAt, std::nullopt,
-                                                   footprints.classifier(), globals))
-                            return true;
-                    }
-                }
-                step = read->getPointerOperand();
-            }
-            return true;
-        };
-        const WrittenAside written =
-            placesWrittenAside(function, footprints, globals, /*walkThreads=*/false);
-        WrittenAside aside{.runsUnknownCode = written.runsUnknownCode};
-        for (const PlaceWritten& place : written.places)
-        {
-            if (pastReadOut(*place.place))
-                aside.places.push_back(place);
-        }
-        answerAside(PlacedPointer{.base = handlePlace->first, .offset = handlePlace->second},
-                    handleSize(handle, layout), aside, layout, footprints, globals, verdict);
         if (verdict.always)
             verdict.ifCallersAlias.clear();
         return verdict;
