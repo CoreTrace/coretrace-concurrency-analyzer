@@ -6212,6 +6212,37 @@ define void @volatile_start() {
                        "handle",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_copying_self_field_before_task_holds_itself_no_fp.c",
+             .intent = "copies taken before the task holds its own address do not lead back to it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_through_copy_taken_after_own_address_race.c",
+             .intent = "a copy of the field taken once it holds the task's address redirects the "
+                       "join",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_through_task_copy_taken_after_own_address_race.c",
+             .intent = "a copy of the task taken once it holds its own address redirects the join",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_through_copy_taken_in_loop_race.c",
+             .intent = "a copy a loop takes after the field holds the task's address redirects the "
+                       "join",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_through_copy_before_starting_writer_race.c",
+             .intent = "a copy of the field taken once it holds the task's address redirects the "
+                       "start",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_through_copy_a_loop_takes_before_starting_writer_race.c",
+             .intent = "a copy a loop takes once the field holds the task's address redirects the "
+                       "start",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_through_task_copy_before_starting_writer_race.c",
+             .intent = "a copy of the task taken once it holds its own address redirects the start",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
              .intent = "the creator assigning the handle through what a call handed the published "
                        "pointer returns",
