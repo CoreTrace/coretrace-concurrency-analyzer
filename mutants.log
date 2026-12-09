@@ -1,0 +1,4 @@
+KILLED        y11-callees-write-nothing: 85% tests passed, 2 tests failed out of 13
+SURVIVED      y21b-reads-through-ignored: 100% tests passed, 0 tests failed out of 13
+KILLED        y22-handed-local-tolerated: 92% tests passed, 1 tests failed out of 13
+tree rebuilt unmutated

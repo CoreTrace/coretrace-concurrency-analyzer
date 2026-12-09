@@ -1,0 +1,5 @@
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_handing_published_pointer_to_helper_assigning_handles_race.c (a helper handed the published pointer assigning the handle through it): data-race expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_handing_self_field_of_published_pointer_to_assigning_helper_race.c (a helper handed a pointer read through the published one assigning the handle through it): data-race expected 1 diagnostic(s), got 0
+85% tests passed, 2 tests failed out of 13
+	  8 - coretrace_concurrency_analysis_tests_shard_3 (Failed)
+	 10 - coretrace_concurrency_analysis_tests_shard_5 (Failed)
