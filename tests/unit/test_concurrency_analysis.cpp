@@ -6185,6 +6185,10 @@ define void @volatile_start() {
                      "data_race_creator_reading_through_pointer_its_thread_published_no_fp.c",
              .intent = "the creator only reading through a pointer its thread published"},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_joining_through_self_field_holding_its_task_no_fp.c",
+             .intent = "a join through the field the task keeps its own address in waits for the "
+                       "thread started through it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
              .intent = "the creator assigning the handle through what a call handed the published "
                        "pointer returns",
