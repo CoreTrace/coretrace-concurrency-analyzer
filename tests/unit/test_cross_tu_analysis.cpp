@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -471,6 +472,48 @@ namespace
 
         return assertTrue(countMissingJoins(report) == 1,
                           "the creating unit alone has no evidence the handle is ever joined");
+    }
+
+    /// A thread started detached, or detaching itself, needs no join, but that resolves no other
+    /// thread another unit starts into the same global handle and never joins.
+    bool testDetachedCreationResolvesNoOtherUnitsThread()
+    {
+        const auto missingJoinsWith = [](const char* detaching)
+        {
+            CompiledProject project;
+            if (!project.add("cross-tu-detached-creation-shared-handle/main.c") ||
+                !project.add(std::string("cross-tu-detached-creation-shared-handle/") +
+                             detaching) ||
+                !project.add("cross-tu-detached-creation-shared-handle/other.c"))
+            {
+                return std::numeric_limits<std::size_t>::max();
+            }
+            return countMissingJoins(ProjectConcurrencyAnalyzer().analyze(project.units()).report);
+        };
+
+        return assertTrue(missingJoinsWith("self_detaching.c") == 1,
+                          "only the other unit's thread is left joinable beside one detaching "
+                          "itself") &&
+               assertTrue(missingJoinsWith("attribute_detached.c") == 1,
+                          "only the other unit's thread is left joinable beside one started "
+                          "detached");
+    }
+
+    /// A weak entry detaching itself tells nothing of the strong one another unit defines, which
+    /// is the one the program runs.
+    bool testWeakEntryDetachingItselfLeavesTheStrongOneJoinable()
+    {
+        CompiledProject project;
+        if (!project.add("cross-tu-weak-self-detaching-entry/main.c") ||
+            !project.add("cross-tu-weak-self-detaching-entry/start.c") ||
+            !project.add("cross-tu-weak-self-detaching-entry/worker.c"))
+        {
+            return false;
+        }
+
+        return assertTrue(
+            countMissingJoins(ProjectConcurrencyAnalyzer().analyze(project.units()).report) == 1,
+            "the strong entry never detaches itself and nobody joins its thread");
     }
 
     /// Existing single-unit fixtures, analysed as one-unit projects. The project mode adds
@@ -2250,6 +2293,8 @@ int main()
     ok = testIdiomaticServiceKeepsItsKnownBlindSpots() && ok;
     ok = testHandleJoinedInAnotherUnitIsNotOutstanding() && ok;
     ok = testCreatingUnitAloneStillReportsTheHandle() && ok;
+    ok = testDetachedCreationResolvesNoOtherUnitsThread() && ok;
+    ok = testWeakEntryDetachingItselfLeavesTheStrongOneJoinable() && ok;
     ok = testLockWrapperDefinedInAnotherUnitClosesTheCycle() && ok;
     ok = testWorkerUnitWithoutTheHelpersReportsNoCycle() && ok;
     ok = testProjectModeKeepsEverySingleUnitFinding() && ok;
