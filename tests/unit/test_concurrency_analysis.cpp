@@ -3604,6 +3604,11 @@ define void @volatile_start() {
              .intent = "a thread running for ever past its detach on one path stays joinable",
              .missingJoin = 1},
             {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_threads_entering_recursion_that_never_detaches_report_missing_"
+                     "join.c",
+             .intent = "a recursion weighed while it is worked out detaches no thread entering it",
+             .missingJoin = 2},
+            {.path = "tests/fixtures/concurrency/missing-join/"
                      "cpp_thread_vector_join_no_missing_join.cpp",
              .intent = "handles moved into a container are joined through it"},
             {.path = "tests/fixtures/concurrency/missing-join/"
