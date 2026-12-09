@@ -6005,6 +6005,23 @@ define void @volatile_start() {
                      "data_race_recursive_helper_bumps_handed_counter_no_fp.c",
              .intent = "a parameter met again through a recursion keeps no copy of the address"},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_bumping_its_task_through_recursive_helper_no_fp.c",
+             .intent = "a helper calling itself on the task it is handed writes no more of it than "
+                       "its own accesses"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_recursive_helper_swapping_handle_at_its_end_race.c",
+             .intent = "a helper calling itself on the task still swaps the handle at its end",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_recursive_helper_moving_to_task_holding_handle_race.c",
+             .intent = "a helper calling itself on the next task reaches the handle that task holds",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_recursive_helper_swapping_its_parameters_race.c",
+             .intent = "a helper calling itself with its tasks swapped writes the handle of the "
+                       "second",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_recursive_helper_hands_other_task_no_fp.c",
              .intent = "a recursion handing two distinct tasks makes no thread write its own "
                        "handle"},
