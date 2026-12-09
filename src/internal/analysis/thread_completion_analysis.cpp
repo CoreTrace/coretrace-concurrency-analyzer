@@ -413,9 +413,12 @@ namespace ctrace::concurrency::internal::analysis
         }
 
         /// Where the `size` bytes `slot` bytes into `object`, a local of the function `read` is
-        /// in, hold the object's own address, from a store of it ahead of `read` on every path to
-        /// the end of the run: the offset of that address into the object. Every write of those
-        /// bytes after such a store is another one of the same address, whoever makes it. The
+        /// in or a global, hold the object's own address, from a store of it ahead of `read` on
+        /// every path to the end of the run: the offset of that address into the object. Every
+        /// write of those bytes after such a store is another one of the same address, whoever
+        /// makes it; for a global, which every function and thread may reach, every write of them
+        /// anywhere is one, and only a global this unit alone names, one per program, has every
+        /// write in sight. The
         /// object's address goes nowhere but into its own bytes and to calls that write none of
         /// those bytes and hand nothing on, themselves or through the thread they start: a call
         /// this unit does not hold the code of may write anything. What the object keeps of its own
@@ -426,11 +429,14 @@ namespace ctrace::concurrency::internal::analysis
         /// read no store of its address there, nor such a call, may run before reads something
         /// else, unless the function calls one returning twice. Nothing otherwise.
         std::optional<std::int64_t>
-        ownAddressHeldAt(const llvm::AllocaInst& object, std::int64_t slot, std::uint64_t size,
+        ownAddressHeldAt(const llvm::Value& object, std::int64_t slot, std::uint64_t size,
                          const llvm::Instruction& read, const llvm::DataLayout& layout,
                          const llvm::DominatorTree& dominators, ParameterFootprints& footprints)
         {
             constexpr std::uint64_t kUnbounded = std::numeric_limits<std::uint64_t>::max();
+            const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(&object);
+            if (global != nullptr && (!global->hasLocalLinkage() || global->isThreadLocal()))
+                return std::nullopt;
             const auto overlaps = [](std::optional<std::int64_t> begin, std::uint64_t bytes,
                                      std::int64_t at, std::uint64_t length)
             {
@@ -457,12 +463,14 @@ namespace ctrace::concurrency::internal::analysis
             std::vector<std::pair<const llvm::CallBase*, Published>> published;
             // The object is this run's own: until a store keeps its address at `place`, or a call
             // puts a pointer back in it, those bytes hold something else, unless a call returning
-            // twice runs earlier code again.
-            const bool returnsTwice = read.getFunction()->callsFunctionThatReturnsTwice();
+            // twice runs earlier code again. Of a global, another function may run any time.
+            const llvm::Function& home = *read.getFunction();
+            const bool returnsTwice = home.callsFunctionThatReturnsTwice();
             const auto mayRunBefore =
                 [&](const llvm::Instruction& earlier, const llvm::Instruction& at)
             {
-                return returnsTwice ||
+                return returnsTwice || earlier.getFunction() != &home ||
+                       at.getFunction() != &home ||
                        llvm::isPotentiallyReachable(&earlier, &at, nullptr, &dominators);
             };
             const auto keptBefore = [&](std::int64_t place, const llvm::Instruction& at)
@@ -696,7 +704,8 @@ namespace ctrace::concurrency::internal::analysis
                         return std::nullopt;
             }
             const auto held = ownAt.find(slot);
-            if (held == ownAt.end() || !held->second.has_value() || ownStores.empty())
+            if (held == ownAt.end() || !held->second.has_value() || ownStores.empty() ||
+                (global != nullptr && !otherWrites.empty()))
                 return std::nullopt;
             // Whatever else writes those bytes comes before every store of the address, and one
             // such store comes ahead of the read on every path.
@@ -704,8 +713,12 @@ namespace ctrace::concurrency::internal::analysis
                 for (const llvm::Instruction* other : otherWrites)
                     if (llvm::isPotentiallyReachable(store, other, nullptr, &dominators))
                         return std::nullopt;
-            if (std::none_of(ownStores.begin(), ownStores.end(), [&](const llvm::StoreInst* store)
-                             { return dominators.dominates(store, &read); }))
+            if (std::none_of(ownStores.begin(), ownStores.end(),
+                             [&](const llvm::StoreInst* store)
+                             {
+                                 return store->getFunction() == &home &&
+                                        dominators.dominates(store, &read);
+                             }))
                 return std::nullopt;
             return held->second;
         }
@@ -1691,27 +1704,30 @@ namespace ctrace::concurrency::internal::analysis
                 if (read == nullptr || !read->getType()->isPointerTy())
                     return root;
                 const auto place = constantOffsetFrom(*read->getPointerOperand(), 0, layout);
-                if (place.has_value())
-                    if (const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(place->first))
-                    {
-                        root.readFrom = global;
-                        root.readFromAt = place->second;
-                        return root;
-                    }
+                const auto* global = place.has_value()
+                                         ? llvm::dyn_cast<llvm::GlobalVariable>(place->first)
+                                         : nullptr;
                 const auto* local =
                     place.has_value() ? llvm::dyn_cast<llvm::AllocaInst>(place->first) : nullptr;
-                if (footprints != nullptr && local != nullptr &&
-                    local->getFunction() == read->getFunction())
+                if (footprints != nullptr &&
+                    (global != nullptr ||
+                     (local != nullptr && local->getFunction() == read->getFunction())))
                 {
                     const llvm::DominatorTree dominators(
                         const_cast<llvm::Function&>(*read->getFunction()));
                     if (const std::optional<std::int64_t> held = ownAddressHeldAt(
-                            *local, place->second, layout.getTypeStoreSize(read->getType()), *read,
-                            layout, dominators, *footprints))
-                        return PointerRoot{.object = local,
+                            *place->first, place->second, layout.getTypeStoreSize(read->getType()),
+                            *read, layout, dominators, *footprints))
+                        return PointerRoot{.object = place->first,
                                            .offset = root.offset.has_value()
                                                          ? std::optional(*root.offset + *held)
                                                          : std::nullopt};
+                }
+                if (global != nullptr)
+                {
+                    root.readFrom = global;
+                    root.readFromAt = place->second;
+                    return root;
                 }
                 const auto* parameter =
                     place.has_value() ? llvm::dyn_cast<llvm::Argument>(place->first) : nullptr;
