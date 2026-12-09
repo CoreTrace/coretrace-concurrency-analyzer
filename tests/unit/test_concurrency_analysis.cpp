@@ -6087,6 +6087,14 @@ define void @volatile_start() {
             {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_thread_copying_pointer_within_next_task_no_fp.c",
              .intent = "a pointer read out of the tasks and put back in them hands them to no one"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_publishing_pointer_peer_started_by_helper_writes_other_"
+                     "field_no_fp.c",
+             .intent = "a peer another function starts writing another field leaves the handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_moving_neighbours_spare_into_its_handle_without_lock_no_fp.c",
+             .intent = "a handle moved within the tasks without the lock, no other thread writing "
+                       "the thread's own"},
             {.path = "tests/fixtures/concurrency/thread-escape/"
                      "thread_argument_handle_rewritten_between_creation_and_helper_join.c",
              .intent = "a write of the handle between the creation and the helper's join",
