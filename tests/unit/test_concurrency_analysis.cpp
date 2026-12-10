@@ -2057,6 +2057,58 @@ elsewhere:
         return ok;
     }
 
+    /// A slot read as an integer, handed to a function that turns it back into a pointer and writes
+    /// the field through it, leaves the field unknown (#241).
+    bool testOwnAddressRefusesASlotReadAsAnIntegerHandedOn()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+
+define internal void @rewrite_bits(i64 %bits) {
+  %p = inttoptr i64 %bits to ptr
+  %f = getelementptr inbounds %struct.Task, ptr %p, i32 0, i32 2
+  store ptr @other, ptr %f
+  ret void
+}
+
+; m06: the slot read as an integer and handed to a function writing through it.
+define void @k06_slot_bits_handed_on() {
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %slot
+  %bits = load i64, ptr %slot
+  call void @rewrite_bits(i64 %bits)
+  %read = load ptr, ptr %self
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of tasks parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        using Held = std::optional<std::optional<std::int64_t>>;
+        const Held refused{std::optional<std::int64_t>{}};
+        const Held ownAddress{std::optional<std::int64_t>{0}};
+        bool ok = true;
+        ok = assertTrue(ownAddressAtLastRead(*module, "k06_slot_bits_handed_on", "", footprints) ==
+                            refused,
+                        "a slot read as an integer and handed on may write the field") &&
+             ok;
+        (void)ownAddress;
+        return ok;
+    }
+
     /// The order the publication walk relies on, asked of the internal predicate directly: a
     /// write no path from the creation leads back to runs only before the thread starts, and may
     /// be left out; one a loop brings back after the creation, though written above it, may not.
@@ -9343,6 +9395,7 @@ int main(int argc, char** argv)
         testFieldReadIsSettledOnlyWhenNoWriteMayFollow,
         testOwnAddressOfAGlobalOtherUnitsMayNameIsRefused,
         testOwnAddressRefusesCopiesReadFromASlotHoldingEither,
+        testOwnAddressRefusesASlotReadAsAnIntegerHandedOn,
         testWritesAroundACreationAreOrderedByItsPaths,
         testClassDataRaceReportsGlobalCounter,
         testSharedObjectByRefReportsGlobalCounter,
