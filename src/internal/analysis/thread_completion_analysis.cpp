@@ -434,11 +434,13 @@ namespace ctrace::concurrency::internal::analysis
         /// else, unless the function calls one returning twice; a global outlives the run, and
         /// such a store or call in an earlier run of the function, in another function or in
         /// another thread may come before any read. Nothing otherwise.
-        std::optional<std::int64_t>
-        ownAddressHeldAt(const llvm::Value& object, std::int64_t slot, std::uint64_t size,
-                         const llvm::Instruction& read, const llvm::DataLayout& layout,
-                         const llvm::DominatorTree& dominators, ParameterFootprints& footprints,
-                         const GlobalAddressKeeping* globals)
+        std::optional<std::int64_t> ownAddressHeldAt(
+            const llvm::Value& object, std::int64_t slot, std::uint64_t size,
+            const llvm::Instruction& read, const llvm::DataLayout& layout,
+            const llvm::DominatorTree& dominators, ParameterFootprints& footprints,
+            const GlobalAddressKeeping* globals,
+            std::optional<std::vector<std::pair<const llvm::Value*, std::int64_t>>>* settled =
+                nullptr)
         {
             constexpr std::uint64_t kUnbounded = std::numeric_limits<std::uint64_t>::max();
             const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(&object);
@@ -467,6 +469,10 @@ namespace ctrace::concurrency::internal::analysis
             std::map<std::int64_t, std::vector<const llvm::StoreInst*>> keptBy;
             std::vector<const llvm::StoreInst*> ownStores;
             std::vector<const llvm::Instruction*> otherWrites;
+            // Every write of the bytes at `slot`, with the pointer it leaves there when known: an
+            // object and an offset into it, the object null for a null pointer.
+            using Left = std::optional<std::pair<const llvm::Value*, std::int64_t>>;
+            std::vector<std::pair<const llvm::Instruction*, Left>> slotWrites;
             std::vector<std::pair<const llvm::LoadInst*, std::optional<std::int64_t>>> loads;
             std::vector<
                 std::tuple<const llvm::Instruction*, std::optional<std::int64_t>, std::uint64_t>>
@@ -569,11 +575,28 @@ namespace ctrace::concurrency::internal::analysis
                 return readers;
             };
             const auto written = [&](const llvm::Instruction& by, std::optional<std::int64_t> at,
-                                     std::uint64_t bytes)
+                                     std::uint64_t bytes, Left left = std::nullopt)
             {
-                if (overlaps(at, bytes, slot, size))
-                    otherWrites.push_back(&by);
+                if (!overlaps(at, bytes, slot, size))
+                    return;
+                otherWrites.push_back(&by);
+                slotWrites.emplace_back(&by, left);
             };
+            // The pointer `value` is, when it is a null one, or lies a constant distance into the
+            // object, a global or a local.
+            const auto identified = [&](const llvm::Value& value) -> Left
+            {
+                if (llvm::isa<llvm::ConstantPointerNull>(value))
+                    return std::pair<const llvm::Value*, std::int64_t>{nullptr, 0};
+                const auto place = constantOffsetFrom(value, 0, layout);
+                if (!place.has_value() ||
+                    (place->first != &object &&
+                     !llvm::isa<llvm::GlobalVariable, llvm::AllocaInst>(place->first)))
+                    return std::nullopt;
+                return std::pair<const llvm::Value*, std::int64_t>{place->first, place->second};
+            };
+            const auto exactly = [&](std::optional<std::int64_t> at, std::uint64_t bytes)
+            { return at.has_value() && *at == slot && bytes == size; };
             bool grew = true;
             while (grew)
             {
@@ -628,7 +651,10 @@ namespace ctrace::concurrency::internal::analysis
                                 // A store of the object's own address is judged where it lands.
                                 if (store->getValueOperand() != pointer &&
                                     !alias.contains(store->getValueOperand()))
-                                    written(*store, at, bytes);
+                                    written(*store, at, bytes,
+                                            exactly(at, bytes)
+                                                ? identified(*store->getValueOperand())
+                                                : std::nullopt);
                                 continue;
                             }
                             // The object's address kept in itself reaches no one it does not. It is
@@ -660,9 +686,18 @@ namespace ctrace::concurrency::internal::analysis
                                 held->second.reset();
                             keptBy[*into].push_back(store);
                             if (*into == slot && bytes == size && kept.has_value())
+                            {
                                 ownStores.push_back(store);
+                                slotWrites.emplace_back(
+                                    store,
+                                    std::pair<const llvm::Value*, std::int64_t>{&object, *kept});
+                            }
                             else
-                                written(*store, into, bytes);
+                                written(*store, into, bytes,
+                                        computed.contains(pointer) && at.has_value() &&
+                                                exactly(into, bytes)
+                                            ? Left{{&object, *at}}
+                                            : std::nullopt);
                             grew = true;
                             continue;
                         }
@@ -698,7 +733,20 @@ namespace ctrace::concurrency::internal::analysis
                                 length != nullptr ? length->getZExtValue() : kUnbounded;
                             if (call->getArgOperandNo(&use) == 0)
                             {
-                                written(*transfer, at, bytes);
+                                // Zeros filling the bytes whole leave a null pointer there.
+                                const auto* fill = llvm::dyn_cast<llvm::MemSetInst>(transfer);
+                                const auto* zero =
+                                    fill != nullptr
+                                        ? llvm::dyn_cast<llvm::ConstantInt>(fill->getValue())
+                                        : nullptr;
+                                const bool covers = at.has_value() && bytes != kUnbounded &&
+                                                    *at <= slot &&
+                                                    slot + static_cast<std::int64_t>(size) <=
+                                                        *at + static_cast<std::int64_t>(bytes);
+                                written(*transfer, at, bytes,
+                                        zero != nullptr && zero->isZero() && covers
+                                            ? Left{{nullptr, 0}}
+                                            : std::nullopt);
                                 continue;
                             }
                             copiedOut.emplace_back(transfer, at, bytes);
@@ -779,6 +827,31 @@ namespace ctrace::concurrency::internal::analysis
                                  static_cast<std::uint64_t>(range.end - range.begin)))
                         return std::nullopt;
             }
+            // What the bytes may hold at the read, whatever holds the object's own address: the
+            // pointers every write leaves there, when each is known, one write comes ahead of the
+            // read on every path, and none may follow it in this run nor come from another
+            // function, thread or earlier run, so that every later read finds the same.
+            if (settled != nullptr && !slotWrites.empty() && !returnsTwice &&
+                (global == nullptr || runsOnce))
+            {
+                std::vector<std::pair<const llvm::Value*, std::int64_t>> values;
+                bool known = true;
+                bool ahead = false;
+                for (const auto& [by, left] : slotWrites)
+                {
+                    if (!left.has_value() || by->getFunction() != &home ||
+                        llvm::isPotentiallyReachable(&read, by, nullptr, &dominators))
+                    {
+                        known = false;
+                        break;
+                    }
+                    ahead = ahead || dominators.dominates(by, &read);
+                    if (left->first != nullptr && llvm::find(values, *left) == values.end())
+                        values.push_back(*left);
+                }
+                if (known && ahead && !values.empty())
+                    *settled = std::move(values);
+            }
             const auto held = ownAt.find(slot);
             if (held == ownAt.end() || !held->second.has_value() || ownStores.empty())
                 return std::nullopt;
@@ -850,6 +923,18 @@ namespace ctrace::concurrency::internal::analysis
         const llvm::DominatorTree dominators(const_cast<llvm::Function&>(*read.getFunction()));
         return ownAddressHeldAt(object, slot, size, read, read.getModule()->getDataLayout(),
                                 dominators, footprints, globals);
+    }
+
+    FieldRead fieldRead(const llvm::Value& object, std::int64_t slot, std::uint64_t size,
+                        const llvm::Instruction& read, ParameterFootprints& footprints,
+                        const GlobalAddressKeeping* globals)
+    {
+        const llvm::DominatorTree dominators(const_cast<llvm::Function&>(*read.getFunction()));
+        FieldRead field;
+        field.ownOffset =
+            ownAddressHeldAt(object, slot, size, read, read.getModule()->getDataLayout(),
+                             dominators, footprints, globals, &field.settled);
+        return field;
     }
 
     std::optional<std::vector<JoinBefore>>
@@ -1791,11 +1876,12 @@ namespace ctrace::concurrency::internal::analysis
             // read, is the one the caller left there. One read from a global is named by that
             // place, and one read back from where a local of the function keeps its own address
             // for the rest of the run is that local.
-            const auto readIn = [&layout, classifier, globals, footprints](PointerRoot root)
+            const auto readIn = [&layout, classifier, globals,
+                                 footprints](PointerRoot root) -> std::vector<PointerRoot>
             {
                 const auto* read = llvm::dyn_cast_or_null<llvm::LoadInst>(root.object);
                 if (read == nullptr || !read->getType()->isPointerTy())
-                    return root;
+                    return {root};
                 const auto place = constantOffsetFrom(*read->getPointerOperand(), 0, layout);
                 const auto* global = place.has_value()
                                          ? llvm::dyn_cast<llvm::GlobalVariable>(place->first)
@@ -1806,19 +1892,32 @@ namespace ctrace::concurrency::internal::analysis
                     (global != nullptr ||
                      (local != nullptr && local->getFunction() == read->getFunction())))
                 {
-                    if (const std::optional<std::int64_t> held = ownAddressRead(
-                            *place->first, place->second, layout.getTypeStoreSize(read->getType()),
-                            *read, *footprints, globals))
-                        return PointerRoot{.object = place->first,
-                                           .offset = root.offset.has_value()
-                                                         ? std::optional(*root.offset + *held)
-                                                         : std::nullopt};
+                    // One read back from a field whose every write is known and none follows it
+                    // is any of the pointers they leave there.
+                    const FieldRead field = fieldRead(*place->first, place->second,
+                                                      layout.getTypeStoreSize(read->getType()),
+                                                      *read, *footprints, globals);
+                    const auto at = [&root](std::int64_t offset)
+                    {
+                        return root.offset.has_value() ? std::optional(*root.offset + offset)
+                                                       : std::nullopt;
+                    };
+                    if (field.ownOffset.has_value())
+                        return {
+                            PointerRoot{.object = place->first, .offset = at(*field.ownOffset)}};
+                    if (field.settled.has_value())
+                    {
+                        std::vector<PointerRoot> roots;
+                        for (const auto& [object, offset] : *field.settled)
+                            roots.push_back(PointerRoot{.object = object, .offset = at(offset)});
+                        return roots;
+                    }
                 }
                 if (global != nullptr)
                 {
                     root.readFrom = global;
                     root.readFromAt = place->second;
-                    return root;
+                    return {root};
                 }
                 const auto* parameter =
                     place.has_value() ? llvm::dyn_cast<llvm::Argument>(place->first) : nullptr;
@@ -1828,9 +1927,9 @@ namespace ctrace::concurrency::internal::analysis
                                                    layout.getPointerSize(), *classifier, globals,
                                                    layout)
                          : mayWriteOutsideLocalsBefore(*read)))
-                    return root;
-                return PointerRoot{
-                    .object = place->first, .offset = root.offset, .readAt = place->second};
+                    return {root};
+                return {PointerRoot{
+                    .object = place->first, .offset = root.offset, .readAt = place->second}};
             };
             // A distance stops at a selection or at a variable index: past either the object is
             // found below, the distance unknown.
@@ -1840,7 +1939,7 @@ namespace ctrace::concurrency::internal::analysis
                 if (place.has_value() && !llvm::isa<llvm::PHINode>(place->first) &&
                     !llvm::isa<llvm::SelectInst>(place->first) &&
                     !llvm::isa<llvm::GEPOperator>(place->first))
-                    return {readIn(PointerRoot{.object = place->first, .offset = place->second})};
+                    return readIn(PointerRoot{.object = place->first, .offset = place->second});
             }
             std::vector<PointerRoot> roots;
             llvm::SmallPtrSet<const llvm::Value*, 8> seen;
@@ -1860,7 +1959,8 @@ namespace ctrace::concurrency::internal::analysis
                     if (place.has_value() && place->first != object)
                         pending.push_back(place->first);
                     else
-                        roots.push_back(readIn(PointerRoot{.object = object}));
+                        for (const PointerRoot& found : readIn(PointerRoot{.object = object}))
+                            roots.push_back(found);
                 }
             }
             return roots;

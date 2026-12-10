@@ -75,6 +75,21 @@ namespace ctrace::concurrency::internal::analysis
                    const llvm::Instruction& read, ParameterFootprints& footprints,
                    const GlobalAddressKeeping* globals = nullptr);
 
+    /// What `read` may find in the same bytes, as `ownAddressRead` judges them (#241):
+    /// `ownOffset` when they hold the object's own address; `settled` when every write of them
+    /// leaves a known pointer there, one comes ahead of `read` on every path and none may follow
+    /// it, so that every later read finds what `read` does: those pointers, each an object and
+    /// an offset into it, a null pointer left out. Neither when a write goes unjudged.
+    struct FieldRead
+    {
+        std::optional<std::int64_t> ownOffset;
+        std::optional<std::vector<std::pair<const llvm::Value*, std::int64_t>>> settled;
+    };
+    [[nodiscard]] FieldRead fieldRead(const llvm::Value& object, std::int64_t slot,
+                                      std::uint64_t size, const llvm::Instruction& read,
+                                      ParameterFootprints& footprints,
+                                      const GlobalAddressKeeping* globals = nullptr);
+
     /// The pointer one store left in the `size` bytes `offset` bytes into `object`, a local of
     /// the function making `call`, when `call` hands the local on. The local's address goes
     /// nowhere but into its own bytes, never read back here, to `call`, and to calls that write
