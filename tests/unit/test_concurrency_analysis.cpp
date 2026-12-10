@@ -1731,6 +1731,72 @@ entry:
         return ok;
     }
 
+    /// In the program's entry, when it runs once, a static task's field follows the order of that run
+    /// (#241): another address written first, the field and the whole task copied before the task's own
+    /// address, leave the field holding it; told nothing of the entry, the proof refuses, and another
+    /// address written after the task's own leaves the field unknown either way.
+    bool testOwnAddressOfAStaticTaskFollowsTheOrderOfAnEntryRunningOnce()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+@task = internal global %struct.Task zeroinitializer
+@late = internal global %struct.Task zeroinitializer
+
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+
+; (a) main writes another address first, copies the field and the whole task, then keeps its own
+; address: g10. With the entry running once, the copies come before every store of the address.
+; @late: the task's own address kept, then another address written after it, before the read.
+define i32 @main(i32 %argc) {
+entry:
+  %slot = alloca ptr
+  %snapshot = alloca %struct.Task
+  store ptr @other, ptr getelementptr inbounds (%struct.Task, ptr @task, i32 0, i32 2)
+  %copy = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @task, i32 0, i32 2)
+  store ptr %copy, ptr %slot
+  call void @llvm.memcpy.p0.p0.i64(ptr %snapshot, ptr @task, i64 24, i1 false)
+  store ptr @task, ptr getelementptr inbounds (%struct.Task, ptr @task, i32 0, i32 2)
+  %again = load ptr, ptr %slot
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @task, i32 0, i32 2)
+  store ptr @late, ptr getelementptr inbounds (%struct.Task, ptr @late, i32 0, i32 2)
+  store ptr @other, ptr getelementptr inbounds (%struct.Task, ptr @late, i32 0, i32 2)
+  %later = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @late, i32 0, i32 2)
+  ret i32 0
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of tasks parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        using Held = std::optional<std::optional<std::int64_t>>;
+        const Held refused{std::optional<std::int64_t>{}};
+        const Held ownAddress{std::optional<std::int64_t>{0}};
+        analysis::GlobalAddressKeeping once;
+        once.entryRunningOnce = module->getFunction("main");
+        bool ok = true;
+        ok = assertTrue(ownAddressAtLastRead(*module, "main", "task", footprints, &once) ==
+                            ownAddress,
+                        "copies taken before the address in an entry running once lead nowhere "
+                        "back to the task") &&
+             ok;
+        ok =
+            assertTrue(ownAddressAtLastRead(*module, "main", "task", footprints) == refused,
+                       "told nothing of the entry, a function that may run again keeps no order") &&
+            ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "main", "late", footprints, &once) == refused,
+                        "another address written after the task's own leaves the field unknown") &&
+             ok;
+        return ok;
+    }
+
     /// The order the publication walk relies on, asked of the internal predicate directly: a
     /// write no path from the creation leads back to runs only before the thread starts, and may
     /// be left out; one a loop brings back after the creation, though written above it, may not.
@@ -6814,6 +6880,10 @@ done:
                        "one path",
              .dataRace = 1, .missingJoin = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_copying_static_task_self_field_before_task_holds_itself_no_fp.c",
+             .intent = "copies of a static task's field taken before main, running once, keeps its "
+                       "address there lead nowhere back to the task"},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_reading_static_task_self_field_before_holding_itself_no_fp.c",
              .intent = "a static task's field read before main, running once, keeps its address "
                        "there holds something else"},
@@ -8986,6 +9056,7 @@ int main(int argc, char** argv)
         testOwnAddressOfAStaticTaskCountsWhatAnEarlierRunLeft,
         testOwnAddressIsKeptOnlyByStoresComputedFromTheTask,
         testOwnAddressFollowsCopiesKeptInLocalSlots,
+        testOwnAddressOfAStaticTaskFollowsTheOrderOfAnEntryRunningOnce,
         testWritesAroundACreationAreOrderedByItsPaths,
         testClassDataRaceReportsGlobalCounter,
         testSharedObjectByRefReportsGlobalCounter,
