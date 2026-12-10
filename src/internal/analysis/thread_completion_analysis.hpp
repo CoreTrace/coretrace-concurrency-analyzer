@@ -292,8 +292,10 @@ namespace ctrace::concurrency::internal::analysis
     /// defining it; the functions it does not know yet are added to `judgedUnknownCode`, for the
     /// same reason. `entryRunningOnce` is the program's entry when it runs once as the unit sees
     /// it, no call in sight naming it and no other unit of a project either: what it does to a
-    /// static global follows its own order within that run (#241). A unit analysed alone knows
-    /// nothing else.
+    /// static global follows its own order within that run (#241). `firstRunOf` is a function
+    /// judged in its first run, which a caller has proven no other run of it precedes or
+    /// overlaps: no earlier run left anything in a static global, so that run follows its own
+    /// order as the entry's does. A unit analysed alone knows nothing else.
     struct GlobalAddressKeeping
     {
         bool assumeKept = false;
@@ -302,6 +304,7 @@ namespace ctrace::concurrency::internal::analysis
         const ProgramSymbolIndex* program = nullptr;
         std::unordered_set<std::string>* judgedUnknownCode = nullptr;
         const llvm::Function* entryRunningOnce = nullptr;
+        const llvm::Function* firstRunOf = nullptr;
     };
 
     /// Whether the address of `global` goes, in this unit, where it can be read back from memory

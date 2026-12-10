@@ -483,12 +483,14 @@ namespace ctrace::concurrency::internal::analysis
             // puts a pointer back in it, those bytes hold something else, unless a call returning
             // twice runs earlier code again. A global keeps what an earlier run of the function,
             // another function or another thread left there, whatever comes first in this run;
-            // only the program's entry, when it runs once, has no earlier run, and its own code
-            // follows the order of that run as a local's does.
+            // only the program's entry, when it runs once, has no earlier run, nor the first run
+            // of a function its caller proves first, and their own code follows the order of
+            // that run as a local's does.
             const llvm::Function& home = *read.getFunction();
             const bool returnsTwice = home.callsFunctionThatReturnsTwice();
             const bool runsOnce =
-                global != nullptr && globals != nullptr && globals->entryRunningOnce == &home;
+                global != nullptr && globals != nullptr &&
+                (globals->entryRunningOnce == &home || globals->firstRunOf == &home);
             const auto mayRunBefore =
                 [&](const llvm::Instruction& earlier, const llvm::Instruction& at)
             {
