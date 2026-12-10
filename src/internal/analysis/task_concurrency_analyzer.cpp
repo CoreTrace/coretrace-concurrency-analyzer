@@ -2215,12 +2215,17 @@ namespace ctrace::concurrency::internal::analysis
             /// The same for the thread the call `site` makes `spawn` start: what that call
             /// passes answers the questions the starting function leaves to its callers, and
             /// what is left to the callers of the function making the call is asked of all of
-            /// them.
+            /// them. A call running that function first is answered for that run, as
+            /// `firstRunRewriteOf` judges it.
             [[nodiscard]] bool mayRewriteOwnHandleAt(const SpawnSite& spawn,
                                                      const DirectCallSite& site) const
             {
-                const OwnHandleRewrite& rewrite = ownHandleRewriteOf(spawn);
                 const llvm::Function* callee = functionOf(site.calleeFunctionId);
+                const OwnHandleRewrite& rewrite =
+                    site.call != nullptr && callee == spawn.instruction->getFunction() &&
+                            runsFirst(*site.call, *callee)
+                        ? firstRunRewriteOf(spawn)
+                        : ownHandleRewriteOf(spawn);
                 return rewrite.always || site.call == nullptr || callee == nullptr ||
                        callMakesAlias(*site.call, *callee, rewrite.ifCallersAlias, 0);
             }
@@ -2238,16 +2243,40 @@ namespace ctrace::concurrency::internal::analysis
                 if (const auto known = ownHandleRewrites_.find(creation);
                     known != ownHandleRewrites_.end())
                     return known->second;
+                return ownHandleRewrites_
+                    .emplace(creation, rewriteOf(spawn, *creation, globalsFor(/*openWorld=*/false)))
+                    .first->second;
+            }
 
-                const CallKind kind = classifier_.classify(*creation);
+            /// The same in the first run of the function making `spawn`, which a call `runsFirst`
+            /// holds of starts: no earlier run of that function left anything in a static global,
+            /// so that its run follows its own order there, as the program's entry does (#241).
+            [[nodiscard]] const OwnHandleRewrite& firstRunRewriteOf(const SpawnSite& spawn) const
+            {
+                static const OwnHandleRewrite kNever;
+                const auto* creation = llvm::dyn_cast<llvm::CallBase>(spawn.instruction);
+                if (creation == nullptr)
+                    return kNever;
+                if (const auto known = firstRunRewrites_.find(creation);
+                    known != firstRunRewrites_.end())
+                    return known->second;
+                GlobalAddressKeeping firstRun = globals_;
+                firstRun.firstRunOf = creation->getFunction();
+                return firstRunRewrites_.emplace(creation, rewriteOf(spawn, *creation, &firstRun))
+                    .first->second;
+            }
+
+            /// What `ownHandleRewriteOf` answers, with what `globals` tells of static globals.
+            [[nodiscard]] OwnHandleRewrite rewriteOf(const SpawnSite& spawn,
+                                                     const llvm::CallBase& creation,
+                                                     const GlobalAddressKeeping* globals) const
+            {
+                const CallKind kind = classifier_.classify(creation);
                 const auto with = [&](const llvm::Function* entry)
-                {
-                    return ownHandleRewriteBy(*creation, kind, entry, footprints_,
-                                              globalsFor(/*openWorld=*/false));
-                };
+                { return ownHandleRewriteBy(creation, kind, entry, footprints_, globals); };
                 OwnHandleRewrite rewrite;
                 if (!isParameterEntry(spawn.entryFunctionId))
-                    rewrite = with(entryNamedBy(*creation));
+                    rewrite = with(entryNamedBy(creation));
                 else
                 {
                     // Whatever entry the calls settle, the thread reaches its handle only through
@@ -2256,7 +2285,7 @@ namespace ctrace::concurrency::internal::analysis
                     const std::optional<std::vector<const llvm::Function*>> entries =
                         rewrite.always || !rewrite.ifCallersAlias.empty()
                             ? settledEntries(spawn.entryFunctionId,
-                                             functionId(*creation->getFunction()))
+                                             functionId(*creation.getFunction()))
                             : std::nullopt;
                     if (entries.has_value())
                     {
@@ -2273,7 +2302,7 @@ namespace ctrace::concurrency::internal::analysis
                             rewrite.ifCallersAlias.clear();
                     }
                 }
-                return ownHandleRewrites_.emplace(creation, std::move(rewrite)).first->second;
+                return rewrite;
             }
 
             /// Whether the handle `spawn` fills may hold another thread when one of its joins
@@ -2365,6 +2394,63 @@ namespace ctrace::concurrency::internal::analysis
                 // Taken from this unit alone: a unit of the project not yet known may call it.
                 judgedFromTheirCalls_.insert(&function);
                 return true;
+            }
+
+            /// Whether `call` runs `callee` for the first time in the program, with no other run
+            /// of it before or beside: the call lies in the program's entry, which runs once and
+            /// calls nothing returning twice, outside its loops; the callee is local to the unit,
+            /// and every call that may run it is a call of the entry, none a thread's start, from
+            /// none of which a path leads to `call` (#241).
+            [[nodiscard]] bool runsFirst(const llvm::CallBase& call,
+                                         const llvm::Function& callee) const
+            {
+                const llvm::Function& entry = *call.getFunction();
+                if (&callee == &entry || !callee.hasLocalLinkage() ||
+                    entry.callsFunctionThatReturnsTwice() || !runsOnce(entry))
+                    return false;
+                const llvm::LoopInfo& loops = analyses_.getLoopInfo(entry);
+                if (loops.getLoopFor(call.getParent()) != nullptr)
+                    return false;
+                const std::optional<std::vector<CallInto>> calls = callsIntoInSight(callee);
+                if (!calls.has_value() ||
+                    std::none_of(calls->begin(), calls->end(),
+                                 [&](const CallInto& into) { return into.call == &call; }))
+                    return false;
+                const llvm::DominatorTree& dominators = analyses_.getDominatorTree(entry);
+                return std::all_of(calls->begin(), calls->end(),
+                                   [&](const CallInto& into)
+                                   {
+                                       return !into.startsThread &&
+                                              into.call->getFunction() == &entry &&
+                                              (into.call == &call ||
+                                               !llvm::isPotentiallyReachable(
+                                                   into.call, &call, nullptr, &dominators, &loops));
+                                   });
+            }
+
+            /// Whether some call runs `function` first, as `runsFirst` holds.
+            [[nodiscard]] bool runsFirstSomewhere(const llvm::Function& function) const
+            {
+                if (const auto known = runsFirstSomewhere_.find(&function);
+                    known != runsFirstSomewhere_.end())
+                    return known->second;
+                const std::optional<std::vector<CallInto>> calls = callsIntoInSight(function);
+                const bool somewhere =
+                    calls.has_value() &&
+                    std::any_of(calls->begin(), calls->end(), [&](const CallInto& into)
+                                { return !into.startsThread && runsFirst(*into.call, function); });
+                runsFirstSomewhere_.emplace(&function, somewhere);
+                return somewhere;
+            }
+
+            /// Whether the thread `spawn`, which `function` starts, may replace its own handle in
+            /// some run of that function but not in the first, which some call makes: what that
+            /// call brings out is then settled there.
+            [[nodiscard]] bool keptInFirstRun(const llvm::Function& function,
+                                              const SpawnSite& spawn) const
+            {
+                return ownHandleRewriteOf(spawn).always && runsFirstSomewhere(function) &&
+                       !firstRunRewriteOf(spawn).always;
             }
 
             /// `function` and the functions of this unit that may run it, through a call or as a
@@ -3080,10 +3166,14 @@ namespace ctrace::concurrency::internal::analysis
                     if (returnsIdentifierOf(function, spawn))
                         instance.identifierOrigin = spawn.instruction;
                     // A handle only the objects some call passes take away stays for the calls
-                    // passing others.
+                    // passing others, and one only a run after the first takes away stays for the
+                    // call making the first.
                     const OwnHandleRewrite& rewrite = ownHandleRewriteOf(spawn);
-                    if (!instance.handle.has_value() && !rewrite.always &&
-                        !rewrite.ifCallersAlias.empty() && isNameableHandle(spawn.handleGroupId) &&
+                    const bool settledByCalls =
+                        (!rewrite.always && !rewrite.ifCallersAlias.empty()) ||
+                        keptInFirstRun(function, spawn);
+                    if (!instance.handle.has_value() && settledByCalls &&
+                        isNameableHandle(spawn.handleGroupId) &&
                         !ambiguousIn(function, spawn.handleGroupId))
                     {
                         instance.handle = spawn.handleGroupId;
@@ -3312,6 +3402,9 @@ namespace ctrace::concurrency::internal::analysis
                 ownHandleRewrites_;
             mutable std::unordered_map<const llvm::Instruction*, bool> othersReplaceHandle_;
             mutable std::unordered_map<const llvm::CallBase*, bool> startsNothing_;
+            mutable std::unordered_map<const llvm::Instruction*, OwnHandleRewrite>
+                firstRunRewrites_;
+            mutable std::unordered_map<const llvm::Function*, bool> runsFirstSomewhere_;
             mutable std::unordered_set<const llvm::Function*> judgedFromTheirCalls_;
             /// The questions `someCallMakesAlias` is answering, each with the function asked.
             mutable std::set<AskedQuestion> asking_;
