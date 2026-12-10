@@ -12,6 +12,7 @@
 #include "parameter_footprints.hpp"
 
 #include <llvm/Analysis/CFG.h>
+#include <llvm/Analysis/ConstantFolding.h>
 #include <llvm/Analysis/LoopInfo.h>
 #include <llvm/Analysis/CaptureTracking.h>
 #include <llvm/Analysis/ValueTracking.h>
@@ -275,6 +276,65 @@ namespace ctrace::concurrency::internal::analysis
             if (lhs == nullptr || rhs == nullptr)
                 return std::nullopt;
             return std::tuple{static_cast<unsigned>(compare->getPredicate()), lhs, rhs};
+        }
+
+        /// The constant `value`, in the function `call` runs, stands for in that call, when what
+        /// the call passes alone decides it: a constant, a parameter the call gives a constant, a
+        /// local `soleStoreBefore` reads back such a value from, and the casts and comparisons of
+        /// those, folded as the program computes them. Null otherwise, and for an undefined
+        /// value, which each use may see differently.
+        const llvm::Constant* constantInCall(const llvm::Value& value, const llvm::CallBase& call,
+                                             const llvm::DominatorTree& dominators,
+                                             const llvm::DataLayout& layout, unsigned depth = 0)
+        {
+            constexpr unsigned kMaxSteps = 8;
+            if (depth > kMaxSteps || llvm::isa<llvm::UndefValue>(value))
+                return nullptr;
+            if (const auto* constant = llvm::dyn_cast<llvm::Constant>(&value))
+                return constant;
+            if (const auto* parameter = llvm::dyn_cast<llvm::Argument>(&value))
+            {
+                const llvm::Value* passed = parameter->getArgNo() < call.arg_size()
+                                                ? call.getArgOperand(parameter->getArgNo())
+                                                : nullptr;
+                return passed != nullptr && !llvm::isa<llvm::UndefValue>(passed)
+                           ? llvm::dyn_cast<llvm::Constant>(passed)
+                           : nullptr;
+            }
+            if (const auto* load = llvm::dyn_cast<llvm::LoadInst>(&value))
+            {
+                const llvm::StoreInst* only =
+                    load->isSimple() ? soleStoreBefore(*load, dominators) : nullptr;
+                if (only == nullptr || only->getValueOperand()->getType() != load->getType())
+                    return nullptr;
+                return constantInCall(*only->getValueOperand(), call, dominators, layout,
+                                      depth + 1);
+            }
+            if (const auto* cast = llvm::dyn_cast<llvm::CastInst>(&value))
+            {
+                const llvm::Constant* operand =
+                    constantInCall(*cast->getOperand(0), call, dominators, layout, depth + 1);
+                return operand != nullptr
+                           ? llvm::ConstantFoldCastOperand(cast->getOpcode(),
+                                                           const_cast<llvm::Constant*>(operand),
+                                                           cast->getType(), layout)
+                           : nullptr;
+            }
+            if (const auto* compare = llvm::dyn_cast<llvm::ICmpInst>(&value))
+            {
+                const llvm::Constant* lhs =
+                    constantInCall(*compare->getOperand(0), call, dominators, layout, depth + 1);
+                const llvm::Constant* rhs = lhs != nullptr
+                                                ? constantInCall(*compare->getOperand(1), call,
+                                                                 dominators, layout, depth + 1)
+                                                : nullptr;
+                return rhs != nullptr
+                           ? llvm::ConstantFoldCompareInstOperands(
+                                 compare->getPredicate(), const_cast<llvm::Constant*>(lhs),
+                                 const_cast<llvm::Constant*>(rhs), layout)
+                           : nullptr;
+            }
+            return nullptr;
         }
 
         /// One forward flood over the blocks of `function`, from just after `start` (from the
@@ -2800,6 +2860,53 @@ namespace ctrace::concurrency::internal::analysis
                        selfContainedConstructors_.contains(functionOf(site.calleeFunctionId));
             }
 
+            /// Whether the call `site` makes starts no thread and leaves none running: with what
+            /// the call passes, each branch of its callee whose condition `constantInCall` folds
+            /// goes one way, and no start nor call of a function of this unit lies on the paths
+            /// left. Only such starts and calls bring threads out of a callee (#241).
+            [[nodiscard]] bool startsNothingAt(const DirectCallSite& site) const
+            {
+                const llvm::Function* callee = functionOf(site.calleeFunctionId);
+                if (site.call == nullptr || callee == nullptr || !functions_.contains(callee))
+                    return false;
+                if (const auto known = startsNothing_.find(site.call);
+                    known != startsNothing_.end())
+                    return known->second;
+                const llvm::DominatorTree& dominators = analyses_.getDominatorTree(*callee);
+                const llvm::DataLayout& layout = callee->getDataLayout();
+                llvm::SmallPtrSet<const llvm::BasicBlock*, 32> reached;
+                std::vector<const llvm::BasicBlock*> pending{&callee->getEntryBlock()};
+                while (!pending.empty())
+                {
+                    const llvm::BasicBlock* block = pending.back();
+                    pending.pop_back();
+                    if (!reached.insert(block).second)
+                        continue;
+                    const auto* branch = llvm::dyn_cast<llvm::BranchInst>(block->getTerminator());
+                    const auto* taken =
+                        branch != nullptr && branch->isConditional()
+                            ? llvm::dyn_cast_or_null<llvm::ConstantInt>(constantInCall(
+                                  *branch->getCondition(), *site.call, dominators, layout))
+                            : nullptr;
+                    if (taken != nullptr)
+                    {
+                        pending.push_back(branch->getSuccessor(taken->isZero() ? 1 : 0));
+                        continue;
+                    }
+                    pending.insert(pending.end(), llvm::succ_begin(block), llvm::succ_end(block));
+                }
+                const FunctionThreads& data = functions_.at(callee);
+                const bool nothing =
+                    std::none_of(data.sites.spawns.begin(), data.sites.spawns.end(),
+                                 [&](const SpawnSite& spawn)
+                                 { return reached.contains(spawn.instruction->getParent()); }) &&
+                    std::none_of(data.calls.begin(), data.calls.end(),
+                                 [&](const DirectCallSite* call)
+                                 { return reached.contains(call->call->getParent()); });
+                startsNothing_.emplace(site.call, nothing);
+                return nothing;
+            }
+
             /// `entries`, which the callee of `site` starts, named in the frame of `function`;
             /// none when the call counts them as a spawn.
             [[nodiscard]] ThreadEntrySet atCaller(const llvm::Function& function,
@@ -3021,13 +3128,15 @@ namespace ctrace::concurrency::internal::analysis
 
             /// A thread the callee of `site` leaves running, as the function making the call
             /// holds it: its entry there, and its handle when the caller can name it. Nothing
-            /// when no entry is known for it, or when this call does not bring it out: a thread
-            /// its starting function joins unless it replaced its handle stays inside on a call
-            /// that keeps it from that handle, and one such a call lets out comes without a
-            /// name.
+            /// when no entry is known for it, or when this call does not bring it out: a call
+            /// that starts nothing brings nothing out, a thread its starting function joins
+            /// unless it replaced its handle stays inside on a call that keeps it from that
+            /// handle, and one such a call lets out comes without a name.
             [[nodiscard]] std::optional<ThreadInstance> broughtOut(const ThreadInstance& instance,
                                                                    const DirectCallSite& site) const
             {
+                if (startsNothingAt(site))
+                    return std::nullopt;
                 std::optional<std::string> entry = entryAtCaller(instance, site);
                 if (!entry.has_value())
                     return std::nullopt;
@@ -3202,6 +3311,7 @@ namespace ctrace::concurrency::internal::analysis
             mutable std::unordered_map<const llvm::Instruction*, OwnHandleRewrite>
                 ownHandleRewrites_;
             mutable std::unordered_map<const llvm::Instruction*, bool> othersReplaceHandle_;
+            mutable std::unordered_map<const llvm::CallBase*, bool> startsNothing_;
             mutable std::unordered_set<const llvm::Function*> judgedFromTheirCalls_;
             /// The questions `someCallMakesAlias` is answering, each with the function asked.
             mutable std::set<AskedQuestion> asking_;
