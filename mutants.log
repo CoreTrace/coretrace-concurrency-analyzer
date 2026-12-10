@@ -1,0 +1,10 @@
+SURVIVED      m02-copy-value-kept: 100% tests passed, 0 tests failed out of 13
+SURVIVED      m03-copy-place-kept: 100% tests passed, 0 tests failed out of 13
+KILLED        m04-slots-refused: 77% tests passed, 3 tests failed out of 13
+KILLED        m05-slot-escapes-ignored: 92% tests passed, 1 tests failed out of 13
+SURVIVED      m06-slot-read-as-bytes: 100% tests passed, 0 tests failed out of 13
+SURVIVED      m07-any-function-runs-once: 100% tests passed, 0 tests failed out of 13
+SURVIVED      m08-writes-elsewhere-ordered: 100% tests passed, 0 tests failed out of 13
+KILLED        m09-alone-entry-unknown: 92% tests passed, 1 tests failed out of 13
+KILLED        m13-returns-twice-ignored: 92% tests passed, 1 tests failed out of 13
+tree rebuilt unmutated

@@ -1,0 +1,5 @@
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_copying_static_task_self_field_before_task_holds_itself_no_fp.c (copies of a static task's field taken before main, running once, keeps its address there lead nowhere back to the task): data-race expected 0 diagnostic(s), got 1
+[FAIL] only idle's creation, never joined, is reported
+90% tests passed, 2 tests failed out of 20
+	 13 - coretrace_concurrency_analysis_tests_shard_8 (Failed)
+	 18 - coretrace_concurrency_cross_tu_tests (Failed)

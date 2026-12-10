@@ -1,0 +1,8 @@
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_comparing_self_field_copy_kept_in_local_no_fp.c (a copy of the self field kept in a local and only compared leaves the field holding the task's address): data-race expected 0 diagnostic(s), got 1
+[FAIL] tests/fixtures/concurrency/data-race/data_race_function_run_twice_comparing_static_task_self_field_copy_no_fp.c (a copy of a static task's field a function run twice only compares leaves the field holding the task's address): data-race expected 0 diagnostic(s), got 3
+[FAIL] a copy kept in a slot and only compared leaves the field holding the task's own address
+[FAIL] a static task's field read into a slot before its address, only compared, leaves the field holding it
+77% tests passed, 3 tests failed out of 13
+	 14 - coretrace_concurrency_analysis_tests_shard_9 (Failed)
+	 15 - coretrace_concurrency_analysis_tests_shard_10 (Failed)
+	 16 - coretrace_concurrency_analysis_tests_shard_11 (Failed)

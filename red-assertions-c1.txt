@@ -1,0 +1,1 @@
+[FAIL] a copy stored through another copy keeps nothing of the task's address
