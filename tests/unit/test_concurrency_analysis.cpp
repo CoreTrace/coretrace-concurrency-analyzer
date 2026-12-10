@@ -1933,6 +1933,54 @@ define void @static_written_once() {
         return ok;
     }
 
+    /// The own-address proof refuses a global another unit may name (#241): its writes there are not
+    /// in sight, whatever this unit writes. The same keeping of the task's address in a global this unit
+    /// alone names leaves the field holding it.
+    bool testOwnAddressOfAGlobalOtherUnitsMayNameIsRefused()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@shared_task = global %struct.Task zeroinitializer
+@own_task = internal global %struct.Task zeroinitializer
+
+define void @keeping_shared() {
+  store ptr @shared_task, ptr getelementptr inbounds (%struct.Task, ptr @shared_task, i32 0, i32 2)
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @shared_task, i32 0, i32 2)
+  ret void
+}
+
+define void @keeping_own() {
+  store ptr @own_task, ptr getelementptr inbounds (%struct.Task, ptr @own_task, i32 0, i32 2)
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @own_task, i32 0, i32 2)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of tasks parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        using Held = std::optional<std::optional<std::int64_t>>;
+        const Held refused{std::optional<std::int64_t>{}};
+        const Held ownAddress{std::optional<std::int64_t>{0}};
+        bool ok = true;
+        ok = assertTrue(ownAddressAtLastRead(*module, "keeping_shared", "shared_task",
+                                             footprints) == refused,
+                        "a global another unit may name is refused") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "keeping_own", "own_task", footprints) ==
+                            ownAddress,
+                        "the same in a global this unit alone names holds the task's address") &&
+             ok;
+        return ok;
+    }
+
     /// The order the publication walk relies on, asked of the internal predicate directly: a
     /// write no path from the creation leads back to runs only before the thread starts, and may
     /// be left out; one a loop brings back after the creation, though written above it, may not.
@@ -9217,6 +9265,7 @@ int main(int argc, char** argv)
         testOwnAddressFollowsCopiesKeptInLocalSlots,
         testOwnAddressOfAStaticTaskFollowsTheOrderOfAnEntryRunningOnce,
         testFieldReadIsSettledOnlyWhenNoWriteMayFollow,
+        testOwnAddressOfAGlobalOtherUnitsMayNameIsRefused,
         testWritesAroundACreationAreOrderedByItsPaths,
         testClassDataRaceReportsGlobalCounter,
         testSharedObjectByRefReportsGlobalCounter,
