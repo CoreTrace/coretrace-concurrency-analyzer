@@ -2223,6 +2223,106 @@ define internal void @point_helper_task_elsewhere() {
         return ok;
     }
 
+    /// A function judged in its first run, which its caller proves no other run of precedes or
+    /// overlaps, keeps the order of that run for a static task (#241): what an earlier run would
+    /// leave in the field is not there yet. Another function writing the field, or a write of it
+    /// after the task's own address, still leaves it unknown, and the first run of one function
+    /// says nothing of another.
+    bool testOwnAddressOfAStaticTaskInTheFirstRunOfItsFunction()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+@first_task = internal global %struct.Task zeroinitializer
+@elsewhere_task = internal global %struct.Task zeroinitializer
+@after_task = internal global %struct.Task zeroinitializer
+
+define i32 @main() {
+  ret i32 0
+}
+
+; What an earlier run left in the field is read, the task's address stored, then the field the
+; earlier value leads to pointed elsewhere.
+define internal void @first_run() {
+  %previous = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @first_task, i32 0, i32 2)
+  store ptr @first_task, ptr getelementptr inbounds (%struct.Task, ptr @first_task, i32 0, i32 2)
+  %field = getelementptr inbounds %struct.Task, ptr %previous, i32 0, i32 2
+  store ptr @other, ptr %field
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @first_task, i32 0, i32 2)
+  ret void
+}
+
+; The task's address stored and read back, the field also written by another function.
+define internal void @elsewhere_run() {
+  store ptr @elsewhere_task, ptr getelementptr inbounds (%struct.Task, ptr @elsewhere_task, i32 0, i32 2)
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @elsewhere_task, i32 0, i32 2)
+  ret void
+}
+
+define internal void @point_elsewhere() {
+  store ptr @other, ptr getelementptr inbounds (%struct.Task, ptr @elsewhere_task, i32 0, i32 2)
+  ret void
+}
+
+; The field pointed elsewhere after the task's address is stored, in the same run.
+define internal void @after_run() {
+  store ptr @after_task, ptr getelementptr inbounds (%struct.Task, ptr @after_task, i32 0, i32 2)
+  store ptr @other, ptr getelementptr inbounds (%struct.Task, ptr @after_task, i32 0, i32 2)
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @after_task, i32 0, i32 2)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of first runs parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        using Held = std::optional<std::optional<std::int64_t>>;
+        const Held refused{std::optional<std::int64_t>{}};
+        const Held ownAddress{std::optional<std::int64_t>{0}};
+        const auto judgedIn = [&](llvm::StringRef firstRun)
+        {
+            analysis::GlobalAddressKeeping globals;
+            globals.entryRunningOnce = module->getFunction("main");
+            globals.firstRunOf = firstRun.empty() ? nullptr : module->getFunction(firstRun);
+            return globals;
+        };
+        bool ok = true;
+        analysis::GlobalAddressKeeping globals = judgedIn("");
+        ok = assertTrue(ownAddressAtLastRead(*module, "first_run", "first_task", footprints,
+                                             &globals) == refused,
+                        "a function not proven to run first keeps no order on a static task") &&
+             ok;
+        globals = judgedIn("first_run");
+        ok = assertTrue(ownAddressAtLastRead(*module, "first_run", "first_task", footprints,
+                                             &globals) == ownAddress,
+                        "the first run of a function keeps its order on a static task") &&
+             ok;
+        globals = judgedIn("after_run");
+        ok = assertTrue(ownAddressAtLastRead(*module, "first_run", "first_task", footprints,
+                                             &globals) == refused,
+                        "the first run of another function keeps no order here") &&
+             ok;
+        globals = judgedIn("elsewhere_run");
+        ok = assertTrue(ownAddressAtLastRead(*module, "elsewhere_run", "elsewhere_task", footprints,
+                                             &globals) == refused,
+                        "a field another function writes stays unknown in the first run") &&
+             ok;
+        globals = judgedIn("after_run");
+        ok = assertTrue(ownAddressAtLastRead(*module, "after_run", "after_task", footprints,
+                                             &globals) == refused,
+                        "a field pointed elsewhere after the task's address stays unknown in the "
+                        "first run") &&
+             ok;
+        return ok;
+    }
+
     /// The order the publication walk relies on, asked of the internal predicate directly: a
     /// write no path from the creation leads back to runs only before the thread starts, and may
     /// be left out; one a loop brings back after the creation, though written above it, may not.
@@ -9511,6 +9611,7 @@ int main(int argc, char** argv)
         testOwnAddressRefusesCopiesReadFromASlotHoldingEither,
         testOwnAddressRefusesASlotReadAsAnIntegerHandedOn,
         testOwnAddressKeepsOrderOnlyInTheEntryRunningOnce,
+        testOwnAddressOfAStaticTaskInTheFirstRunOfItsFunction,
         testWritesAroundACreationAreOrderedByItsPaths,
         testClassDataRaceReportsGlobalCounter,
         testSharedObjectByRefReportsGlobalCounter,
