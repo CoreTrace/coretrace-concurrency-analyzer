@@ -1,0 +1,21 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -859,16 +859,14 @@
+                 return std::nullopt;
+             // A global's bytes written by another function, or by any function that may run
+             // again, may change at any time; only the entry running once orders its own writes.
+-            if (global != nullptr && !otherWrites.empty() &&
+-                (!runsOnce || llvm::any_of(otherWrites, [&](const llvm::Instruction* other)
+-                                           { return other->getFunction() != &home; })))
++            if (global != nullptr && !otherWrites.empty() && !runsOnce)
+                 return std::nullopt;
+             // Whatever else writes those bytes comes before every store of the address the
+             // function makes, and one such store comes ahead of the read on every path. A store
+             // of the address elsewhere, by another function or thread, writes the same address.
+             for (const llvm::StoreInst* store : ownStores)
+                 for (const llvm::Instruction* other : otherWrites)
+-                    if (store->getFunction() == &home &&
++                    if (store->getFunction() == &home && other->getFunction() == &home &&
+                         llvm::isPotentiallyReachable(store, other, nullptr, &dominators))
+                         return std::nullopt;
+             if (std::none_of(ownStores.begin(), ownStores.end(),
