@@ -1,0 +1,6 @@
+[FAIL] a helper writing the field leaves it unknown though main runs once
+[FAIL] a helper writing the field leaves it unknown wherever main stores the address
+[FAIL] tests/fixtures/concurrency/data-race/data_race_helper_redirecting_static_task_self_field_on_one_path_race.c (a helper pointing a static task's self field elsewhere on one path leads the start elsewhere): data-race expected 1 diagnostic(s), got 0
+85% tests passed, 2 tests failed out of 13
+	  8 - coretrace_concurrency_analysis_tests_shard_3 (Failed)
+	 11 - coretrace_concurrency_analysis_tests_shard_6 (Failed)
