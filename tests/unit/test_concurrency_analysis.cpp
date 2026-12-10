@@ -1361,6 +1361,7 @@ define i1 @keeping() {
         ctrace::concurrency::internal::analysis::ParameterFootprints& footprints,
         const ctrace::concurrency::internal::analysis::GlobalAddressKeeping* globals = nullptr)
     {
+        (void)globals;
         constexpr std::int64_t kSelfField = 16;
         constexpr std::uint64_t kPointerSize = 8;
         const llvm::Function* code = module.getFunction(function);
@@ -1381,7 +1382,7 @@ define i1 @keeping() {
         if (task == nullptr || read == nullptr)
             return std::nullopt;
         return ctrace::concurrency::internal::analysis::ownAddressRead(
-            *task, kSelfField, kPointerSize, *read, footprints, globals);
+            *task, kSelfField, kPointerSize, *read, footprints);
     }
 
     /// What the own-address proof takes for a store of the task's address (#241): only an address
