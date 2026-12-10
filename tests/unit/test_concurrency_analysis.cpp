@@ -2111,7 +2111,7 @@ define void @k06_slot_bits_handed_on() {
 
     /// The order of a run holds only in the entry running once (#241): another function, which may run
     /// again, keeps none even told of that entry, and a helper writing the field leaves it unknown though
-    /// main runs once, while main's own task keeps its address.
+    /// main runs once, wherever main stores the address, while main's own task keeps its address.
     bool testOwnAddressKeepsOrderOnlyInTheEntryRunningOnce()
     {
         namespace analysis = ctrace::concurrency::internal::analysis;
@@ -2174,6 +2174,51 @@ define internal void @point_helper_task_elsewhere() {
         ok = assertTrue(ownAddressAtLastRead(*module, "main", "entry_task", footprints, &once) ==
                             ownAddress,
                         "main's own task keeps its address") &&
+             ok;
+
+        // The same stores past a branch, out of main's entry block.
+        constexpr std::string_view kBranchingModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+@entry_task = internal global %struct.Task zeroinitializer
+@helper_task = internal global %struct.Task zeroinitializer
+
+define i32 @main() {
+entry:
+  br label %body
+body:
+  store ptr @entry_task, ptr getelementptr inbounds (%struct.Task, ptr @entry_task, i32 0, i32 2)
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @entry_task, i32 0, i32 2)
+  store ptr @helper_task, ptr getelementptr inbounds (%struct.Task, ptr @helper_task, i32 0, i32 2)
+  call void @point_helper_task_elsewhere()
+  %helper_read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @helper_task, i32 0, i32 2)
+  ret i32 0
+}
+
+define internal void @point_helper_task_elsewhere() {
+  store ptr @other, ptr getelementptr inbounds (%struct.Task, ptr @helper_task, i32 0, i32 2)
+  ret void
+}
+)";
+        llvm::LLVMContext branchingContext;
+        const std::unique_ptr<llvm::Module> branching =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kBranchingModule,
+                                                                  branchingContext, error);
+        if (!assertTrue(branching != nullptr,
+                        "the module storing past a branch parses: " + error.message))
+            return false;
+        analysis::ParameterFootprints branchingFootprints(classifier, branching->getDataLayout());
+        analysis::GlobalAddressKeeping branchingOnce;
+        branchingOnce.entryRunningOnce = branching->getFunction("main");
+        ok = assertTrue(ownAddressAtLastRead(*branching, "main", "helper_task", branchingFootprints,
+                                             &branchingOnce) == refused,
+                        "a helper writing the field leaves it unknown wherever main stores the "
+                        "address") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*branching, "main", "entry_task", branchingFootprints,
+                                             &branchingOnce) == ownAddress,
+                        "main's own task keeps its address past a branch") &&
              ok;
         return ok;
     }
