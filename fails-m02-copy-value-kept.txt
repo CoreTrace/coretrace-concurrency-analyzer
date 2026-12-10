@@ -1,0 +1,3 @@
+[FAIL] a read of a slot holding either address, stored back, keeps nothing
+92% tests passed, 1 tests failed out of 13
+	  6 - coretrace_concurrency_analysis_tests_shard_1 (Failed)

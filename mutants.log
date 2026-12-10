@@ -1,0 +1,11 @@
+KILLED        m02-copy-value-kept: 92% tests passed, 1 tests failed out of 13
+KILLED        m03-copy-place-kept: 92% tests passed, 1 tests failed out of 13
+KILLED        m06-slot-read-as-bytes: 92% tests passed, 1 tests failed out of 13
+KILLED        m07-any-function-runs-once: 92% tests passed, 1 tests failed out of 13
+SURVIVED      m08-writes-elsewhere-ordered: 100% tests passed, 0 tests failed out of 13
+KILLED        m14-external-globals: 92% tests passed, 1 tests failed out of 13
+KILLED        n01-settledness-ignored: 77% tests passed, 3 tests failed out of 13
+KILLED        n02-dominance-ignored: 92% tests passed, 1 tests failed out of 13
+KILLED        n03-unknown-values-ignored: 92% tests passed, 1 tests failed out of 13
+KILLED        n04-globals-without-single-run: 92% tests passed, 1 tests failed out of 13
+tree rebuilt unmutated

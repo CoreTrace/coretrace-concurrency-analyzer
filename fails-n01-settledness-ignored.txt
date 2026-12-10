@@ -1,0 +1,9 @@
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_keeping_static_task_address_on_one_path_race.c (a static task's self field holding its address on one path only may lead the start elsewhere): data-race expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_keeping_own_address_on_one_path_race.c (the field keeping the task's address on one path only may lead the start elsewhere): data-race expected 1 diagnostic(s), got 0
+[FAIL] a write that may follow the read leaves nothing settled
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_redirecting_self_field_beside_publishing_thread_race.c (the field pointed elsewhere after keeping the task's address leads the join elsewhere): data-race expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_redirecting_self_field_on_one_path_race.c (the field pointed elsewhere on one path leads the start elsewhere): data-race expected 1 diagnostic(s), got 0
+77% tests passed, 3 tests failed out of 13
+	  6 - coretrace_concurrency_analysis_tests_shard_1 (Failed)
+	 10 - coretrace_concurrency_analysis_tests_shard_5 (Failed)
+	 16 - coretrace_concurrency_analysis_tests_shard_11 (Failed)

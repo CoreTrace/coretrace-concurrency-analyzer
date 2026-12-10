@@ -1,0 +1,5 @@
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_joining_through_self_field_moved_by_copy_before_writer_no_fp.c (a self field moved to another task by a copy before the writer starts, and settled, leads the join to the writer): data-race expected 0 diagnostic(s), got 1
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_joining_through_static_task_field_moved_by_copy_before_writer_no_fp.c (a static task's field moved the same way in main, which runs once, leads the join to the writer): data-race expected 0 diagnostic(s), got 1
+90% tests passed, 2 tests failed out of 20
+	  5 - coretrace_concurrency_analysis_tests_shard_0 (Failed)
+	  6 - coretrace_concurrency_analysis_tests_shard_1 (Failed)

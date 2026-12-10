@@ -1,0 +1,3 @@
+[FAIL] a static task's field in a function that may run again is not settled
+92% tests passed, 1 tests failed out of 13
+	 16 - coretrace_concurrency_analysis_tests_shard_11 (Failed)
