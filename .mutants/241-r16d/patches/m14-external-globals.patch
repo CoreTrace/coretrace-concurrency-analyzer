@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -444,7 +444,7 @@
+         {
+             constexpr std::uint64_t kUnbounded = std::numeric_limits<std::uint64_t>::max();
+             const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(&object);
+-            if (global != nullptr && (!global->hasLocalLinkage() || global->isThreadLocal()))
++            if (global != nullptr && global->isThreadLocal())
+                 return std::nullopt;
+             const auto overlaps = [](std::optional<std::int64_t> begin, std::uint64_t bytes,
+                                      std::int64_t at, std::uint64_t length)

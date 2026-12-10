@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -849,7 +849,7 @@
+                     if (left->first != nullptr && llvm::find(values, *left) == values.end())
+                         values.push_back(*left);
+                 }
+-                if (known && ahead && !values.empty())
++                if (known && !values.empty())
+                     *settled = std::move(values);
+             }
+             const auto held = ownAt.find(slot);

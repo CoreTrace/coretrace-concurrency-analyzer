@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -831,8 +831,7 @@
+             // pointers every write leaves there, when each is known, one write comes ahead of the
+             // read on every path, and none may follow it in this run nor come from another
+             // function, thread or earlier run, so that every later read finds the same.
+-            if (settled != nullptr && !slotWrites.empty() && !returnsTwice &&
+-                (global == nullptr || runsOnce))
++            if (settled != nullptr && !slotWrites.empty() && !returnsTwice)
+             {
+                 std::vector<std::pair<const llvm::Value*, std::int64_t>> values;
+                 bool known = true;
