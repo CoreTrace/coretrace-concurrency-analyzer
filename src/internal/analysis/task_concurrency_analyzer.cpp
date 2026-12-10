@@ -193,6 +193,33 @@ namespace ctrace::concurrency::internal::analysis
             llvm::SmallPtrSet<const llvm::Instruction*, 8> restarts;
         };
 
+        /// The one store a local slot `load` reads receives, when it dominates the load and the
+        /// slot is otherwise only read: the load gives back what was stored, as -O0 spills do.
+        /// Null otherwise.
+        const llvm::StoreInst* soleStoreBefore(const llvm::LoadInst& load,
+                                               const llvm::DominatorTree& dominators)
+        {
+            const auto* slot = llvm::dyn_cast<llvm::AllocaInst>(load.getPointerOperand());
+            if (slot == nullptr)
+                return nullptr;
+            const llvm::StoreInst* only = nullptr;
+            for (const llvm::User* user : slot->users())
+            {
+                if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(user))
+                {
+                    if (store->getPointerOperand() != slot || only != nullptr)
+                        return nullptr;
+                    only = store;
+                }
+                else if (!llvm::isa<llvm::LoadInst>(user) &&
+                         !llvm::isa<llvm::DbgInfoIntrinsic>(user))
+                    return nullptr;
+            }
+            if (only == nullptr || !dominators.dominates(only, &load))
+                return nullptr;
+            return only;
+        }
+
         /// The value a condition operand stands for through -O0 spills: a local slot stored once,
         /// by a store dominating the load, reads back what was stored. Null when that value may
         /// differ between two evaluations: an instruction inside a loop.
@@ -210,23 +237,8 @@ namespace ctrace::concurrency::internal::analysis
                 const auto* load = llvm::dyn_cast<llvm::LoadInst>(value);
                 if (load == nullptr)
                     break;
-                const auto* slot = llvm::dyn_cast<llvm::AllocaInst>(load->getPointerOperand());
-                if (slot == nullptr)
-                    return nullptr;
-                const llvm::StoreInst* only = nullptr;
-                for (const llvm::User* user : slot->users())
-                {
-                    if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(user))
-                    {
-                        if (store->getPointerOperand() != slot || only != nullptr)
-                            return nullptr;
-                        only = store;
-                    }
-                    else if (!llvm::isa<llvm::LoadInst>(user) &&
-                             !llvm::isa<llvm::DbgInfoIntrinsic>(user))
-                        return nullptr;
-                }
-                if (only == nullptr || !dominators.dominates(only, load))
+                const llvm::StoreInst* only = soleStoreBefore(*load, dominators);
+                if (only == nullptr)
                     return nullptr;
                 value = only->getValueOperand();
             }
