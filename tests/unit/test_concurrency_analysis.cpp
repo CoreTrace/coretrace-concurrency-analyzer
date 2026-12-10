@@ -1496,6 +1496,241 @@ entry:
         return ok;
     }
 
+    /// A copy of the task's address kept in a local slot whose address goes nowhere is followed through
+    /// the slot's reads (#241): read back and only compared, it leaves the field holding the task's own
+    /// address; read back and written through, stored back, handed on, or the slot reached otherwise or
+    /// read as an integer, it leaves the field unknown.
+    bool testOwnAddressFollowsCopiesKeptInLocalSlots()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+@before = internal global %struct.Task zeroinitializer
+@before_written = internal global %struct.Task zeroinitializer
+
+declare void @keep(ptr)
+declare void @use(ptr)
+
+; (b) a copy kept in a local slot, only compared.
+define i1 @b1_slot_only_compared() {
+entry:
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %slot
+  %again = load ptr, ptr %slot
+  %none = icmp eq ptr %again, null
+  %read = load ptr, ptr %self
+  ret i1 %none
+}
+
+; (b) a copy kept in a local slot, read back and written through.
+define void @b2_slot_written_through() {
+entry:
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %slot
+  %again = load ptr, ptr %slot
+  %field = getelementptr inbounds %struct.Task, ptr %again, i32 0, i32 2
+  store ptr @other, ptr %field
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; (b) a copy kept in a slot where the address is kept on one path only, stored back.
+define void @b3_slot_stored_back(i1 %keep) {
+entry:
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr @other, ptr %self
+  br i1 %keep, label %own, label %join
+own:
+  store ptr %task, ptr %self
+  br label %join
+join:
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %slot
+  %again = load ptr, ptr %slot
+  store ptr %again, ptr %self
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; (b) the slot's own address handed to a call: the copy may go anywhere.
+define i1 @b4_slot_address_handed_on() {
+entry:
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %slot
+  call void @keep(ptr %slot)
+  %again = load ptr, ptr %slot
+  %none = icmp eq ptr %again, null
+  %read = load ptr, ptr %self
+  ret i1 %none
+}
+
+; (b) the slot overwritten with another task's address, then written through.
+define void @b5_slot_overwritten_then_written() {
+entry:
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %slot
+  store ptr @other, ptr %slot
+  %again = load ptr, ptr %slot
+  %field = getelementptr inbounds %struct.Task, ptr %again, i32 0, i32 2
+  store ptr @other, ptr %field
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; (b) a static task's field read before the store into a slot, only compared (g10b).
+define i1 @b6_static_read_before_only_compared() {
+entry:
+  %slot = alloca ptr
+  %copy = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @before, i32 0, i32 2)
+  store ptr %copy, ptr %slot
+  store ptr @before, ptr getelementptr inbounds (%struct.Task, ptr @before, i32 0, i32 2)
+  %again = load ptr, ptr %slot
+  %none = icmp eq ptr %again, null
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @before, i32 0, i32 2)
+  ret i1 %none
+}
+
+; (b) the same, the copy read back from the slot and written through (g6 by a slot).
+define void @b7_static_read_before_written_through() {
+entry:
+  %slot = alloca ptr
+  %copy = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @before_written, i32 0, i32 2)
+  store ptr %copy, ptr %slot
+  store ptr @before_written, ptr getelementptr inbounds (%struct.Task, ptr @before_written, i32 0, i32 2)
+  %again = load ptr, ptr %slot
+  %field = getelementptr inbounds %struct.Task, ptr %again, i32 0, i32 2
+  store ptr @other, ptr %field
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @before_written, i32 0, i32 2)
+  ret void
+}
+
+; (b) a copy handed on from the slot to a call this unit has no code for.
+define void @b8_slot_copy_handed_to_call() {
+entry:
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %slot
+  %again = load ptr, ptr %slot
+  call void @use(ptr %again)
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; (b) the copy carried through a second slot, then written through.
+define void @b9_two_slots_written_through() {
+entry:
+  %task = alloca %struct.Task
+  %first = alloca ptr
+  %second = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %first
+  %again = load ptr, ptr %first
+  store ptr %again, ptr %second
+  %last = load ptr, ptr %second
+  %field = getelementptr inbounds %struct.Task, ptr %last, i32 0, i32 2
+  store ptr @other, ptr %field
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; (b) the slot read as an integer: the address taken apart.
+define i64 @b10_slot_read_as_integer() {
+entry:
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %slot
+  %bits = load i64, ptr %slot
+  %read = load ptr, ptr %self
+  ret i64 %bits
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of tasks parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        using Held = std::optional<std::optional<std::int64_t>>;
+        const Held refused{std::optional<std::int64_t>{}};
+        const Held ownAddress{std::optional<std::int64_t>{0}};
+        bool ok = true;
+        ok = assertTrue(ownAddressAtLastRead(*module, "b1_slot_only_compared", "", footprints) ==
+                            ownAddress,
+                        "a copy kept in a slot and only compared leaves the field holding the "
+                        "task's own address") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "b2_slot_written_through", "", footprints) ==
+                            refused,
+                        "a copy read back from a slot and written through writes the field") &&
+             ok;
+        ok = assertTrue(
+                 ownAddressAtLastRead(*module, "b3_slot_stored_back", "", footprints) == refused,
+                 "a copy read back from a slot and stored back keeps nothing of the address") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "b4_slot_address_handed_on", "",
+                                             footprints) == refused,
+                        "a slot whose address a call is handed may give the copy to anyone") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "b5_slot_overwritten_then_written", "",
+                                             footprints) == refused,
+                        "a slot overwritten and then written through may still write the field") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "b6_static_read_before_only_compared",
+                                             "before", footprints) == ownAddress,
+                        "a static task's field read into a slot before its address, only compared, "
+                        "leaves the field holding it") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "b7_static_read_before_written_through",
+                                             "before_written", footprints) == refused,
+                        "the same copy written through may be the address an earlier run left") &&
+             ok;
+        ok = assertTrue(
+                 ownAddressAtLastRead(*module, "b8_slot_copy_handed_to_call", "", footprints) ==
+                     refused,
+                 "a copy handed from a slot to a call without code here may be written through") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "b9_two_slots_written_through", "",
+                                             footprints) == refused,
+                        "a copy carried through two slots and written through writes the field") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "b10_slot_read_as_integer", "", footprints) ==
+                            refused,
+                        "a slot read as an integer takes the address apart") &&
+             ok;
+        return ok;
+    }
+
     /// The order the publication walk relies on, asked of the internal predicate directly: a
     /// write no path from the creation leads back to runs only before the thread starts, and may
     /// be left out; one a loop brings back after the creation, though written above it, may not.
@@ -6579,6 +6814,18 @@ done:
                        "one path",
              .dataRace = 1, .missingJoin = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_reading_static_task_self_field_before_holding_itself_no_fp.c",
+             .intent = "a static task's field read before main, running once, keeps its address "
+                       "there holds something else"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_run_twice_comparing_static_task_self_field_copy_no_fp.c",
+             .intent = "a copy of a static task's field a function run twice only compares leaves "
+                       "the field holding the task's address"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_comparing_self_field_copy_kept_in_local_no_fp.c",
+             .intent = "a copy of the self field kept in a local and only compared leaves the field "
+                       "holding the task's address"},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
              .intent = "the creator assigning the handle through what a call handed the published "
                        "pointer returns",
@@ -8738,6 +8985,7 @@ int main(int argc, char** argv)
         testTwoReadsOfOneCellAreOneObjectOnlyWhenPlain,
         testOwnAddressOfAStaticTaskCountsWhatAnEarlierRunLeft,
         testOwnAddressIsKeptOnlyByStoresComputedFromTheTask,
+        testOwnAddressFollowsCopiesKeptInLocalSlots,
         testWritesAroundACreationAreOrderedByItsPaths,
         testClassDataRaceReportsGlobalCounter,
         testSharedObjectByRefReportsGlobalCounter,
