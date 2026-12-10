@@ -2109,6 +2109,75 @@ define void @k06_slot_bits_handed_on() {
         return ok;
     }
 
+    /// The order of a run holds only in the entry running once (#241): another function, which may run
+    /// again, keeps none even told of that entry, and a helper writing the field leaves it unknown though
+    /// main runs once, while main's own task keeps its address.
+    bool testOwnAddressKeepsOrderOnlyInTheEntryRunningOnce()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+@entry_task = internal global %struct.Task zeroinitializer
+@run_task = internal global %struct.Task zeroinitializer
+@helper_task = internal global %struct.Task zeroinitializer
+
+define i32 @main() {
+  store ptr @entry_task, ptr getelementptr inbounds (%struct.Task, ptr @entry_task, i32 0, i32 2)
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @entry_task, i32 0, i32 2)
+  store ptr @helper_task, ptr getelementptr inbounds (%struct.Task, ptr @helper_task, i32 0, i32 2)
+  call void @point_helper_task_elsewhere()
+  %helper_read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @helper_task, i32 0, i32 2)
+  ret i32 0
+}
+
+; m07: a function other than the entry, which may run again, reading a static task.
+define void @k07_run() {
+  %previous = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @run_task, i32 0, i32 2)
+  store ptr @run_task, ptr getelementptr inbounds (%struct.Task, ptr @run_task, i32 0, i32 2)
+  %field = getelementptr inbounds %struct.Task, ptr %previous, i32 0, i32 2
+  store ptr @other, ptr %field
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @run_task, i32 0, i32 2)
+  ret void
+}
+
+; m08: a helper writing the static task's field, main running once.
+define internal void @point_helper_task_elsewhere() {
+  store ptr @other, ptr getelementptr inbounds (%struct.Task, ptr @helper_task, i32 0, i32 2)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of tasks parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        using Held = std::optional<std::optional<std::int64_t>>;
+        const Held refused{std::optional<std::int64_t>{}};
+        const Held ownAddress{std::optional<std::int64_t>{0}};
+        analysis::GlobalAddressKeeping once;
+        once.entryRunningOnce = module->getFunction("main");
+        bool ok = true;
+        ok = assertTrue(ownAddressAtLastRead(*module, "k07_run", "run_task", footprints, &once) ==
+                            refused,
+                        "a function other than the entry keeps no order") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "main", "helper_task", footprints, &once) ==
+                            refused,
+                        "a helper writing the field leaves it unknown though main runs once") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "main", "entry_task", footprints, &once) ==
+                            ownAddress,
+                        "main's own task keeps its address") &&
+             ok;
+        return ok;
+    }
+
     /// The order the publication walk relies on, asked of the internal predicate directly: a
     /// write no path from the creation leads back to runs only before the thread starts, and may
     /// be left out; one a loop brings back after the creation, though written above it, may not.
@@ -9396,6 +9465,7 @@ int main(int argc, char** argv)
         testOwnAddressOfAGlobalOtherUnitsMayNameIsRefused,
         testOwnAddressRefusesCopiesReadFromASlotHoldingEither,
         testOwnAddressRefusesASlotReadAsAnIntegerHandedOn,
+        testOwnAddressKeepsOrderOnlyInTheEntryRunningOnce,
         testWritesAroundACreationAreOrderedByItsPaths,
         testClassDataRaceReportsGlobalCounter,
         testSharedObjectByRefReportsGlobalCounter,
