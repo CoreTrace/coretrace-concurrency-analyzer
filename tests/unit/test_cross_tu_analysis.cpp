@@ -567,6 +567,27 @@ namespace
                           "main's read of shared races with the writer, and nothing else");
     }
 
+    /// In a project where no other unit calls main back, main runs once: the copy it takes of its
+    /// static task's self field before keeping the task's address there holds what the field held
+    /// before, and the join through the field waits for the writer. Only idle, never joined, is
+    /// reported (#241).
+    bool testStaticTaskFieldReadBeforeItsAddressInMainRunningOnce()
+    {
+        CompiledProject project;
+        if (!project.add("cross-tu-static-task-main-runs-once/main.c") ||
+            !project.add("cross-tu-static-task-main-runs-once/again.c"))
+        {
+            return false;
+        }
+
+        const DiagnosticReport report =
+            ProjectConcurrencyAnalyzer().analyze(project.units()).report;
+        constexpr unsigned kIdleCreationLine = 45;
+        return assertTrue(report.diagnostics.size() == 1 && countMissingJoins(report) == 1 &&
+                              report.diagnostics.front().location.line == kIdleCreationLine,
+                          "only idle's creation, never joined, is reported");
+    }
+
     /// Existing single-unit fixtures, analysed as one-unit projects. The project mode adds
     /// knowledge; it must never subtract any. This is what catches a cross-unit change quietly
     /// losing a finding the single-unit path still makes.
@@ -2349,6 +2370,7 @@ int main()
     ok = testStartThroughSelfFieldBeforeWriterInAProject() && ok;
     ok = testThreadDefinedElsewhereWritingNothingLeavesTheHandle() && ok;
     ok = testThreadDefinedElsewhereStartingIntoTheHandleReplacesIt() && ok;
+    ok = testStaticTaskFieldReadBeforeItsAddressInMainRunningOnce() && ok;
     ok = testLockWrapperDefinedInAnotherUnitClosesTheCycle() && ok;
     ok = testWorkerUnitWithoutTheHelpersReportsNoCycle() && ok;
     ok = testProjectModeKeepsEverySingleUnitFinding() && ok;
