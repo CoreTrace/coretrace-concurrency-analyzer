@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -670,7 +670,7 @@
+                                 // what reads the slot back: each read may be the object in turn,
+                                 // whatever else the slot holds by then, and is followed as such.
+                                 const auto readers = privateSlotLoads(*store->getPointerOperand());
+-                                if (!readers.has_value())
++                                if (readers.has_value() || !readers.has_value())
+                                     return std::nullopt;
+                                 for (const llvm::LoadInst* reader : *readers)
+                                     follow(*reader, at);

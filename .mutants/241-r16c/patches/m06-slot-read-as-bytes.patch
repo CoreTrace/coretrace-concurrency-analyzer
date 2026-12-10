@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -559,8 +559,6 @@
+                     const llvm::User* user = use.getUser();
+                     if (const auto* load = llvm::dyn_cast<llvm::LoadInst>(user))
+                     {
+-                        if (!load->getType()->isPointerTy())
+-                            return std::nullopt;
+                         readers.push_back(load);
+                         continue;
+                     }

@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -488,7 +488,7 @@
+             const llvm::Function& home = *read.getFunction();
+             const bool returnsTwice = home.callsFunctionThatReturnsTwice();
+             const bool runsOnce =
+-                global != nullptr && globals != nullptr && globals->entryRunningOnce == &home;
++                global != nullptr && globals != nullptr;
+             const auto mayRunBefore =
+                 [&](const llvm::Instruction& earlier, const llvm::Instruction& at)
+             {
