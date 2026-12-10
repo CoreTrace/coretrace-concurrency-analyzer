@@ -1027,8 +1027,9 @@ namespace ctrace::concurrency::internal::analysis
                 {
                     for (const IntroducedThread& introduced : calls->second)
                     {
-                        const Reach& reach = handleReach(function, introduced.call,
-                                                         introduced.storage, introduced.byResult);
+                        const Reach& reach =
+                            handleReach(function, introduced.call, introduced.storage,
+                                        introduced.byResult, introduced.lastRound);
                         if (!reach.contains(point))
                             continue;
                         // Where its storage still holds it on every path, the thread is named by
@@ -1512,16 +1513,19 @@ namespace ctrace::concurrency::internal::analysis
 
             /// Where a thread `start` leaves running, or one already running on entry when
             /// `start` is null, may still run: a join of its handle ends it and, `byResult`, a join
-            /// of the identifier the call `start` returns does once it succeeds.
+            /// of the identifier the call `start` returns does once it succeeds. `lastRound`, the
+            /// call `start` brings it out in the last round of its loop: it reaches no other round.
             [[nodiscard]] const Reach& handleReach(const llvm::Function& function,
                                                    const llvm::Instruction* start,
                                                    const std::optional<std::string>& handle,
-                                                   bool byResult = false) const
+                                                   bool byResult = false,
+                                                   bool lastRound = false) const
             {
-                // No handle is named with a line break, so the mark meets no other reach.
+                // No handle is named with a line break, so the marks meet no other reach.
                 const auto key = std::tuple{
                     start != nullptr ? start : &*function.getEntryBlock().begin(), start == nullptr,
-                    handle.value_or("\n") + std::string(byResult ? "\nresult" : "")};
+                    handle.value_or("\n") + std::string(byResult ? "\nresult" : "") +
+                        std::string(lastRound ? "\nlast" : "")};
                 if (const auto cached = reaches_.find(key); cached != reaches_.end())
                     return cached->second;
                 FloodKills kills;
@@ -1556,6 +1560,16 @@ namespace ctrace::concurrency::internal::analysis
                 }
                 if (start != nullptr)
                     cutCorrelatedEdges(function, *start, kills.always);
+                if (const llvm::Loop* loop =
+                        lastRound && start != nullptr
+                            ? analyses_.getLoopInfo(function).getLoopFor(start->getParent())
+                            : nullptr)
+                {
+                    const llvm::BasicBlock* header = loop->getHeader();
+                    for (const llvm::BasicBlock* next : llvm::successors(header))
+                        if (loop->contains(next))
+                            kills.always.edges.emplace(header, next);
+                }
                 return reaches_.emplace(key, flood(function, start, kills)).first->second;
             }
 
@@ -2221,11 +2235,20 @@ namespace ctrace::concurrency::internal::analysis
                                                      const DirectCallSite& site) const
             {
                 const llvm::Function* callee = functionOf(site.calleeFunctionId);
-                const OwnHandleRewrite& rewrite =
-                    site.call != nullptr && callee == spawn.instruction->getFunction() &&
-                            runsFirst(*site.call, *callee)
-                        ? firstRunRewriteOf(spawn)
-                        : ownHandleRewriteOf(spawn);
+                return rewritesAt(site, site.call != nullptr &&
+                                                callee == spawn.instruction->getFunction() &&
+                                                runsFirst(*site.call, *callee)
+                                            ? firstRunRewriteOf(spawn)
+                                            : ownHandleRewriteOf(spawn));
+            }
+
+            /// Whether the thread a start in the callee of `site` makes may replace its own handle
+            /// on that call, as `rewrite` decides it for the callee: what the call passes answers
+            /// the questions the callee leaves to its callers.
+            [[nodiscard]] bool rewritesAt(const DirectCallSite& site,
+                                          const OwnHandleRewrite& rewrite) const
+            {
+                const llvm::Function* callee = functionOf(site.calleeFunctionId);
                 return rewrite.always || site.call == nullptr || callee == nullptr ||
                        callMakesAlias(*site.call, *callee, rewrite.ifCallersAlias, 0);
             }
@@ -2396,39 +2419,59 @@ namespace ctrace::concurrency::internal::analysis
                 return true;
             }
 
-            /// Whether `call` runs `callee` for the first time in the program, with no other run
-            /// of it before or beside: the call lies in the program's entry, which runs once and
-            /// calls nothing returning twice, outside its loops; the callee is local to the unit,
+            /// The runs `call` makes of `callee` when its first run is the first in the program,
+            /// with no other run of it before or beside: one for a call outside loops, two for one
+            /// in a loop of the entry `countedRounds` bounds to two rounds, whose second and last
+            /// round runs the callee for the second time. The call lies in the program's entry,
+            /// which runs once and calls nothing returning twice; the callee is local to the unit,
             /// and every call that may run it is a call of the entry, none a thread's start, from
-            /// none of which a path leads to `call` (#241).
-            [[nodiscard]] bool runsFirst(const llvm::CallBase& call,
-                                         const llvm::Function& callee) const
+            /// none of which but `call` itself a path leads to `call` (#241). Nothing otherwise.
+            [[nodiscard]] std::optional<unsigned> firstRunRounds(const llvm::CallBase& call,
+                                                                 const llvm::Function& callee) const
             {
                 const llvm::Function& entry = *call.getFunction();
                 if (&callee == &entry || !callee.hasLocalLinkage() ||
                     entry.callsFunctionThatReturnsTwice() || !runsOnce(entry))
-                    return false;
+                    return std::nullopt;
                 const llvm::LoopInfo& loops = analyses_.getLoopInfo(entry);
-                if (loops.getLoopFor(call.getParent()) != nullptr)
-                    return false;
+                const llvm::DominatorTree& dominators = analyses_.getDominatorTree(entry);
+                unsigned rounds = 1;
+                if (const llvm::Loop* loop = loops.getLoopFor(call.getParent()))
+                {
+                    const std::optional<unsigned> counted = loop->getParentLoop() == nullptr
+                                                                ? countedRounds(*loop, dominators)
+                                                                : std::nullopt;
+                    if (!counted.has_value() || *counted > 2)
+                        return std::nullopt;
+                    rounds = std::max(*counted, 1u);
+                }
                 const std::optional<std::vector<CallInto>> calls = callsIntoInSight(callee);
                 if (!calls.has_value() ||
                     std::none_of(calls->begin(), calls->end(),
                                  [&](const CallInto& into) { return into.call == &call; }))
-                    return false;
-                const llvm::DominatorTree& dominators = analyses_.getDominatorTree(entry);
-                return std::all_of(calls->begin(), calls->end(),
-                                   [&](const CallInto& into)
-                                   {
-                                       return !into.startsThread &&
-                                              into.call->getFunction() == &entry &&
-                                              (into.call == &call ||
-                                               !llvm::isPotentiallyReachable(
-                                                   into.call, &call, nullptr, &dominators, &loops));
-                                   });
+                    return std::nullopt;
+                const bool first =
+                    std::all_of(calls->begin(), calls->end(),
+                                [&](const CallInto& into)
+                                {
+                                    return !into.startsThread &&
+                                           into.call->getFunction() == &entry &&
+                                           (into.call == &call ||
+                                            !llvm::isPotentiallyReachable(into.call, &call, nullptr,
+                                                                          &dominators, &loops));
+                                });
+                return first ? std::optional<unsigned>{rounds} : std::nullopt;
             }
 
-            /// Whether some call runs `function` first, as `runsFirst` holds.
+            /// Whether `call` runs `callee` for the first time in the program and only then, as
+            /// `firstRunRounds` holds of a single run.
+            [[nodiscard]] bool runsFirst(const llvm::CallBase& call,
+                                         const llvm::Function& callee) const
+            {
+                return firstRunRounds(call, callee) == 1u;
+            }
+
+            /// Whether some call runs `function` first, as `firstRunRounds` holds.
             [[nodiscard]] bool runsFirstSomewhere(const llvm::Function& function) const
             {
                 if (const auto known = runsFirstSomewhere_.find(&function);
@@ -2437,10 +2480,33 @@ namespace ctrace::concurrency::internal::analysis
                 const std::optional<std::vector<CallInto>> calls = callsIntoInSight(function);
                 const bool somewhere =
                     calls.has_value() &&
-                    std::any_of(calls->begin(), calls->end(), [&](const CallInto& into)
-                                { return !into.startsThread && runsFirst(*into.call, function); });
+                    std::any_of(calls->begin(), calls->end(),
+                                [&](const CallInto& into)
+                                {
+                                    return !into.startsThread &&
+                                           firstRunRounds(*into.call, function).has_value();
+                                });
                 runsFirstSomewhere_.emplace(&function, somewhere);
                 return somewhere;
+            }
+
+            /// Whether the thread `instance` stands for, which the callee of `site` leaves
+            /// running, stays inside the first of two rounds of the loop `site` lies in, as
+            /// `firstRunRounds` holds of the call: that round runs the callee first and the thread
+            /// cannot replace its handle there, so what the call brings out comes from its second
+            /// and last round, and meets no later round of the call (#241).
+            [[nodiscard]] bool staysInFirstRound(const ThreadInstance& instance,
+                                                 const DirectCallSite& site) const
+            {
+                const llvm::Function* callee = functionOf(site.calleeFunctionId);
+                if (site.call == nullptr || callee == nullptr || !functions_.contains(callee) ||
+                    !instance.settledAtCall.has_value() || !instance.leavesOnlyRewritten ||
+                    firstRunRounds(*site.call, *callee) != 2u)
+                    return false;
+                const SpawnSite& spawn =
+                    functions_.at(callee).sites.spawns[*instance.settledAtCall];
+                return !othersMayReplaceHandle(spawn) &&
+                       !rewritesAt(site, firstRunRewriteOf(spawn));
             }
 
             /// Whether the thread `spawn`, which `function` starts, may replace its own handle in
@@ -3202,7 +3268,8 @@ namespace ctrace::concurrency::internal::analysis
                         const bool byResult = brought->identifierOrigin != nullptr;
                         const bool running =
                             handle.has_value()
-                                ? reachesReturn(handleReach(function, site->call, handle, byResult),
+                                ? reachesReturn(handleReach(function, site->call, handle, byResult,
+                                                            staysInFirstRound(instance, *site)),
                                                 data.returns)
                                 : data.sites.joins.empty();
                         if (!running)
@@ -3370,6 +3437,7 @@ namespace ctrace::concurrency::internal::analysis
                                 .call = site->call,
                                 .instance = {brought->entryFunctionId, std::nullopt},
                                 .byResult = brought->identifierOrigin != nullptr,
+                                .lastRound = staysInFirstRound(instance, *site),
                             };
                             introduced.storage = std::move(brought->handle);
                             // Storage filled more than once names no single thread, but a join
@@ -3430,6 +3498,10 @@ namespace ctrace::concurrency::internal::analysis
                 ThreadInstance instance;
                 bool byResult = false;
                 std::optional<std::string> storage;
+                /// The call's loop runs two rounds and the first keeps the thread inside, as
+                /// `staysInFirstRound` holds: the thread comes from the last round, past which
+                /// the loop runs no other.
+                bool lastRound = false;
             };
             std::unordered_map<const llvm::Function*, std::vector<IntroducedThread>>
                 introducedByCalls_;
