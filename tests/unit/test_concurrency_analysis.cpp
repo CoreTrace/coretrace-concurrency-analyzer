@@ -1981,6 +1981,82 @@ define void @keeping_own() {
         return ok;
     }
 
+    /// A slot holding the task's address or another task's, read back (#241): stored back into the
+    /// field, or the task's address stored through it, keeps nothing of the address, whichever store the
+    /// walk meets first.
+    bool testOwnAddressRefusesCopiesReadFromASlotHoldingEither()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+
+; m02: a slot holding the task's address or the other task's, read back and stored into the field.
+define void @k02_slot_maybe_stored_back(i1 %c) {
+entry:
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %slot
+  br i1 %c, label %elsewhere, label %join
+elsewhere:
+  store ptr @other, ptr %slot
+  br label %join
+join:
+  %r = load ptr, ptr %slot
+  store ptr %r, ptr %self
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; m03: the task's address stored through such a slot's read, the slot filled in a block parsed last.
+define void @k03_address_stored_through_slot_read(i1 %c) {
+entry:
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  br label %fill
+use:
+  %r = load ptr, ptr %slot
+  %f = getelementptr inbounds %struct.Task, ptr %r, i32 0, i32 2
+  store ptr %task, ptr %f
+  %read = load ptr, ptr %self
+  ret void
+fill:
+  store ptr %task, ptr %slot
+  br i1 %c, label %elsewhere, label %use
+elsewhere:
+  store ptr @other, ptr %slot
+  br label %use
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of tasks parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        using Held = std::optional<std::optional<std::int64_t>>;
+        const Held refused{std::optional<std::int64_t>{}};
+        const Held ownAddress{std::optional<std::int64_t>{0}};
+        bool ok = true;
+        ok = assertTrue(ownAddressAtLastRead(*module, "k02_slot_maybe_stored_back", "",
+                                             footprints) == refused,
+                        "a read of a slot holding either address, stored back, keeps nothing") &&
+             ok;
+        ok = assertTrue(
+                 ownAddressAtLastRead(*module, "k03_address_stored_through_slot_read", "",
+                                      footprints) == refused,
+                 "the task's address stored through such a read may land in the other task") &&
+             ok;
+        (void)ownAddress;
+        return ok;
+    }
+
     /// The order the publication walk relies on, asked of the internal predicate directly: a
     /// write no path from the creation leads back to runs only before the thread starts, and may
     /// be left out; one a loop brings back after the creation, though written above it, may not.
@@ -9266,6 +9342,7 @@ int main(int argc, char** argv)
         testOwnAddressOfAStaticTaskFollowsTheOrderOfAnEntryRunningOnce,
         testFieldReadIsSettledOnlyWhenNoWriteMayFollow,
         testOwnAddressOfAGlobalOtherUnitsMayNameIsRefused,
+        testOwnAddressRefusesCopiesReadFromASlotHoldingEither,
         testWritesAroundACreationAreOrderedByItsPaths,
         testClassDataRaceReportsGlobalCounter,
         testSharedObjectByRefReportsGlobalCounter,
