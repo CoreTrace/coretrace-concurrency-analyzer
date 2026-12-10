@@ -1797,6 +1797,142 @@ entry:
         return ok;
     }
 
+    /// What a read of a field finds once the field is settled (#241): every write leaves a known
+    /// pointer, one comes ahead of the read on every path and none may follow it. A field moved to
+    /// another task through a copy before the read holds the task or the other task; a write after the
+    /// read, a pointer of unknown origin, no write ahead of the read, or a static task in a function that
+    /// may run again leave nothing settled.
+    bool testFieldReadIsSettledOnlyWhenNoWriteMayFollow()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+@last = internal global %struct.Task zeroinitializer
+@written_once = internal global %struct.Task zeroinitializer
+
+; f1: the field pointed at the other task through a copy before the read, nothing after.
+define void @f1_moved_before_read() {
+  %task = alloca %struct.Task
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  %field = getelementptr inbounds %struct.Task, ptr %copy, i32 0, i32 2
+  store ptr @other, ptr %field
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; f2: the same, then the field written again after the read.
+define void @f2_moved_after_read() {
+  %task = alloca %struct.Task
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  %field = getelementptr inbounds %struct.Task, ptr %copy, i32 0, i32 2
+  store ptr @other, ptr %field
+  %read = load ptr, ptr %self
+  store ptr @last, ptr %self
+  ret void
+}
+
+; f3: a pointer of unknown origin written into the field.
+define void @f3_unknown_value(ptr %somewhere) {
+  %task = alloca %struct.Task
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  store ptr %somewhere, ptr %self
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; The only write of the field does not come ahead of the read on every path.
+define void @no_write_ahead(i1 %c) {
+entry:
+  %task = alloca %struct.Task
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  br i1 %c, label %write, label %join
+write:
+  store ptr @other, ptr %self
+  br label %join
+join:
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; A static task's field written once before the read, in a function that may run again.
+define void @static_written_once() {
+  store ptr @other, ptr getelementptr inbounds (%struct.Task, ptr @written_once, i32 0, i32 2)
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @written_once, i32 0, i32 2)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of tasks parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        // The pointers the last read of the task's self field may find, by object name, or nothing
+        // when the field is not settled there; the task is the global named, or the first alloca.
+        const auto settledAt = [&](llvm::StringRef name, llvm::StringRef global,
+                                   const analysis::GlobalAddressKeeping* globals)
+            -> std::optional<std::vector<std::string>>
+        {
+            const llvm::Function* function = module->getFunction(name);
+            const llvm::Value* task =
+                global.empty() ? nullptr
+                               : module->getGlobalVariable(global, /*AllowInternal=*/true);
+            const llvm::Instruction* read = nullptr;
+            for (const llvm::Instruction& instruction : llvm::instructions(*function))
+            {
+                if (task == nullptr && llvm::isa<llvm::AllocaInst>(instruction))
+                    task = &instruction;
+                if (const auto* load = llvm::dyn_cast<llvm::LoadInst>(&instruction);
+                    load != nullptr && llvm::getUnderlyingObject(load->getPointerOperand()) == task)
+                    read = load;
+            }
+            const analysis::FieldRead field =
+                analysis::fieldRead(*task, 16, 8, *read, footprints, globals);
+            if (!field.settled.has_value())
+                return std::nullopt;
+            std::vector<std::string> found;
+            for (const auto& [object, offset] : *field.settled)
+                found.push_back((object == task ? std::string("task") : object->getName().str()) +
+                                "+" + std::to_string(offset));
+            std::sort(found.begin(), found.end());
+            return found;
+        };
+        analysis::GlobalAddressKeeping once;
+        once.entryRunningOnce = module->getFunction("static_written_once");
+        using Found = std::optional<std::vector<std::string>>;
+        bool ok = assertTrue(settledAt("f1_moved_before_read", "", nullptr) ==
+                                 Found{std::vector<std::string>{"other+0", "task+0"}},
+                             "a field moved through a copy before the read holds the task or the "
+                             "other task");
+        ok = assertTrue(!settledAt("f2_moved_after_read", "", nullptr).has_value(),
+                        "a write that may follow the read leaves nothing settled") &&
+             ok;
+        ok = assertTrue(!settledAt("f3_unknown_value", "", nullptr).has_value(),
+                        "a pointer of unknown origin leaves nothing settled") &&
+             ok;
+        ok = assertTrue(!settledAt("no_write_ahead", "", nullptr).has_value(),
+                        "with no write ahead of the read on every path, nothing is settled") &&
+             ok;
+        ok = assertTrue(!settledAt("static_written_once", "written_once", nullptr).has_value(),
+                        "a static task's field in a function that may run again is not settled") &&
+             ok;
+        ok = assertTrue(settledAt("static_written_once", "written_once", &once) ==
+                            Found{std::vector<std::string>{"other+0"}},
+                        "the same field read in the entry running once is settled") &&
+             ok;
+        return ok;
+    }
+
     /// The order the publication walk relies on, asked of the internal predicate directly: a
     /// write no path from the creation leads back to runs only before the thread starts, and may
     /// be left out; one a loop brings back after the creation, though written above it, may not.
@@ -9080,6 +9216,7 @@ int main(int argc, char** argv)
         testOwnAddressIsKeptOnlyByStoresComputedFromTheTask,
         testOwnAddressFollowsCopiesKeptInLocalSlots,
         testOwnAddressOfAStaticTaskFollowsTheOrderOfAnEntryRunningOnce,
+        testFieldReadIsSettledOnlyWhenNoWriteMayFollow,
         testWritesAroundACreationAreOrderedByItsPaths,
         testClassDataRaceReportsGlobalCounter,
         testSharedObjectByRefReportsGlobalCounter,
