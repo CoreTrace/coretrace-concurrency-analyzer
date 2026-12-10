@@ -6815,6 +6815,10 @@ done:
                        "one path",
              .dataRace = 1, .missingJoin = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_copying_static_task_self_field_before_task_holds_itself_no_fp.c",
+             .intent = "copies of a static task's field taken before main, running once, keeps its "
+                       "address there lead nowhere back to the task"},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_reading_static_task_self_field_before_holding_itself_no_fp.c",
              .intent = "a static task's field read before main, running once, keeps its address "
                        "there holds something else"},
