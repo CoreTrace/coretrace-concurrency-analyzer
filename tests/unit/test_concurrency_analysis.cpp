@@ -11,6 +11,7 @@
 #include "internal/diagnostics/diagnostic_catalog.hpp"
 
 #include <llvm/Analysis/LoopInfo.h>
+#include <llvm/Analysis/ValueTracking.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DataLayout.h>
 #include <llvm/IR/DerivedTypes.h>
@@ -1347,6 +1348,149 @@ define i1 @keeping() {
             "a write through the copy an earlier run may have left in the field leaves it unknown");
         ok = assertTrue(analysis::ownAddressRead(*kept, kSelfField, kPointerSize, *keptRead,
                                                  footprints) == std::optional<std::int64_t>(0),
+                        "a copy only compared leaves the field holding the task's own address") &&
+             ok;
+        return ok;
+    }
+
+    /// What the own-address proof finds at the last read of a task's self field, 16 bytes into it,
+    /// in `function`: the task is the global named `global`, or the function's first alloca. Empty
+    /// when the module has no such read, so that a refusal is never taken for a missing case.
+    std::optional<std::optional<std::int64_t>> ownAddressAtLastRead(
+        const llvm::Module& module, llvm::StringRef function, llvm::StringRef global,
+        ctrace::concurrency::internal::analysis::ParameterFootprints& footprints,
+        const ctrace::concurrency::internal::analysis::GlobalAddressKeeping* globals = nullptr)
+    {
+        constexpr std::int64_t kSelfField = 16;
+        constexpr std::uint64_t kPointerSize = 8;
+        const llvm::Function* code = module.getFunction(function);
+        if (code == nullptr)
+            return std::nullopt;
+        const llvm::Value* task =
+            global.empty() ? nullptr : module.getGlobalVariable(global, /*AllowInternal=*/true);
+        const llvm::Instruction* read = nullptr;
+        for (const llvm::Instruction& instruction : llvm::instructions(*code))
+        {
+            if (task == nullptr && llvm::isa<llvm::AllocaInst>(instruction))
+                task = &instruction;
+            if (const auto* load = llvm::dyn_cast<llvm::LoadInst>(&instruction);
+                load != nullptr && task != nullptr &&
+                llvm::getUnderlyingObject(load->getPointerOperand()) == task)
+                read = load;
+        }
+        if (task == nullptr || read == nullptr)
+            return std::nullopt;
+        return ctrace::concurrency::internal::analysis::ownAddressRead(
+            *task, kSelfField, kPointerSize, *read, footprints, globals);
+    }
+
+    /// What the own-address proof takes for a store of the task's address (#241): only an address
+    /// computed from the task, stored through a pointer computed from it. A copy read back from the
+    /// field may hold another address on a path where no store of the task's own preceded it, and a
+    /// store of it, or through it, leaves the field unknown.
+    bool testOwnAddressIsKeptOnlyByStoresComputedFromTheTask()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+
+; C1, value side: a copy read back where the address is kept on one path only, stored back.
+define void @c1_storing_copy_back(i1 %keep) {
+entry:
+  %task = alloca %struct.Task
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr @other, ptr %self
+  br i1 %keep, label %own, label %join
+own:
+  store ptr %task, ptr %self
+  br label %join
+join:
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %self
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; C1, pointer side: the task's address stored through such a copy.
+define void @c1_storing_through_copy(i1 %keep) {
+entry:
+  %task = alloca %struct.Task
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr @other, ptr %self
+  br i1 %keep, label %own, label %join
+own:
+  store ptr %task, ptr %self
+  br label %join
+join:
+  %copy = load ptr, ptr %self
+  %field = getelementptr inbounds %struct.Task, ptr %copy, i32 0, i32 2
+  store ptr %task, ptr %field
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; C1, both sides: a copy stored through another copy, both read back where the address is kept
+; on one path only.
+define void @c1_both_copies(i1 %keep) {
+entry:
+  %task = alloca %struct.Task
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr @other, ptr %self
+  br i1 %keep, label %own, label %join
+own:
+  store ptr %task, ptr %self
+  br label %join
+join:
+  %copy = load ptr, ptr %self
+  %again = load ptr, ptr %self
+  %field = getelementptr inbounds %struct.Task, ptr %again, i32 0, i32 2
+  store ptr %copy, ptr %field
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; C1 control: unconditional store of the address, copy only compared.
+define i1 @c1_comparing_copy() {
+entry:
+  %task = alloca %struct.Task
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr @other, ptr %self
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  %none = icmp eq ptr %copy, null
+  %read = load ptr, ptr %self
+  ret i1 %none
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of tasks parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        using Held = std::optional<std::optional<std::int64_t>>;
+        const Held refused{std::optional<std::int64_t>{}};
+        const Held ownAddress{std::optional<std::int64_t>{0}};
+        bool ok = true;
+        ok = assertTrue(ownAddressAtLastRead(*module, "c1_storing_copy_back", "", footprints) ==
+                            refused,
+                        "a copy read back where the address is kept on one path only, stored back, "
+                        "leaves the field unknown") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "c1_storing_through_copy", "", footprints) ==
+                            refused,
+                        "the task's address stored through such a copy may land in another task") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "c1_both_copies", "", footprints) == refused,
+                        "a copy stored through another copy keeps nothing of the task's address") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "c1_comparing_copy", "", footprints) ==
+                            ownAddress,
                         "a copy only compared leaves the field holding the task's own address") &&
              ok;
         return ok;
@@ -8593,6 +8737,7 @@ int main(int argc, char** argv)
         testLocksInHandleStorageLeaveTheHandleOnlyWhenTyped,
         testTwoReadsOfOneCellAreOneObjectOnlyWhenPlain,
         testOwnAddressOfAStaticTaskCountsWhatAnEarlierRunLeft,
+        testOwnAddressIsKeptOnlyByStoresComputedFromTheTask,
         testWritesAroundACreationAreOrderedByItsPaths,
         testClassDataRaceReportsGlobalCounter,
         testSharedObjectByRefReportsGlobalCounter,
