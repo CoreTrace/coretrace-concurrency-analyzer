@@ -6911,6 +6911,14 @@ attributes #0 = { returns_twice }
              .intent = "a copy of the self field kept in a local and only compared leaves the field "
                        "holding the task's address"},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_joining_through_self_field_moved_by_copy_before_writer_no_fp.c",
+             .intent = "a self field moved to another task by a copy before the writer starts, "
+                       "and settled, leads the join to the writer"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_joining_through_static_task_field_moved_by_copy_before_writer_no_fp.c",
+             .intent = "a static task's field moved the same way in main, which runs once, leads "
+                       "the join to the writer"},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
              .intent = "the creator assigning the handle through what a call handed the published "
                        "pointer returns",
