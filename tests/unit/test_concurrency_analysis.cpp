@@ -1829,6 +1829,17 @@ round:
 done:
   ret void
 }
+
+declare i32 @setjmp(ptr) #0
+
+define void @jumping(ptr %task, ptr %handle, ptr %env) {
+  %again = call i32 @setjmp(ptr %env)
+  store i32 1, ptr %task
+  %started = call i32 @pthread_create(ptr %handle, ptr null, ptr @worker, ptr %task)
+  ret void
+}
+
+attributes #0 = { returns_twice }
 )";
         llvm::LLVMContext context;
         ctrace::concurrency::CompileError error;
@@ -1863,6 +1874,10 @@ done:
         ok = assertTrue(writtenOnlyBefore("looping") == std::optional<bool>(false),
                         "a write a loop brings back after the creation, though written above it, "
                         "runs after it too") &&
+             ok;
+        ok = assertTrue(writtenOnlyBefore("jumping") == std::optional<bool>(false),
+                        "a write a call returning twice may bring back after the creation runs "
+                        "after it too") &&
              ok;
         return ok;
     }
