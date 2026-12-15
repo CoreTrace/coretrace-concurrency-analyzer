@@ -1,0 +1,4 @@
+[1/4] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/concurrency_symbol_classifier.cpp.o
+[2/4] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/parameter_footprints.cpp.o
+[3/4] Linking CXX static library libcoretrace_concurrency_analyzer_lib.a
+[4/4] Linking CXX executable coretrace_concurrency_analyzer

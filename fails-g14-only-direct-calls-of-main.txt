@@ -1,0 +1,5 @@
+[FAIL] tests/fixtures/concurrency/data-race/data_race_function_run_two_helpers_deep_in_a_loop_race.c (a function run two helpers deep, in a loop, joins each run's writer): data-race expected 1 diagnostic(s), got 3
+[FAIL] tests/fixtures/concurrency/data-race/data_race_function_run_three_times_through_a_helper_race.c (a function run three times through a helper joins each run's writer): data-race expected 1 diagnostic(s), got 3
+85% tests passed, 2 tests failed out of 13
+	  5 - coretrace_concurrency_analysis_tests_shard_0 (Failed)
+	 16 - coretrace_concurrency_analysis_tests_shard_11 (Failed)

@@ -1,0 +1,49 @@
+[FAIL] a function without a body here does not
+[FAIL] one handed to a function without a body here may be written past
+[FAIL] tests/fixtures/concurrency/data-race/data_race_locked_recursive_helper_swapping_handle_at_its_end_race.c (a helper calling itself on the task still swaps the handle at its end): data-race expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_child_started_through_callee_rewriting_handle_race.c should report first against second
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_rewriting_handle_through_callee_race.c should report first against second
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_handing_storage_to_unknown_function_race.c should report first against second
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_handing_storage_to_declared_reader_race.c should report first against second
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_rewriting_handle_through_callee_race.c (nor one replacing it through a function it calls; main's join of spare against the call's whole effect is not pinned): data-race expected at least 3 diagnostic(s), got 1
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_rewriting_handle_through_callee_race.c (nor one replacing it through a function it calls; main's join of spare against the call's whole effect is not pinned): thread-arg-escape expected at least 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_rewriting_handle_through_callee_race.c (nor one replacing it through a function it calls; main's join of spare against the call's whole effect is not pinned): expected a race on 'shared'
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_publishing_pointer_through_helper_peer_swaps_handles_race.c (so does one replacing it through a pointer a helper of the thread published): data-race expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_handing_self_field_of_published_pointer_to_assigning_helper_race.c (a helper handed a pointer read through the published one assigning the handle through it): data-race expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_handing_storage_to_declared_reader_race.c (nor one handing the storage to a declared function that only reads it): data-race expected 3 diagnostic(s), got 1
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_handing_storage_to_declared_reader_race.c (nor one handing the storage to a declared function that only reads it): thread-arg-escape expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_handing_storage_to_declared_reader_race.c (nor one handing the storage to a declared function that only reads it): expected a race on 'shared'
+[FAIL] tests/fixtures/concurrency/data-race/data_race_locked_recursive_helper_moving_to_task_holding_handle_race.c (a helper calling itself on the next task reaches the handle that task holds): data-race expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_child_started_through_callee_rewriting_handle_race.c (nor one whose child, started by a function it calls, replaces it): data-race expected 2 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_child_started_through_callee_rewriting_handle_race.c (nor one whose child, started by a function it calls, replaces it): thread-arg-escape expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_child_started_through_callee_rewriting_handle_race.c (nor one whose child, started by a function it calls, replaces it): expected a race on 'shared'
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_publishing_pointer_within_its_object_peer_swaps_handles_race.c (a peer replacing the handle through a pointer the thread published in its object): data-race expected 1 diagnostic(s), got 0
+[FAIL] so is one a helper handed it takes
+[FAIL] so is one a helper handed the object takes
+[FAIL] a lock a helper reaches past the one it is handed is refused
+[FAIL] so is one handed to a helper
+[FAIL] so is a guard handed to a helper locking inside it
+[FAIL] tests/fixtures/concurrency/data-race/cpp_move_semantics_race.cpp (producer and consumer race on the moved-from resource): data-race expected at least 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_handing_storage_to_unknown_function_race.c (nor one handing the storage to a function the unit does not define): data-race expected 3 diagnostic(s), got 1
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_handing_storage_to_unknown_function_race.c (nor one handing the storage to a function the unit does not define): thread-arg-escape expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_handing_storage_to_unknown_function_race.c (nor one handing the storage to a function the unit does not define): expected a race on 'shared'
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_publishing_pointer_peer_started_by_helper_swaps_handles_race.c (so does a peer another function starts): data-race expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_assigning_handle_of_holder_a_published_pointer_leads_to_race.c (the handle of a holder the published pointer leads to, assigned through a pointer read through it): data-race expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_handing_its_lock_to_unknown_function_race.c (nor is one handing its lock's address to code the unit does not define): data-race expected 2 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_handing_its_lock_to_unknown_function_race.c (nor is one handing its lock's address to code the unit does not define): thread-arg-escape expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_thread_handing_its_lock_to_unknown_function_race.c (nor is one handing its lock's address to code the unit does not define): expected a race on 'shared'
+[FAIL] tests/fixtures/concurrency/data-race/data_race_creator_handing_published_pointer_to_helper_assigning_handles_race.c (a helper handed the published pointer assigning the handle through it): data-race expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_helper_hands_on_stored_pointer.c (a helper handing on a pointer the global holds reaches the global (#99)): data-race expected 1 diagnostic(s), got 0
+[FAIL] tests/fixtures/concurrency/data-race/data_race_helper_hands_on_stored_pointer.c (a helper handing on a pointer the global holds reaches the global (#99)): expected a race on 'list'
+[FAIL] tests/fixtures/concurrency/data-race/data_race_locked_recursive_helper_swapping_its_parameters_race.c (a helper calling itself with its tasks swapped writes the handle of the second): data-race expected 1 diagnostic(s), got 0
+[FAIL] cpp_move_semantics_race should report races
+31% tests passed, 9 tests failed out of 13
+	  5 - coretrace_concurrency_analysis_tests_shard_0 (Failed)
+	  6 - coretrace_concurrency_analysis_tests_shard_1 (Failed)
+	  7 - coretrace_concurrency_analysis_tests_shard_2 (Failed)
+	  8 - coretrace_concurrency_analysis_tests_shard_3 (Failed)
+	 10 - coretrace_concurrency_analysis_tests_shard_5 (Failed)
+	 12 - coretrace_concurrency_analysis_tests_shard_7 (Failed)
+	 13 - coretrace_concurrency_analysis_tests_shard_8 (Failed)
+	 14 - coretrace_concurrency_analysis_tests_shard_9 (Failed)
+	 16 - coretrace_concurrency_analysis_tests_shard_11 (Failed)

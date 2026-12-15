@@ -1,0 +1,17 @@
+[FAIL] tests/fixtures/concurrency/data-race/data_race_writer_copying_an_identifier_compared_after_two_runs_race.c (identifiers pthread_equal compares after two runs keep each join on its writer): data-race expected 1 diagnostic(s), got 2
+[FAIL] tests/fixtures/concurrency/data-race/data_race_function_run_three_times_from_a_field_its_initializer_sets_race.c (a field the initializer points at the other task leads each join to its writer): data-race expected 1 diagnostic(s), got 3
+[FAIL] tests/fixtures/concurrency/data-race/data_race_function_run_two_helpers_deep_in_a_loop_race.c (a function run two helpers deep, in a loop, joins each run's writer): data-race expected 1 diagnostic(s), got 3
+[FAIL] tests/fixtures/concurrency/data-race/data_race_function_run_three_times_joining_a_copy_of_its_writer_race.c (three runs join a copy of the writer's handle taken after the creation): data-race expected 1 diagnostic(s), got 3
+[FAIL] tests/fixtures/concurrency/data-race/data_race_function_run_three_times_joining_each_writer_race.c (three runs of a function join each writer through a field rewritten between runs): data-race expected 1 diagnostic(s), got 3
+[FAIL] tests/fixtures/concurrency/data-race/data_race_function_run_three_times_through_a_helper_race.c (a function run three times through a helper joins each run's writer): data-race expected 1 diagnostic(s), got 3
+[FAIL] tests/fixtures/concurrency/data-race/data_race_writer_copying_an_identifier_compared_after_three_runs_race.c (identifiers pthread_equal compares after three runs keep each join on its writer): data-race expected 1 diagnostic(s), got 4
+[FAIL] tests/fixtures/concurrency/data-race/data_race_function_run_in_three_rounds_joining_each_writer_race.c (three rounds of a loop join each writer through a field rewritten between rounds): data-race expected 1 diagnostic(s), got 3
+38% tests passed, 8 tests failed out of 13
+	  5 - coretrace_concurrency_analysis_tests_shard_0 (Failed)
+	  6 - coretrace_concurrency_analysis_tests_shard_1 (Failed)
+	  7 - coretrace_concurrency_analysis_tests_shard_2 (Failed)
+	  8 - coretrace_concurrency_analysis_tests_shard_3 (Failed)
+	  9 - coretrace_concurrency_analysis_tests_shard_4 (Failed)
+	 14 - coretrace_concurrency_analysis_tests_shard_9 (Failed)
+	 15 - coretrace_concurrency_analysis_tests_shard_10 (Failed)
+	 16 - coretrace_concurrency_analysis_tests_shard_11 (Failed)

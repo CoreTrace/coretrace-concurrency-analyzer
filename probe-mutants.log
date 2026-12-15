@@ -1,0 +1,9 @@
+PROBES-SAME     g09-footprint-compared-identifiers-handed-on
+PROBES-SAME     g10-every-unknown-call-compares-identifiers
+PROBES-CHANGED  g11-within-run-join-never-trusted: e2_writer_copying_a_spare_identifier_compared_after_the_join DataRaceGlobal2;e3_writer_copying_a_spare_identifier_compared_after_the_join DataRaceGlobal4;e3d_writer_copying_a_spare_identifier_compared_by_unknown_code DataRaceGlobal4;h1_function_run_through_a_helper DataRaceGlobal3;h2_function_run_two_helpers_deep DataRaceGlobal3;r5_three_calls_writer_touching_another_field DataRaceGlobal3;r6_three_rounds_writer_touching_another_field DataRaceGlobal3;v1_join_through_a_copy_taken_after_the_creation DataRaceGlobal3;v2_initializer_points_the_field_at_the_other_task DataRaceGlobal3;
+PROBES-CHANGED  g12-runs-one-at-a-time-assumed: n7_function_run_beside_by_a_thread_race DataRaceGlobal2;n7b_helper_run_beside_by_a_thread_race DataRaceGlobal2;
+PROBES-SAME     g13-recursion-not-refused
+PROBES-CHANGED  g14-only-direct-calls-of-main: h1_function_run_through_a_helper DataRaceGlobal3;h2_function_run_two_helpers_deep DataRaceGlobal3;
+PROBES-CHANGED  g15-other-starts-ignored: n4_second_start_fills_the_other_handle_race MissingJoin1;n4b_helper_start_fills_the_other_handle_race -;
+PROBES-CHANGED  g16-starts-through-calls-ignored: n4b_helper_start_fills_the_other_handle_race -;
+analyzer rebuilt unmutated

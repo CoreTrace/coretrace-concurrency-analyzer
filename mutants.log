@@ -1,0 +1,9 @@
+KILLED        g09-footprint-compared-identifiers-handed-on: 92% tests passed, 1 tests failed out of 13
+KILLED        g10-every-unknown-call-compares-identifiers: 31% tests passed, 9 tests failed out of 13
+KILLED        g11-within-run-join-never-trusted: 38% tests passed, 8 tests failed out of 13
+SURVIVED      g12-runs-one-at-a-time-assumed: 100% tests passed, 0 tests failed out of 13
+SURVIVED      g13-recursion-not-refused: 100% tests passed, 0 tests failed out of 13
+KILLED        g14-only-direct-calls-of-main: 85% tests passed, 2 tests failed out of 13
+SURVIVED      g15-other-starts-ignored: 100% tests passed, 0 tests failed out of 13
+SURVIVED      g16-starts-through-calls-ignored: 100% tests passed, 0 tests failed out of 13
+tree rebuilt unmutated
