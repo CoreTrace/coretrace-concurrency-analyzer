@@ -1,0 +1,3 @@
+[FAIL] identifiers read out of the object and compared with pthread_equal are not written past
+92% tests passed, 1 tests failed out of 13
+	 13 - coretrace_concurrency_analysis_tests_shard_8 (Failed)

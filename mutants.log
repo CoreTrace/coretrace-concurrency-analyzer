@@ -1,0 +1,9 @@
+KILLED        g01-within-run-write-after-the-read-accepted: 92% tests passed, 1 tests failed out of 13
+KILLED        g02-within-run-local-address-accepted: 92% tests passed, 1 tests failed out of 13
+KILLED        g03-within-run-initializer-ignored: 92% tests passed, 1 tests failed out of 13
+KILLED        g04-within-run-unknown-write-skipped: 92% tests passed, 1 tests failed out of 13
+SURVIVED      g05-within-run-write-elsewhere-accepted: 100% tests passed, 0 tests failed out of 13
+KILLED        g06-within-run-returns-twice-ignored: 92% tests passed, 1 tests failed out of 13
+KILLED        g07-within-run-any-function: 92% tests passed, 1 tests failed out of 13
+KILLED        g08-walk-compared-identifiers-written-past: 92% tests passed, 1 tests failed out of 13
+tree rebuilt unmutated

@@ -1,0 +1,3 @@
+[FAIL] the pointer the initializer puts in the field counts among those found
+92% tests passed, 1 tests failed out of 13
+	 11 - coretrace_concurrency_analysis_tests_shard_6 (Failed)
