@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2402,7 +2402,7 @@
+                                                  keptInLocals(*waits->getArgOperand(0)))
+                                            : nullptr;
+                     if (copy == nullptr || !copy->isSimple() ||
+-                        !dominators.dominates(creation, copy) ||
++                        (false && !dominators.dominates(creation, copy)) ||
+                         settledPlace(*copy->getPointerOperand()) != filled)
+                         return false;
+                 }

@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2515,7 +2515,7 @@
+                     for (const CallInto& into : *calls)
+                     {
+                         const llvm::Function* caller = into.call->getFunction();
+-                        if (into.startsThread || caller == &function)
++                        if (into.startsThread)
+                             return false;
+                         if (seen.insert(caller).second)
+                             pending.push_back(caller);

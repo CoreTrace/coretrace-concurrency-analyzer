@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -1477,7 +1477,7 @@
+                     handleKept ? std::optional(spawn.handleGroupId) : spawnHandle(function, spawn);
+                 if (handle.has_value())
+                     kills.byHandle = joinsOf(function, *handle);
+-                else if (!mayReplaceHandle(spawn) || keepsHandleWithinRun(spawn))
++                else if (!mayReplaceHandle(spawn))
+                 {
+                     // In place, a join ends the thread as long as its storage holds no other, or
+                     // reads, in every run, the storage the creation fills, which only the

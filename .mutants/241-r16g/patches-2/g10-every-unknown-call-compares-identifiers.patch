@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/concurrency_symbol_classifier.cpp
++++ b/src/internal/analysis/concurrency_symbol_classifier.cpp
+@@ -294,7 +294,7 @@
+     bool ConcurrencySymbolClassifier::comparesThreadIdentifiers(const llvm::CallBase& call) const
+     {
+         const llvm::Function* callee = directCallee(call);
+-        return callee != nullptr && matchesPlainSymbol(canonicalName(*callee), "pthread_equal");
++        return callee != nullptr;
+     }
+ 
+     bool ConcurrencySymbolClassifier::isAsyncSignalUnsafe(const llvm::CallBase& call) const

@@ -1,0 +1,10 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2355,7 +2355,6 @@
+             {
+                 const auto* creation = llvm::dyn_cast<llvm::CallBase>(spawn.instruction);
+                 if (creation == nullptr || creation->arg_empty() ||
+-                    classifier_.classify(*creation) != CallKind::PThreadCreate ||
+                     !isNameableHandle(spawn.handleGroupId))
+                     return false;
+                 const llvm::Function& function = *creation->getFunction();

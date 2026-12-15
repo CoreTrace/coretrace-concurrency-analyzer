@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -870,8 +870,7 @@
+                 for (const auto& [by, left] : slotWrites)
+                 {
+                     if (!left.has_value() || llvm::isa_and_nonnull<llvm::AllocaInst>(left->first) ||
+-                        by->getFunction() != &home ||
+-                        llvm::isPotentiallyReachable(&read, by, nullptr, &dominators))
++                        by->getFunction() != &home)
+                     {
+                         known = false;
+                         break;

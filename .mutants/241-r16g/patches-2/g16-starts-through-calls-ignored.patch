@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -3085,7 +3085,7 @@
+                                     [&](const DirectCallSite* site)
+                                     {
+                                         return !isSpawn(function, *site->call) &&
+-                                               !summaryOf(*site).started.empty();
++                                               !summaryOf(*site).started.empty() && false;
+                                     });
+             }
+ 

@@ -1,0 +1,12 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2359,8 +2359,7 @@
+                     !isNameableHandle(spawn.handleGroupId))
+                     return false;
+                 const llvm::Function& function = *creation->getFunction();
+-                if (!runsOneAtATime(function) || !startsOnly(function, spawn) ||
+-                    othersMayReplaceHandle(spawn))
++                if (!runsOneAtATime(function) || !startsOnly(function, spawn))
+                     return false;
+                 GlobalAddressKeeping withinRun = globals_;
+                 withinRun.runningOneAtATime = &function;

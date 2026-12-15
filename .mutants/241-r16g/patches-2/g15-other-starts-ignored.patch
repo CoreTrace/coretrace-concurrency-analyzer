@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -3076,6 +3076,8 @@
+                                           const SpawnSite& spawn) const
+             {
+                 const FunctionLifecycleSites& sites = sitesOf(function);
++                if (sites.spawns.size() != 0)
++                    return true;
+                 if (sites.spawns.size() != 1 ||
+                     sites.spawns.front().instruction != spawn.instruction ||
+                     !sites.adoptions.empty())

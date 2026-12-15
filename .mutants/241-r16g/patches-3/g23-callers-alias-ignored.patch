@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2407,7 +2407,7 @@
+                         return false;
+                 }
+                 const OwnHandleRewrite rewrite = rewriteOf(spawn, *creation, &withinRun);
+-                return !rewrite.always && !someCallMakesAlias(function, rewrite.ifCallersAlias, 0);
++                return !rewrite.always;
+             }
+ 
+             /// Whether a thread other than those `spawn` starts may write the bytes of their

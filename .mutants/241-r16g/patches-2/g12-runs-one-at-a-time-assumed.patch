@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2500,6 +2500,8 @@
+             /// within another (#241).
+             [[nodiscard]] bool runsOneAtATime(const llvm::Function& function) const
+             {
++                if (function.size() != 0)
++                    return true;
+                 std::vector<const llvm::Function*> pending{&function};
+                 std::set<const llvm::Function*> seen{&function};
+                 while (!pending.empty())

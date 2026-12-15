@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -861,7 +861,7 @@
+             // keeps it for the rest of the run. A local's address would be an earlier run's.
+             const auto* pointerRead = llvm::dyn_cast<llvm::LoadInst>(&read);
+             if (settled != nullptr && !settled->has_value() && global != nullptr && !runsOnce &&
+-                globals != nullptr && globals->runningOneAtATime == &home && !returnsTwice &&
++                globals != nullptr && globals->runningOneAtATime != nullptr && !returnsTwice &&
+                 pointerRead != nullptr && pointerRead->getType()->isPointerTy() &&
+                 global->hasDefinitiveInitializer())
+             {

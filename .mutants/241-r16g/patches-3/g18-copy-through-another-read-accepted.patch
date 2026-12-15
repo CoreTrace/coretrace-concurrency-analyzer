@@ -1,0 +1,11 @@
+--- a/src/internal/analysis/task_concurrency_analyzer.cpp
++++ b/src/internal/analysis/task_concurrency_analyzer.cpp
+@@ -2403,7 +2403,7 @@
+                                            : nullptr;
+                     if (copy == nullptr || !copy->isSimple() ||
+                         !dominators.dominates(creation, copy) ||
+-                        settledPlace(*copy->getPointerOperand()) != filled)
++                        (false && settledPlace(*copy->getPointerOperand()) != filled))
+                         return false;
+                 }
+                 const OwnHandleRewrite rewrite = rewriteOf(spawn, *creation, &withinRun);

@@ -1,0 +1,15 @@
+--- a/src/internal/analysis/thread_completion_analysis.cpp
++++ b/src/internal/analysis/thread_completion_analysis.cpp
+@@ -887,10 +887,8 @@
+                                 pointerRead->getType(), at, layout)
+                           : nullptr;
+                 const Left initially = initial != nullptr ? identified(*initial) : std::nullopt;
+-                if (initially.has_value() && initially->first != nullptr &&
+-                    llvm::find(values, *initially) == values.end())
+-                    values.push_back(*initially);
+-                if (initially.has_value() && !values.empty())
++                (void)initially;
++                if (known && !values.empty())
+                     *settled = std::move(values);
+             }
+             const auto held = ownAt.find(slot);
