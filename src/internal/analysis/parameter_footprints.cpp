@@ -731,6 +731,10 @@ namespace ctrace::concurrency::internal::analysis
                         builder.handOn();
                     continue;
                 }
+                // Thread identifiers compared name threads, as a handle joined by value does, and
+                // nothing of the object.
+                if (classifier_.comparesThreadIdentifiers(*call))
+                    continue;
 
                 const llvm::Function* callee = classifier_.directCallee(*call);
                 if (callee != nullptr && !callee->isDeclaration() &&

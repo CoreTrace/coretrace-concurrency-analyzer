@@ -6775,6 +6775,9 @@ namespace ctrace::concurrency::internal::analysis
                         return operand == 0 && &call != &creation_;
                     return true;
                 }
+                // Thread identifiers compared name threads, as a joined handle does.
+                if (footprints_.classifier().comparesThreadIdentifiers(call))
+                    return false;
                 const llvm::Function* callee = footprints_.classifier().directCallee(call);
                 if (callee != nullptr && !callee->isDeclaration() && !callee->isInterposable() &&
                     operand < callee->arg_size())
