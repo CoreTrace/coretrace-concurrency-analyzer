@@ -7722,6 +7722,10 @@ attributes #0 = { returns_twice }
              .intent = "a function run two helpers deep, in a loop, joins each run's writer",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_run_three_times_joining_a_copy_of_its_writer_race.c",
+             .intent = "three runs join a copy of the writer's handle taken after the creation",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
              .intent = "the creator assigning the handle through what a call handed the published "
                        "pointer returns",
