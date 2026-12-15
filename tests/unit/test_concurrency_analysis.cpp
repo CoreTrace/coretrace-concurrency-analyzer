@@ -7718,6 +7718,10 @@ attributes #0 = { returns_twice }
              .intent = "a function run three times through a helper joins each run's writer",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_run_two_helpers_deep_in_a_loop_race.c",
+             .intent = "a function run two helpers deep, in a loop, joins each run's writer",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
              .intent = "the creator assigning the handle through what a call handed the published "
                        "pointer returns",
