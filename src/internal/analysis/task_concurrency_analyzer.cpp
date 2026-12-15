@@ -1477,9 +1477,11 @@ namespace ctrace::concurrency::internal::analysis
                     handleKept ? std::optional(spawn.handleGroupId) : spawnHandle(function, spawn);
                 if (handle.has_value())
                     kills.byHandle = joinsOf(function, *handle);
-                else if (!mayReplaceHandle(spawn))
+                else if (!mayReplaceHandle(spawn) || keepsHandleWithinRun(spawn))
                 {
-                    // In place, a join ends the thread as long as its storage holds no other.
+                    // In place, a join ends the thread as long as its storage holds no other, or
+                    // reads, in every run, the storage the creation fills, which only the
+                    // creation writes then.
                     for (const JoinSite& join : sitesOf(function).joins)
                     {
                         if (join.handleGroupId == spawn.handleGroupId && join.success.has_value())
@@ -2336,6 +2338,78 @@ namespace ctrace::concurrency::internal::analysis
                 return mayRewriteOwnHandle(spawn) || othersMayReplaceHandle(spawn);
             }
 
+            /// Whether every join of the handle `spawn` fills, in the function starting it, waits
+            /// for the thread it starts, though that thread may replace its handle in some run:
+            /// the function reaches the handle through a pointer it reads from a static global's
+            /// field and rewrites from one run to the next (#241). Its runs follow one another, as
+            /// `runsOneAtATime` holds, and each read the handle's address and the joins' copies go
+            /// through settles there for the rest of the run, as `fieldRead` judges it: no write
+            /// of the field follows any of them, so all find the same pointer, and each copy,
+            /// which the creation comes before, reads the storage the creation fills. Neither the
+            /// thread, in any of the objects the field may lead to, as `ownHandleRewriteBy` judges
+            /// them all, nor another thread, as `othersMayReplaceHandle` tells, may write that
+            /// storage, nor another start, as the function makes none, in place or through a
+            /// call. A store of something else than a thread into the storage goes unjudged, as
+            /// for any handle.
+            [[nodiscard]] bool keepsHandleWithinRun(const SpawnSite& spawn) const
+            {
+                const auto* creation = llvm::dyn_cast<llvm::CallBase>(spawn.instruction);
+                if (creation == nullptr || creation->arg_empty() ||
+                    classifier_.classify(*creation) != CallKind::PThreadCreate ||
+                    !isNameableHandle(spawn.handleGroupId))
+                    return false;
+                const llvm::Function& function = *creation->getFunction();
+                if (!runsOneAtATime(function) || !startsOnly(function, spawn) ||
+                    othersMayReplaceHandle(spawn))
+                    return false;
+                GlobalAddressKeeping withinRun = globals_;
+                withinRun.runningOneAtATime = &function;
+                const llvm::DataLayout& layout = function.getParent()->getDataLayout();
+                // The field a handle's address is read from, with the distance past the pointer
+                // read, when that read settles for the rest of the run.
+                const auto settledPlace = [&](const llvm::Value& address)
+                    -> std::optional<std::tuple<const llvm::Value*, std::int64_t, std::int64_t>>
+                {
+                    const auto handle = constantOffsetFrom(address, 0, layout);
+                    const auto* read = handle.has_value()
+                                           ? llvm::dyn_cast<llvm::LoadInst>(handle->first)
+                                           : nullptr;
+                    if (read == nullptr || !read->isSimple())
+                        return std::nullopt;
+                    const auto field = constantOffsetFrom(*read->getPointerOperand(), 0, layout);
+                    const auto* global = field.has_value()
+                                             ? llvm::dyn_cast<llvm::GlobalVariable>(field->first)
+                                             : nullptr;
+                    if (global == nullptr ||
+                        !fieldRead(*global, field->second, layout.getTypeStoreSize(read->getType()),
+                                   *read, footprints_, &withinRun)
+                             .settled.has_value())
+                        return std::nullopt;
+                    return std::tuple{field->first, field->second, handle->second};
+                };
+                const auto filled = settledPlace(*creation->getArgOperand(0));
+                if (!filled.has_value())
+                    return false;
+                const llvm::DominatorTree& dominators = analyses_.getDominatorTree(function);
+                for (const JoinSite& join : sitesOf(function).joins)
+                {
+                    if (join.handleGroupId != spawn.handleGroupId || !join.success.has_value())
+                        continue;
+                    const auto* waits = llvm::dyn_cast<llvm::CallBase>(join.instruction);
+                    const auto* copy = waits != nullptr && waits->arg_size() != 0 &&
+                                               classifier_.classify(*waits) == CallKind::PThreadJoin
+                                           ? llvm::dyn_cast_or_null<llvm::LoadInst>(
+                                                 keptInLocals(*waits->getArgOperand(0)))
+                                           : nullptr;
+                    if (copy == nullptr || !copy->isSimple() ||
+                        !dominators.dominates(creation, copy) ||
+                        settledPlace(*copy->getPointerOperand()) != filled)
+                        return false;
+                }
+                const OwnHandleRewrite rewrite = rewriteOf(spawn, *creation, &withinRun);
+                return !rewrite.always && !someCallMakesAlias(function, rewrite.ifCallersAlias, 0);
+            }
+
             /// Whether a thread other than those `spawn` starts may write the bytes of their
             /// handle, once the thread `spawn` starts publishes a pointer in the object it is
             /// handed, as `ParameterFootprint::publishes` tells: whoever follows that copy may
@@ -2416,6 +2490,37 @@ namespace ctrace::concurrency::internal::analysis
                     return false;
                 // Taken from this unit alone: a unit of the project not yet known may call it.
                 judgedFromTheirCalls_.insert(&function);
+                return true;
+            }
+
+            /// Whether no run of `function` may overlap another: every chain of calls running it
+            /// starts at the program's entry, which runs once, through functions local to the unit,
+            /// none started as a thread nor called otherwise than in sight, and none passes through
+            /// `function` itself. Its runs then follow one another in the entry's thread, none
+            /// within another (#241).
+            [[nodiscard]] bool runsOneAtATime(const llvm::Function& function) const
+            {
+                std::vector<const llvm::Function*> pending{&function};
+                std::set<const llvm::Function*> seen{&function};
+                while (!pending.empty())
+                {
+                    const llvm::Function* current = pending.back();
+                    pending.pop_back();
+                    if (current != &function && runsOnce(*current))
+                        continue;
+                    const std::optional<std::vector<CallInto>> calls =
+                        current->hasLocalLinkage() ? callsIntoInSight(*current) : std::nullopt;
+                    if (!calls.has_value() || calls->empty())
+                        return false;
+                    for (const CallInto& into : *calls)
+                    {
+                        const llvm::Function* caller = into.call->getFunction();
+                        if (into.startsThread || caller == &function)
+                            return false;
+                        if (seen.insert(caller).second)
+                            pending.push_back(caller);
+                    }
+                }
                 return true;
             }
 
@@ -2962,6 +3067,26 @@ namespace ctrace::concurrency::internal::analysis
                     }
                 }
                 return sites;
+            }
+
+            /// Whether `spawn` is the only start `function` makes, in place or through a call, and
+            /// the function moves no thread into storage: no other thread comes to fill a handle
+            /// while it runs.
+            [[nodiscard]] bool startsOnly(const llvm::Function& function,
+                                          const SpawnSite& spawn) const
+            {
+                const FunctionLifecycleSites& sites = sitesOf(function);
+                if (sites.spawns.size() != 1 ||
+                    sites.spawns.front().instruction != spawn.instruction ||
+                    !sites.adoptions.empty())
+                    return false;
+                const std::vector<const DirectCallSite*>& calls = functions_.at(&function).calls;
+                return std::none_of(calls.begin(), calls.end(),
+                                    [&](const DirectCallSite* site)
+                                    {
+                                        return !isSpawn(function, *site->call) &&
+                                               !summaryOf(*site).started.empty();
+                                    });
             }
 
             /// Whether `handle` may be filled more than once in a run of `function`, in place or
