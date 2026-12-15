@@ -66,6 +66,19 @@ namespace ctrace::concurrency::internal::analysis
         /// it fills or passes by value, a lock `locks` places or the attributes it starts a thread
         /// with, a function that may keep its address, or an escape.
         bool handedOn = false;
+        /// Where the function puts back in the object a pointer it read out of what the object
+        /// leads to, anywhere in it with `publishedAnywhere`. That hands the object on to no one
+        /// who could not read it already, but leaves one more copy where whoever reaches the
+        /// object may read it: one who follows it there may write anything it leads to, the
+        /// object included.
+        std::vector<Range> publishedAt;
+        bool publishedAnywhere = false;
+
+        /// Whether the function puts such a pointer back in the object anywhere.
+        [[nodiscard]] bool publishes() const noexcept
+        {
+            return publishedAnywhere || !publishedAt.empty();
+        }
     };
 
     /// Footprints of the functions a module defines, computed on demand and kept for the module.
@@ -78,6 +91,12 @@ namespace ctrace::concurrency::internal::analysis
         /// Footprint of the definition `function` on its parameter `argumentIndex`. A parameter
         /// reached again while its own footprint is being computed may do anything.
         [[nodiscard]] ParameterFootprint of(const llvm::Function& function, unsigned argumentIndex);
+
+        /// The classifier the footprints read calls with.
+        [[nodiscard]] const ConcurrencySymbolClassifier& classifier() const noexcept
+        {
+            return classifier_;
+        }
 
       private:
         [[nodiscard]] ParameterFootprint compute(const llvm::Function& function,

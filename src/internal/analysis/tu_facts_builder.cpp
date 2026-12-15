@@ -348,6 +348,43 @@ namespace ctrace::concurrency::internal::analysis
             return parseLifecycleArgumentBinding(fact.functionId, fact.handleGroupId);
         }
 
+        /// The handle group, as the function making `call` names it, of the spawn whose thread's
+        /// identifier the call returns: the group the spawn fills, carried up through each call
+        /// between them as lifecycle facts are, a parameter's group becoming what the call
+        /// passes there. Nothing when a step is not known.
+        std::optional<std::string> returnedIdentifierGroup(
+            const llvm::CallBase& call,
+            const std::unordered_map<const llvm::Function*, const llvm::Instruction*>& origins,
+            const ConcurrencySymbolClassifier& classifier, unsigned depth = 0)
+        {
+            // ponytail: fixed depth, as the task analysis follows callers for aliases.
+            constexpr unsigned kMaxFrames = 8;
+            const llvm::Function* callee = classifier.directCallee(call);
+            const auto origin = callee != nullptr ? origins.find(callee) : origins.end();
+            const auto* inner =
+                origin != origins.end() ? llvm::dyn_cast<llvm::CallBase>(origin->second) : nullptr;
+            if (inner == nullptr || depth >= kMaxFrames)
+                return std::nullopt;
+            const std::optional<std::string> group =
+                classifier.classify(*inner) == CallKind::PThreadCreate
+                    ? (inner->arg_empty() ? std::nullopt
+                                          : canonicalStorageGroupId(*inner->getArgOperand(0)))
+                    : returnedIdentifierGroup(*inner, origins, classifier, depth + 1);
+            if (!group.has_value())
+                return std::nullopt;
+            const std::optional<LifecycleArgumentBinding> binding =
+                parseLifecycleArgumentBinding(functionId(*callee), *group);
+            if (!binding.has_value())
+                return group;
+            if (binding->argumentIndex >= call.arg_size())
+                return std::nullopt;
+            const std::optional<std::string> passed =
+                canonicalStorageGroupId(*call.getArgOperand(binding->argumentIndex));
+            if (!passed.has_value())
+                return std::nullopt;
+            return *passed + binding->suffix;
+        }
+
         bool shouldRemapLifecycleLocation(const SourceLocation& location,
                                           const SourceLocation& callsite)
         {
@@ -1137,7 +1174,7 @@ namespace ctrace::concurrency::internal::analysis
     } // namespace
 
     TUFacts TUFactsBuilder::build(const llvm::Module& module, const FactSelection& selection,
-                                  const ProgramSymbolIndex* program) const
+                                  const ProgramSymbolIndex* program, std::size_t unit) const
     {
         const ConcurrencySymbolClassifier classifier;
         // One set of LLVM function analyses for this unit, shared by every collector below.
@@ -1307,7 +1344,7 @@ namespace ctrace::concurrency::internal::analysis
         if (selection.taskConcurrency())
         {
             taskConcurrency = TaskConcurrencyAnalyzer(classifier, analyses)
-                                  .analyze(module, directCallSites, completions, crossTU);
+                                  .analyze(module, directCallSites, completions, program, unit);
         }
 
         TUFacts facts;
@@ -1323,6 +1360,17 @@ namespace ctrace::concurrency::internal::analysis
             }
         }
         facts.sequencedEntryPairs = taskConcurrency.sequencedEntryPairs;
+        facts.callArgumentAliasing = std::move(taskConcurrency.callArgumentAliasing);
+        facts.functionsCalledUnseen = std::move(taskConcurrency.functionsCalledUnseen);
+        facts.functionsJudgedFromTheirCalls =
+            std::move(taskConcurrency.functionsJudgedFromTheirCalls);
+        facts.globalsWithKeptAddress = std::move(taskConcurrency.globalsWithKeptAddress);
+        facts.globalsJudgedNotKept = std::move(taskConcurrency.globalsJudgedNotKept);
+        facts.writesAsideByFunction = std::move(taskConcurrency.writesAsideByFunction);
+        facts.functionsTakenForUnknownCode =
+            std::move(taskConcurrency.functionsTakenForUnknownCode);
+        facts.initialThreadCallsToOtherUnits =
+            std::move(taskConcurrency.initialThreadCallsToOtherUnits);
 
         // Replace the raw spawn-site count by the number of instances that can actually be alive at
         // once: two spawn sites on mutually exclusive branches, or a spawn/join pair repeated
@@ -1435,6 +1483,28 @@ namespace ctrace::concurrency::internal::analysis
                                          lifecycleFactsByFunction, std::move(propagated)) ||
                         lifecycleChanged;
                 }
+            }
+        }
+
+        // A join of the identifier a call returns waits for the thread the callee's spawn started:
+        // it counts in the group that spawn fills, as the joining function names it.
+        if (selection.threadLifecycles)
+        {
+            for (const auto& [join, call] : taskConcurrency.joinsOfReturnedIdentifiers)
+            {
+                const std::optional<std::string> group = returnedIdentifierGroup(
+                    *call, taskConcurrency.returnedIdentifierOrigins, classifier);
+                if (!group.has_value())
+                    continue;
+                addLifecycleFact(facts.threadLifecycles, lifecycleFactKeys,
+                                 lifecycleFactsByFunction,
+                                 ThreadLifecycleFact{
+                                     .handleKind = ThreadHandleKind::PThread,
+                                     .action = ThreadLifecycleAction::Join,
+                                     .handleGroupId = *group,
+                                     .functionId = functionId(*join->getFunction()),
+                                     .location = resolveSourceLocations(*join).userLocation,
+                                 });
             }
         }
 
@@ -1582,11 +1652,13 @@ namespace ctrace::concurrency::internal::analysis
                       });
         }
 
-        // Published so another unit's creation of the same global handle knows it is resolved.
+        // Published so another unit's creation of the same global handle knows it is resolved. A
+        // creation starting its thread detached resolves that thread alone.
         for (const ThreadLifecycleFact& fact : facts.threadLifecycles)
         {
-            const bool resolves = fact.action == ThreadLifecycleAction::Join ||
-                                  fact.action == ThreadLifecycleAction::Detach;
+            const bool resolves =
+                fact.action == ThreadLifecycleAction::Join ||
+                (fact.action == ThreadLifecycleAction::Detach && !fact.atCreation);
             if (resolves && globalOfStorageGroupId(module, fact.handleGroupId) != nullptr)
                 facts.resolvedGlobalHandleIds.insert(fact.handleGroupId);
         }

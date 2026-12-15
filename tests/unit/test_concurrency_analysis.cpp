@@ -5,13 +5,18 @@
 #include "internal/analysis/cross_tu/program_symbol_index.hpp"
 #include "internal/analysis/facts.hpp"
 #include "internal/analysis/held_member_analysis.hpp"
+#include "internal/analysis/ir_utils.hpp"
 #include "internal/analysis/parameter_footprints.hpp"
 #include "internal/analysis/thread_completion_analysis.hpp"
+#include "internal/ir_loader.hpp"
 #include "internal/diagnostics/diagnostic_catalog.hpp"
 
+#include <llvm/Analysis/LoopInfo.h>
+#include <llvm/Analysis/ValueTracking.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DataLayout.h>
 #include <llvm/IR/DerivedTypes.h>
+#include <llvm/IR/Dominators.h>
 #include <llvm/IR/InstIterator.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/LLVMContext.h>
@@ -836,6 +841,140 @@ namespace
         return passed;
     }
 
+    /// A thread handed the storage of its own handle through what its callers pass may replace the
+    /// handle there: a join of the handle then waits for another thread, and what follows the join
+    /// races with the first. Each fixture names its races: where the identifier saved under a gate
+    /// is joined, the read of the handle without the gate against the thread's write of it alone;
+    /// where the handles are swapped under a lock, the read past the join against the thread's
+    /// write of shared alone. A count would not tell one race from the other (#241).
+    bool testThreadsHandedTheirHandleStorageByTheirCallersOutliveTheJoin()
+    {
+        const std::vector<std::pair<std::string_view, std::vector<std::string>>> expectations = {
+            {"data_race_restart_hands_interior_pointer_to_handle_saved_id_race.c",
+             {"main:61 ~ replacing:39"}},
+            {"data_race_locked_restart_hands_interior_pointer_to_handle_race.c",
+             {"main:73 ~ replacing:46"}},
+            {"data_race_locked_global_handle_thread_handed_pointer_read_from_global_race.c",
+             {"main:58 ~ rewriting:37"}},
+            {"data_race_locked_handle_thread_handed_pointer_a_call_returns_race.c",
+             {"main:79 ~ rewriting:42"}},
+            {"data_race_locked_handle_in_global_object_through_local_pointer_race.c",
+             {"main:59 ~ rewriting:37"}},
+            {"data_race_locked_handle_caller_keeps_address_in_global_race.c",
+             {"main:79 ~ rewriting:43"}},
+            {"data_race_locked_handle_function_caller_calls_keeps_address_race.c",
+             {"main:84 ~ rewriting:43"}},
+            {"data_race_locked_handle_callee_keeps_address_before_creation_race.c",
+             {"main:79 ~ rewriting:43"}},
+            {"data_race_locked_handle_undefined_function_may_keep_address_race.c",
+             {"main:83 ~ rewriting:45"}},
+            {"data_race_locked_handle_address_in_local_written_twice_race.c",
+             {"main:80 ~ rewriting:42"}},
+            {"data_race_locked_handle_address_returned_by_function_race.c",
+             {"main:81 ~ rewriting:42"}},
+            {"data_race_locked_handle_through_field_pointer_thread_handed_it_race.c",
+             {"main:67 ~ rewriting:37"}},
+            {"data_race_locked_handle_through_field_pointer_other_field_same_object_race.c",
+             {"main:74 ~ rewriting:42"}},
+            {"data_race_locked_external_global_handle_address_read_from_memory_race.c",
+             {"main:61 ~ rewriting:38"}},
+            {"data_race_locked_global_handle_address_in_pointer_initializer_race.c",
+             {"main:61 ~ rewriting:37"}},
+            {"data_race_locked_static_helper_one_call_of_two_with_one_object_race.c",
+             {"main:65 ~ rewriting:37"}},
+            {"data_race_locked_helper_called_through_address_with_one_object_race.c",
+             {"rewriting:37 ~ work:54"}},
+            {"data_race_locked_function_called_through_global_pointer_with_one_object_race.c",
+             {"rewriting:38 ~ work:55"}},
+            {"data_race_locked_handle_read_in_parameter_thread_handed_global_pointer_race.c",
+             {"rewriting:39 ~ start:64"}},
+            {"data_race_locked_handle_global_read_twice_around_its_write_race.c",
+             {"rewriting_next:39 ~ start:61"}},
+            {"data_race_locked_handle_callee_writes_parameter_object_before_reading_it_race.c",
+             {"rewriting:38 ~ start:63"}},
+            {"data_race_locked_handle_caller_writes_parameter_object_before_the_call_race.c",
+             {"rewriting:38 ~ start:62"}},
+            {"data_race_locked_handle_weak_function_may_keep_address_race.c",
+             {"main:87 ~ rewriting:46"}},
+            {"data_race_locked_weak_thread_entry_may_be_replaced_race.c",
+             {"main:55 ~ rewriting:35"}},
+            {"data_race_external_function_joining_on_aliasing_parameters_saved_id_race.c",
+             {"rewriting:32 ~ work:44"}},
+            {"data_race_locked_external_function_joining_on_aliasing_parameters_race.c",
+             {"rewriting:38 ~ work:56"}},
+            {"data_race_external_restart_hands_aliasing_parameter_saved_id_race.c",
+             {"main:62 ~ rewriting:40"}},
+            {"data_race_locked_external_restart_hands_aliasing_parameter_race.c",
+             {"main:73 ~ rewriting:46"}},
+            {"data_race_function_address_in_unread_local_aliasing_parameters_saved_id_race.c",
+             {"rewriting:33 ~ work:45"}},
+            {"data_race_locked_function_address_in_unread_local_aliasing_parameters_race.c",
+             {"rewriting:39 ~ work:57"}},
+            {"data_race_function_starting_and_joining_on_aliasing_parameters_saved_id_race.c",
+             {"rewriting:32 ~ work:44"}},
+            {"data_race_locked_function_starting_and_joining_on_aliasing_parameters_race.c",
+             {"rewriting:38 ~ work:56"}},
+            {"data_race_global_handle_helper_hands_parameter_aliasing_it_saved_id_race.c",
+             {"main:52 ~ rewriting:33"}},
+            {"data_race_locked_global_handle_helper_hands_parameter_aliasing_it_race.c",
+             {"main:63 ~ rewriting:39"}},
+            {"data_race_handle_through_global_pointer_handed_to_thread_saved_id_race.c",
+             {"main:49 ~ rewriting:34"}},
+            {"data_race_locked_handle_through_global_pointer_handed_to_thread_race.c",
+             {"main:61 ~ rewriting:40"}},
+            {"data_race_handle_through_global_pointer_read_again_after_a_call_saved_id_race.c",
+             {"main:58 ~ rewriting:34"}},
+            {"data_race_locked_handle_through_global_pointer_read_again_after_a_call_race.c",
+             {"main:70 ~ rewriting:40"}},
+            {"data_race_heap_handle_through_global_pointer_handed_to_thread_saved_id_race.c",
+             {"main:51 ~ rewriting:35"}},
+            {"data_race_locked_heap_handle_through_global_pointer_handed_to_thread_race.c",
+             {"main:63 ~ rewriting:41"}},
+            {"data_race_helper_handed_handle_and_its_object_thread_rewrites_handle_saved_id_race.c",
+             {"main:53 ~ rewriting:33"}},
+            {"data_race_locked_helper_handed_handle_and_its_object_thread_rewrites_handle_race.c",
+             {"main:63 ~ rewriting:38"}},
+            {"data_race_helper_hands_thread_global_caller_passes_as_handle_object_saved_id_race.c",
+             {"main:52 ~ rewriting:33"}},
+            {"data_race_locked_helper_hands_thread_global_caller_passes_as_handle_object_race.c",
+             {"main:63 ~ rewriting:39"}},
+            {"data_race_helper_two_frames_down_handed_handle_and_its_object_saved_id_race.c",
+             {"main:59 ~ rewriting:33"}},
+            {"data_race_locked_helper_two_frames_down_handed_handle_and_its_object_race.c",
+             {"main:69 ~ rewriting:39"}},
+            {"data_race_restart_after_join_reads_pointer_joined_thread_rewrote_saved_id_race.c",
+             {"main:71 ~ rewriting:46"}},
+            {"data_race_locked_restart_after_join_reads_pointer_joined_thread_rewrote_race.c",
+             {"main:82 ~ rewriting:52"}},
+            {"data_race_restart_hands_thread_parameter_aliasing_handle_object_saved_id_race.c",
+             {"main:61 ~ rewriting:39"}},
+            {"data_race_locked_restart_hands_thread_parameter_aliasing_handle_object_race.c",
+             {"main:72 ~ rewriting:45"}},
+            {"data_race_restart_hands_thread_pointer_read_from_handle_object_saved_id_race.c",
+             {"main:63 ~ rewriting:40"}},
+            {"data_race_locked_restart_hands_thread_pointer_read_from_handle_object_race.c",
+             {"main:74 ~ rewriting:46"}},
+            {"data_race_restart_one_call_down_hands_aliasing_parameter_saved_id_race.c",
+             {"main:68 ~ rewriting:40"}},
+            {"data_race_locked_restart_one_call_down_hands_aliasing_parameter_race.c",
+             {"main:78 ~ rewriting:46"}},
+            {"data_race_restart_reads_pointer_an_unjoined_thread_rewrites_saved_id_race.c",
+             {"main:76 ~ rewriting:42", "meddler:52 ~ restart:60"}},
+            {"data_race_locked_restart_reads_pointer_an_unjoined_thread_rewrites_race.c",
+             {"main:87 ~ rewriting:48", "meddler:56 ~ restart:64"}},
+        };
+        bool passed = true;
+        for (const auto& [fixture, places] : expectations)
+        {
+            const std::optional<std::vector<std::string>> found = racingPlacesIn(fixture);
+            passed = assertTrue(found == places, std::string(fixture) +
+                                                     " should race where it says, and nowhere "
+                                                     "else") &&
+                     passed;
+        }
+        return passed;
+    }
+
     /// The resolver itself refuses a pointer-to-member adjusting `this`: the pair main reads in
     /// the base-adjustment control names std::thread::join with a non-zero adjustment, which it
     /// refuses, while the same pair with no adjustment names join. This tells a wrongly accepted
@@ -999,6 +1138,16 @@ namespace
             {"guards_start", true, "so is a guard handed to a helper locking inside it"},
             {"spinning_start", true, "a spinlock, whose type names no lock, is refused"},
             {"unrecognized_start", true, "an unrecognized call handed the lock is refused"},
+            {"escaping_start", true,
+             "a write beside the lock to a global whose address the unit hands out is refused"},
+            {"fielded_start", true, "so is one to a global whose field's address it hands out"},
+            {"stored_start", true, "so is one to a global whose address it stores"},
+            {"swapped_start", true, "so is one to a global whose address it swaps in atomically"},
+            {"offered_start", true, "so is one to a global whose address it offers in an exchange"},
+            {"read_start", false,
+             "a write to a global only accessed leaves a handle read from the parameter's object"},
+            {"passed_start", true, "so is one to a global whose address it hands to a call"},
+            {"named_start", true, "so is one to a global another unit may name"},
         };
         bool ok = true;
         for (const Case& expected : kCases)
@@ -1034,6 +1183,1781 @@ namespace
                             !written.all.readsAnything() && !written.unshown.writesAnything() &&
                             !written.handedOn,
                         "a value written under the lock is the only write, at its own place") &&
+             ok;
+        return ok;
+    }
+
+    /// Whether a thread is handed the storage of its own handle when the handle's object and the
+    /// pointer handed are two reads of one cell (#241). Two plain reads with nothing written
+    /// between them give one value: another thread writing the cell meanwhile would race. Two
+    /// atomic or volatile reads may give two, with no race, so the pointer handed may be the
+    /// handle's own address, which the thread then writes. No C or C++ source clang compiles reads
+    /// a pointer atomically, so the module is written by hand.
+    bool testTwoReadsOfOneCellAreOneObjectOnlyWhenPlain()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+target datalayout = "e-m:e-i64:64-n32:64-S128"
+%struct.Task = type { i32, i64, i64 }
+@current = internal global ptr null, align 8
+declare i32 @pthread_create(ptr, ptr, ptr, ptr)
+define internal ptr @valuing(ptr %task) {
+  store i32 1, ptr %task, align 8
+  ret ptr null
+}
+define void @plain_start() {
+  %task = load ptr, ptr @current, align 8
+  %handle = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 1
+  %handed = load ptr, ptr @current, align 8
+  %started = call i32 @pthread_create(ptr %handle, ptr null, ptr @valuing, ptr %handed)
+  ret void
+}
+define void @atomic_start() {
+  %task = load atomic ptr, ptr @current seq_cst, align 8
+  %handle = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 1
+  %handed = load atomic ptr, ptr @current seq_cst, align 8
+  %started = call i32 @pthread_create(ptr %handle, ptr null, ptr @valuing, ptr %handed)
+  ret void
+}
+define void @relaxed_start() {
+  %task = load atomic ptr, ptr @current monotonic, align 8
+  %handle = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 1
+  %handed = load atomic ptr, ptr @current monotonic, align 8
+  %started = call i32 @pthread_create(ptr %handle, ptr null, ptr @valuing, ptr %handed)
+  ret void
+}
+define void @volatile_start() {
+  %task = load volatile ptr, ptr @current, align 8
+  %handle = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 1
+  %handed = load volatile ptr, ptr @current, align 8
+  %started = call i32 @pthread_create(ptr %handle, ptr null, ptr @valuing, ptr %handed)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of two reads parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        const auto mayReplace = [&](llvm::StringRef start) -> std::optional<bool>
+        {
+            const llvm::Function* function = module->getFunction(start);
+            if (function == nullptr)
+                return std::nullopt;
+            for (const llvm::Instruction& instruction : llvm::instructions(*function))
+            {
+                const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+                if (call != nullptr &&
+                    classifier.classify(*call) == analysis::CallKind::PThreadCreate)
+                {
+                    const analysis::OwnHandleRewrite rewrite =
+                        analysis::ownHandleRewriteBy(*call, analysis::CallKind::PThreadCreate,
+                                                     analysis::entryNamedBy(*call), footprints);
+                    return rewrite.always || !rewrite.ifCallersAlias.empty();
+                }
+            }
+            return std::nullopt;
+        };
+
+        bool ok = assertTrue(mayReplace("plain_start") == std::optional<bool>(false),
+                             "two plain reads of one cell are one object, written past the handle");
+        ok = assertTrue(mayReplace("atomic_start") == std::optional<bool>(true),
+                        "two atomic reads of one cell may give the handle's own address") &&
+             ok;
+        ok = assertTrue(mayReplace("relaxed_start") == std::optional<bool>(true),
+                        "so may two relaxed ones") &&
+             ok;
+        ok = assertTrue(mayReplace("volatile_start") == std::optional<bool>(true),
+                        "so may two volatile ones") &&
+             ok;
+        return ok;
+    }
+
+    /// The proof that a static task's self field holds the task's own address, asked directly:
+    /// a function that may run again finds in the field, before its own store, the address an
+    /// earlier run left there, and a write through that copy is a write of the field (#241).
+    bool testOwnAddressOfAStaticTaskCountsWhatAnEarlierRunLeft()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@redirected = internal global %struct.Task zeroinitializer
+@kept = internal global %struct.Task zeroinitializer
+@other = internal global %struct.Task zeroinitializer
+
+define void @redirecting() {
+  %previous = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @redirected, i32 0, i32 2)
+  store ptr @redirected, ptr getelementptr inbounds (%struct.Task, ptr @redirected, i32 0, i32 2)
+  %field = getelementptr inbounds %struct.Task, ptr %previous, i32 0, i32 2
+  store ptr @other, ptr %field
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @redirected, i32 0, i32 2)
+  ret void
+}
+
+define i1 @keeping() {
+  %previous = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @kept, i32 0, i32 2)
+  %none = icmp eq ptr %previous, null
+  store ptr @kept, ptr getelementptr inbounds (%struct.Task, ptr @kept, i32 0, i32 2)
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @kept, i32 0, i32 2)
+  ret i1 %none
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr,
+                        "the module of two static tasks parses: " + error.message))
+            return false;
+
+        // The read asked about is the last load of each function.
+        const auto readIn = [&](llvm::StringRef name) -> const llvm::Instruction*
+        {
+            const llvm::Function* function = module->getFunction(name);
+            if (function == nullptr)
+                return nullptr;
+            const llvm::Instruction* read = nullptr;
+            for (const llvm::Instruction& instruction : llvm::instructions(*function))
+                if (llvm::isa<llvm::LoadInst>(instruction))
+                    read = &instruction;
+            return read;
+        };
+        const llvm::GlobalVariable* redirected =
+            module->getGlobalVariable("redirected", /*AllowInternal=*/true);
+        const llvm::GlobalVariable* kept =
+            module->getGlobalVariable("kept", /*AllowInternal=*/true);
+        const llvm::Instruction* redirectedRead = readIn("redirecting");
+        const llvm::Instruction* keptRead = readIn("keeping");
+        if (!assertTrue(redirected != nullptr && kept != nullptr && redirectedRead != nullptr &&
+                            keptRead != nullptr,
+                        "each function reads its task's self field"))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        constexpr std::int64_t kSelfField = 16;
+        constexpr std::uint64_t kPointerSize = 8;
+        bool ok = assertTrue(
+            !analysis::ownAddressRead(*redirected, kSelfField, kPointerSize, *redirectedRead,
+                                      footprints)
+                 .has_value(),
+            "a write through the copy an earlier run may have left in the field leaves it unknown");
+        ok = assertTrue(analysis::ownAddressRead(*kept, kSelfField, kPointerSize, *keptRead,
+                                                 footprints) == std::optional<std::int64_t>(0),
+                        "a copy only compared leaves the field holding the task's own address") &&
+             ok;
+        return ok;
+    }
+
+    /// What the own-address proof finds at the last read of a task's self field, 16 bytes into it,
+    /// in `function`: the task is the global named `global`, or the function's first alloca. Empty
+    /// when the module has no such read, so that a refusal is never taken for a missing case.
+    std::optional<std::optional<std::int64_t>> ownAddressAtLastRead(
+        const llvm::Module& module, llvm::StringRef function, llvm::StringRef global,
+        ctrace::concurrency::internal::analysis::ParameterFootprints& footprints,
+        const ctrace::concurrency::internal::analysis::GlobalAddressKeeping* globals = nullptr)
+    {
+        constexpr std::int64_t kSelfField = 16;
+        constexpr std::uint64_t kPointerSize = 8;
+        const llvm::Function* code = module.getFunction(function);
+        if (code == nullptr)
+            return std::nullopt;
+        const llvm::Value* task =
+            global.empty() ? nullptr : module.getGlobalVariable(global, /*AllowInternal=*/true);
+        const llvm::Instruction* read = nullptr;
+        for (const llvm::Instruction& instruction : llvm::instructions(*code))
+        {
+            if (task == nullptr && llvm::isa<llvm::AllocaInst>(instruction))
+                task = &instruction;
+            if (const auto* load = llvm::dyn_cast<llvm::LoadInst>(&instruction);
+                load != nullptr && task != nullptr &&
+                llvm::getUnderlyingObject(load->getPointerOperand()) == task)
+                read = load;
+        }
+        if (task == nullptr || read == nullptr)
+            return std::nullopt;
+        return ctrace::concurrency::internal::analysis::ownAddressRead(
+            *task, kSelfField, kPointerSize, *read, footprints, globals);
+    }
+
+    /// What the own-address proof takes for a store of the task's address (#241): only an address
+    /// computed from the task, stored through a pointer computed from it. A copy read back from the
+    /// field may hold another address on a path where no store of the task's own preceded it, and a
+    /// store of it, or through it, leaves the field unknown.
+    bool testOwnAddressIsKeptOnlyByStoresComputedFromTheTask()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+
+; C1, value side: a copy read back where the address is kept on one path only, stored back.
+define void @c1_storing_copy_back(i1 %keep) {
+entry:
+  %task = alloca %struct.Task
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr @other, ptr %self
+  br i1 %keep, label %own, label %join
+own:
+  store ptr %task, ptr %self
+  br label %join
+join:
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %self
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; C1, pointer side: the task's address stored through such a copy.
+define void @c1_storing_through_copy(i1 %keep) {
+entry:
+  %task = alloca %struct.Task
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr @other, ptr %self
+  br i1 %keep, label %own, label %join
+own:
+  store ptr %task, ptr %self
+  br label %join
+join:
+  %copy = load ptr, ptr %self
+  %field = getelementptr inbounds %struct.Task, ptr %copy, i32 0, i32 2
+  store ptr %task, ptr %field
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; C1, both sides: a copy stored through another copy, both read back where the address is kept
+; on one path only.
+define void @c1_both_copies(i1 %keep) {
+entry:
+  %task = alloca %struct.Task
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr @other, ptr %self
+  br i1 %keep, label %own, label %join
+own:
+  store ptr %task, ptr %self
+  br label %join
+join:
+  %copy = load ptr, ptr %self
+  %again = load ptr, ptr %self
+  %field = getelementptr inbounds %struct.Task, ptr %again, i32 0, i32 2
+  store ptr %copy, ptr %field
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; C1 control: unconditional store of the address, copy only compared.
+define i1 @c1_comparing_copy() {
+entry:
+  %task = alloca %struct.Task
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr @other, ptr %self
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  %none = icmp eq ptr %copy, null
+  %read = load ptr, ptr %self
+  ret i1 %none
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of tasks parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        using Held = std::optional<std::optional<std::int64_t>>;
+        const Held refused{std::optional<std::int64_t>{}};
+        const Held ownAddress{std::optional<std::int64_t>{0}};
+        bool ok = true;
+        ok = assertTrue(ownAddressAtLastRead(*module, "c1_storing_copy_back", "", footprints) ==
+                            refused,
+                        "a copy read back where the address is kept on one path only, stored back, "
+                        "leaves the field unknown") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "c1_storing_through_copy", "", footprints) ==
+                            refused,
+                        "the task's address stored through such a copy may land in another task") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "c1_both_copies", "", footprints) == refused,
+                        "a copy stored through another copy keeps nothing of the task's address") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "c1_comparing_copy", "", footprints) ==
+                            ownAddress,
+                        "a copy only compared leaves the field holding the task's own address") &&
+             ok;
+        return ok;
+    }
+
+    /// A copy of the task's address kept in a local slot whose address goes nowhere is followed through
+    /// the slot's reads (#241): read back and only compared, it leaves the field holding the task's own
+    /// address; read back and written through, stored back, handed on, or the slot reached otherwise or
+    /// read as an integer, it leaves the field unknown.
+    bool testOwnAddressFollowsCopiesKeptInLocalSlots()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+@before = internal global %struct.Task zeroinitializer
+@before_written = internal global %struct.Task zeroinitializer
+
+declare void @keep(ptr)
+declare void @use(ptr)
+
+; (b) a copy kept in a local slot, only compared.
+define i1 @b1_slot_only_compared() {
+entry:
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %slot
+  %again = load ptr, ptr %slot
+  %none = icmp eq ptr %again, null
+  %read = load ptr, ptr %self
+  ret i1 %none
+}
+
+; (b) a copy kept in a local slot, read back and written through.
+define void @b2_slot_written_through() {
+entry:
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %slot
+  %again = load ptr, ptr %slot
+  %field = getelementptr inbounds %struct.Task, ptr %again, i32 0, i32 2
+  store ptr @other, ptr %field
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; (b) a copy kept in a slot where the address is kept on one path only, stored back.
+define void @b3_slot_stored_back(i1 %keep) {
+entry:
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr @other, ptr %self
+  br i1 %keep, label %own, label %join
+own:
+  store ptr %task, ptr %self
+  br label %join
+join:
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %slot
+  %again = load ptr, ptr %slot
+  store ptr %again, ptr %self
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; (b) the slot's own address handed to a call: the copy may go anywhere.
+define i1 @b4_slot_address_handed_on() {
+entry:
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %slot
+  call void @keep(ptr %slot)
+  %again = load ptr, ptr %slot
+  %none = icmp eq ptr %again, null
+  %read = load ptr, ptr %self
+  ret i1 %none
+}
+
+; (b) the slot overwritten with another task's address, then written through.
+define void @b5_slot_overwritten_then_written() {
+entry:
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %slot
+  store ptr @other, ptr %slot
+  %again = load ptr, ptr %slot
+  %field = getelementptr inbounds %struct.Task, ptr %again, i32 0, i32 2
+  store ptr @other, ptr %field
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; (b) a static task's field read before the store into a slot, only compared (g10b).
+define i1 @b6_static_read_before_only_compared() {
+entry:
+  %slot = alloca ptr
+  %copy = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @before, i32 0, i32 2)
+  store ptr %copy, ptr %slot
+  store ptr @before, ptr getelementptr inbounds (%struct.Task, ptr @before, i32 0, i32 2)
+  %again = load ptr, ptr %slot
+  %none = icmp eq ptr %again, null
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @before, i32 0, i32 2)
+  ret i1 %none
+}
+
+; (b) the same, the copy read back from the slot and written through (g6 by a slot).
+define void @b7_static_read_before_written_through() {
+entry:
+  %slot = alloca ptr
+  %copy = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @before_written, i32 0, i32 2)
+  store ptr %copy, ptr %slot
+  store ptr @before_written, ptr getelementptr inbounds (%struct.Task, ptr @before_written, i32 0, i32 2)
+  %again = load ptr, ptr %slot
+  %field = getelementptr inbounds %struct.Task, ptr %again, i32 0, i32 2
+  store ptr @other, ptr %field
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @before_written, i32 0, i32 2)
+  ret void
+}
+
+; (b) a copy handed on from the slot to a call this unit has no code for.
+define void @b8_slot_copy_handed_to_call() {
+entry:
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %slot
+  %again = load ptr, ptr %slot
+  call void @use(ptr %again)
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; (b) the copy carried through a second slot, then written through.
+define void @b9_two_slots_written_through() {
+entry:
+  %task = alloca %struct.Task
+  %first = alloca ptr
+  %second = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %first
+  %again = load ptr, ptr %first
+  store ptr %again, ptr %second
+  %last = load ptr, ptr %second
+  %field = getelementptr inbounds %struct.Task, ptr %last, i32 0, i32 2
+  store ptr @other, ptr %field
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; (b) the slot read as an integer: the address taken apart.
+define i64 @b10_slot_read_as_integer() {
+entry:
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %slot
+  %bits = load i64, ptr %slot
+  %read = load ptr, ptr %self
+  ret i64 %bits
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of tasks parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        using Held = std::optional<std::optional<std::int64_t>>;
+        const Held refused{std::optional<std::int64_t>{}};
+        const Held ownAddress{std::optional<std::int64_t>{0}};
+        bool ok = true;
+        ok = assertTrue(ownAddressAtLastRead(*module, "b1_slot_only_compared", "", footprints) ==
+                            ownAddress,
+                        "a copy kept in a slot and only compared leaves the field holding the "
+                        "task's own address") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "b2_slot_written_through", "", footprints) ==
+                            refused,
+                        "a copy read back from a slot and written through writes the field") &&
+             ok;
+        ok = assertTrue(
+                 ownAddressAtLastRead(*module, "b3_slot_stored_back", "", footprints) == refused,
+                 "a copy read back from a slot and stored back keeps nothing of the address") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "b4_slot_address_handed_on", "",
+                                             footprints) == refused,
+                        "a slot whose address a call is handed may give the copy to anyone") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "b5_slot_overwritten_then_written", "",
+                                             footprints) == refused,
+                        "a slot overwritten and then written through may still write the field") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "b6_static_read_before_only_compared",
+                                             "before", footprints) == ownAddress,
+                        "a static task's field read into a slot before its address, only compared, "
+                        "leaves the field holding it") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "b7_static_read_before_written_through",
+                                             "before_written", footprints) == refused,
+                        "the same copy written through may be the address an earlier run left") &&
+             ok;
+        ok = assertTrue(
+                 ownAddressAtLastRead(*module, "b8_slot_copy_handed_to_call", "", footprints) ==
+                     refused,
+                 "a copy handed from a slot to a call without code here may be written through") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "b9_two_slots_written_through", "",
+                                             footprints) == refused,
+                        "a copy carried through two slots and written through writes the field") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "b10_slot_read_as_integer", "", footprints) ==
+                            refused,
+                        "a slot read as an integer takes the address apart") &&
+             ok;
+        return ok;
+    }
+
+    /// In the program's entry, when it runs once, a static task's field follows the order of that run
+    /// (#241): another address written first, the field and the whole task copied before the task's own
+    /// address, leave the field holding it; told nothing of the entry, the proof refuses, and another
+    /// address written after the task's own leaves the field unknown either way.
+    bool testOwnAddressOfAStaticTaskFollowsTheOrderOfAnEntryRunningOnce()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+@task = internal global %struct.Task zeroinitializer
+@late = internal global %struct.Task zeroinitializer
+
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+
+; (a) main writes another address first, copies the field and the whole task, then keeps its own
+; address: g10. With the entry running once, the copies come before every store of the address.
+; @late: the task's own address kept, then another address written after it, before the read.
+define i32 @main(i32 %argc) {
+entry:
+  %slot = alloca ptr
+  %snapshot = alloca %struct.Task
+  store ptr @other, ptr getelementptr inbounds (%struct.Task, ptr @task, i32 0, i32 2)
+  %copy = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @task, i32 0, i32 2)
+  store ptr %copy, ptr %slot
+  call void @llvm.memcpy.p0.p0.i64(ptr %snapshot, ptr @task, i64 24, i1 false)
+  store ptr @task, ptr getelementptr inbounds (%struct.Task, ptr @task, i32 0, i32 2)
+  %again = load ptr, ptr %slot
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @task, i32 0, i32 2)
+  store ptr @late, ptr getelementptr inbounds (%struct.Task, ptr @late, i32 0, i32 2)
+  store ptr @other, ptr getelementptr inbounds (%struct.Task, ptr @late, i32 0, i32 2)
+  %later = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @late, i32 0, i32 2)
+  ret i32 0
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of tasks parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        using Held = std::optional<std::optional<std::int64_t>>;
+        const Held refused{std::optional<std::int64_t>{}};
+        const Held ownAddress{std::optional<std::int64_t>{0}};
+        analysis::GlobalAddressKeeping once;
+        once.entryRunningOnce = module->getFunction("main");
+        bool ok = true;
+        ok = assertTrue(ownAddressAtLastRead(*module, "main", "task", footprints, &once) ==
+                            ownAddress,
+                        "copies taken before the address in an entry running once lead nowhere "
+                        "back to the task") &&
+             ok;
+        ok =
+            assertTrue(ownAddressAtLastRead(*module, "main", "task", footprints) == refused,
+                       "told nothing of the entry, a function that may run again keeps no order") &&
+            ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "main", "late", footprints, &once) == refused,
+                        "another address written after the task's own leaves the field unknown") &&
+             ok;
+        return ok;
+    }
+
+    /// What a read of a field finds once the field is settled (#241): every write leaves a known
+    /// pointer, one comes ahead of the read on every path and none may follow it. A field moved to
+    /// another task through a copy before the read holds the task or the other task; a write after the
+    /// read, a pointer of unknown origin, no write ahead of the read, or a static task in a function that
+    /// may run again leave nothing settled.
+    bool testFieldReadIsSettledOnlyWhenNoWriteMayFollow()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+@last = internal global %struct.Task zeroinitializer
+@written_once = internal global %struct.Task zeroinitializer
+
+; f1: the field pointed at the other task through a copy before the read, nothing after.
+define void @f1_moved_before_read() {
+  %task = alloca %struct.Task
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  %field = getelementptr inbounds %struct.Task, ptr %copy, i32 0, i32 2
+  store ptr @other, ptr %field
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; f2: the same, then the field written again after the read.
+define void @f2_moved_after_read() {
+  %task = alloca %struct.Task
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  %field = getelementptr inbounds %struct.Task, ptr %copy, i32 0, i32 2
+  store ptr @other, ptr %field
+  %read = load ptr, ptr %self
+  store ptr @last, ptr %self
+  ret void
+}
+
+; f3: a pointer of unknown origin written into the field.
+define void @f3_unknown_value(ptr %somewhere) {
+  %task = alloca %struct.Task
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  store ptr %somewhere, ptr %self
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; The only write of the field does not come ahead of the read on every path.
+define void @no_write_ahead(i1 %c) {
+entry:
+  %task = alloca %struct.Task
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  br i1 %c, label %write, label %join
+write:
+  store ptr @other, ptr %self
+  br label %join
+join:
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; A static task's field written once before the read, in a function that may run again.
+define void @static_written_once() {
+  store ptr @other, ptr getelementptr inbounds (%struct.Task, ptr @written_once, i32 0, i32 2)
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @written_once, i32 0, i32 2)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of tasks parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        // The pointers the last read of the task's self field may find, by object name, or nothing
+        // when the field is not settled there; the task is the global named, or the first alloca.
+        const auto settledAt = [&](llvm::StringRef name, llvm::StringRef global,
+                                   const analysis::GlobalAddressKeeping* globals)
+            -> std::optional<std::vector<std::string>>
+        {
+            const llvm::Function* function = module->getFunction(name);
+            const llvm::Value* task =
+                global.empty() ? nullptr
+                               : module->getGlobalVariable(global, /*AllowInternal=*/true);
+            const llvm::Instruction* read = nullptr;
+            for (const llvm::Instruction& instruction : llvm::instructions(*function))
+            {
+                if (task == nullptr && llvm::isa<llvm::AllocaInst>(instruction))
+                    task = &instruction;
+                if (const auto* load = llvm::dyn_cast<llvm::LoadInst>(&instruction);
+                    load != nullptr && llvm::getUnderlyingObject(load->getPointerOperand()) == task)
+                    read = load;
+            }
+            const analysis::FieldRead field =
+                analysis::fieldRead(*task, 16, 8, *read, footprints, globals);
+            if (!field.settled.has_value())
+                return std::nullopt;
+            std::vector<std::string> found;
+            for (const auto& [object, offset] : *field.settled)
+                found.push_back((object == task ? std::string("task") : object->getName().str()) +
+                                "+" + std::to_string(offset));
+            std::sort(found.begin(), found.end());
+            return found;
+        };
+        analysis::GlobalAddressKeeping once;
+        once.entryRunningOnce = module->getFunction("static_written_once");
+        using Found = std::optional<std::vector<std::string>>;
+        bool ok = assertTrue(settledAt("f1_moved_before_read", "", nullptr) ==
+                                 Found{std::vector<std::string>{"other+0", "task+0"}},
+                             "a field moved through a copy before the read holds the task or the "
+                             "other task");
+        ok = assertTrue(!settledAt("f2_moved_after_read", "", nullptr).has_value(),
+                        "a write that may follow the read leaves nothing settled") &&
+             ok;
+        ok = assertTrue(!settledAt("f3_unknown_value", "", nullptr).has_value(),
+                        "a pointer of unknown origin leaves nothing settled") &&
+             ok;
+        ok = assertTrue(!settledAt("no_write_ahead", "", nullptr).has_value(),
+                        "with no write ahead of the read on every path, nothing is settled") &&
+             ok;
+        ok = assertTrue(!settledAt("static_written_once", "written_once", nullptr).has_value(),
+                        "a static task's field in a function that may run again is not settled") &&
+             ok;
+        ok = assertTrue(settledAt("static_written_once", "written_once", &once) ==
+                            Found{std::vector<std::string>{"other+0"}},
+                        "the same field read in the entry running once is settled") &&
+             ok;
+        return ok;
+    }
+
+    /// The own-address proof refuses a global another unit may name (#241): its writes there are not
+    /// in sight, whatever this unit writes. The same keeping of the task's address in a global this unit
+    /// alone names leaves the field holding it.
+    bool testOwnAddressOfAGlobalOtherUnitsMayNameIsRefused()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@shared_task = global %struct.Task zeroinitializer
+@own_task = internal global %struct.Task zeroinitializer
+
+define void @keeping_shared() {
+  store ptr @shared_task, ptr getelementptr inbounds (%struct.Task, ptr @shared_task, i32 0, i32 2)
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @shared_task, i32 0, i32 2)
+  ret void
+}
+
+define void @keeping_own() {
+  store ptr @own_task, ptr getelementptr inbounds (%struct.Task, ptr @own_task, i32 0, i32 2)
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @own_task, i32 0, i32 2)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of tasks parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        using Held = std::optional<std::optional<std::int64_t>>;
+        const Held refused{std::optional<std::int64_t>{}};
+        const Held ownAddress{std::optional<std::int64_t>{0}};
+        bool ok = true;
+        ok = assertTrue(ownAddressAtLastRead(*module, "keeping_shared", "shared_task",
+                                             footprints) == refused,
+                        "a global another unit may name is refused") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "keeping_own", "own_task", footprints) ==
+                            ownAddress,
+                        "the same in a global this unit alone names holds the task's address") &&
+             ok;
+        return ok;
+    }
+
+    /// A slot holding the task's address or another task's, read back (#241): stored back into the
+    /// field, or the task's address stored through it, keeps nothing of the address, whichever store the
+    /// walk meets first.
+    bool testOwnAddressRefusesCopiesReadFromASlotHoldingEither()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+
+; m02: a slot holding the task's address or the other task's, read back and stored into the field.
+define void @k02_slot_maybe_stored_back(i1 %c) {
+entry:
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %slot
+  br i1 %c, label %elsewhere, label %join
+elsewhere:
+  store ptr @other, ptr %slot
+  br label %join
+join:
+  %r = load ptr, ptr %slot
+  store ptr %r, ptr %self
+  %read = load ptr, ptr %self
+  ret void
+}
+
+; m03: the task's address stored through such a slot's read, the slot filled in a block parsed last.
+define void @k03_address_stored_through_slot_read(i1 %c) {
+entry:
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  br label %fill
+use:
+  %r = load ptr, ptr %slot
+  %f = getelementptr inbounds %struct.Task, ptr %r, i32 0, i32 2
+  store ptr %task, ptr %f
+  %read = load ptr, ptr %self
+  ret void
+fill:
+  store ptr %task, ptr %slot
+  br i1 %c, label %elsewhere, label %use
+elsewhere:
+  store ptr @other, ptr %slot
+  br label %use
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of tasks parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        using Held = std::optional<std::optional<std::int64_t>>;
+        const Held refused{std::optional<std::int64_t>{}};
+        const Held ownAddress{std::optional<std::int64_t>{0}};
+        bool ok = true;
+        ok = assertTrue(ownAddressAtLastRead(*module, "k02_slot_maybe_stored_back", "",
+                                             footprints) == refused,
+                        "a read of a slot holding either address, stored back, keeps nothing") &&
+             ok;
+        ok = assertTrue(
+                 ownAddressAtLastRead(*module, "k03_address_stored_through_slot_read", "",
+                                      footprints) == refused,
+                 "the task's address stored through such a read may land in the other task") &&
+             ok;
+        (void)ownAddress;
+        return ok;
+    }
+
+    /// A slot read as an integer, handed to a function that turns it back into a pointer and writes
+    /// the field through it, leaves the field unknown (#241).
+    bool testOwnAddressRefusesASlotReadAsAnIntegerHandedOn()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+
+define internal void @rewrite_bits(i64 %bits) {
+  %p = inttoptr i64 %bits to ptr
+  %f = getelementptr inbounds %struct.Task, ptr %p, i32 0, i32 2
+  store ptr @other, ptr %f
+  ret void
+}
+
+; m06: the slot read as an integer and handed to a function writing through it.
+define void @k06_slot_bits_handed_on() {
+  %task = alloca %struct.Task
+  %slot = alloca ptr
+  %self = getelementptr inbounds %struct.Task, ptr %task, i32 0, i32 2
+  store ptr %task, ptr %self
+  %copy = load ptr, ptr %self
+  store ptr %copy, ptr %slot
+  %bits = load i64, ptr %slot
+  call void @rewrite_bits(i64 %bits)
+  %read = load ptr, ptr %self
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of tasks parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        using Held = std::optional<std::optional<std::int64_t>>;
+        const Held refused{std::optional<std::int64_t>{}};
+        const Held ownAddress{std::optional<std::int64_t>{0}};
+        bool ok = true;
+        ok = assertTrue(ownAddressAtLastRead(*module, "k06_slot_bits_handed_on", "", footprints) ==
+                            refused,
+                        "a slot read as an integer and handed on may write the field") &&
+             ok;
+        (void)ownAddress;
+        return ok;
+    }
+
+    /// The order of a run holds only in the entry running once (#241): another function, which may run
+    /// again, keeps none even told of that entry, and a helper writing the field leaves it unknown though
+    /// main runs once, wherever main stores the address, while main's own task keeps its address.
+    bool testOwnAddressKeepsOrderOnlyInTheEntryRunningOnce()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+@entry_task = internal global %struct.Task zeroinitializer
+@run_task = internal global %struct.Task zeroinitializer
+@helper_task = internal global %struct.Task zeroinitializer
+
+define i32 @main() {
+  store ptr @entry_task, ptr getelementptr inbounds (%struct.Task, ptr @entry_task, i32 0, i32 2)
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @entry_task, i32 0, i32 2)
+  store ptr @helper_task, ptr getelementptr inbounds (%struct.Task, ptr @helper_task, i32 0, i32 2)
+  call void @point_helper_task_elsewhere()
+  %helper_read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @helper_task, i32 0, i32 2)
+  ret i32 0
+}
+
+; m07: a function other than the entry, which may run again, reading a static task.
+define void @k07_run() {
+  %previous = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @run_task, i32 0, i32 2)
+  store ptr @run_task, ptr getelementptr inbounds (%struct.Task, ptr @run_task, i32 0, i32 2)
+  %field = getelementptr inbounds %struct.Task, ptr %previous, i32 0, i32 2
+  store ptr @other, ptr %field
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @run_task, i32 0, i32 2)
+  ret void
+}
+
+; m08: a helper writing the static task's field, main running once.
+define internal void @point_helper_task_elsewhere() {
+  store ptr @other, ptr getelementptr inbounds (%struct.Task, ptr @helper_task, i32 0, i32 2)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of tasks parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        using Held = std::optional<std::optional<std::int64_t>>;
+        const Held refused{std::optional<std::int64_t>{}};
+        const Held ownAddress{std::optional<std::int64_t>{0}};
+        analysis::GlobalAddressKeeping once;
+        once.entryRunningOnce = module->getFunction("main");
+        bool ok = true;
+        ok = assertTrue(ownAddressAtLastRead(*module, "k07_run", "run_task", footprints, &once) ==
+                            refused,
+                        "a function other than the entry keeps no order") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "main", "helper_task", footprints, &once) ==
+                            refused,
+                        "a helper writing the field leaves it unknown though main runs once") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*module, "main", "entry_task", footprints, &once) ==
+                            ownAddress,
+                        "main's own task keeps its address") &&
+             ok;
+
+        // The same stores past a branch, out of main's entry block.
+        constexpr std::string_view kBranchingModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+@entry_task = internal global %struct.Task zeroinitializer
+@helper_task = internal global %struct.Task zeroinitializer
+
+define i32 @main() {
+entry:
+  br label %body
+body:
+  store ptr @entry_task, ptr getelementptr inbounds (%struct.Task, ptr @entry_task, i32 0, i32 2)
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @entry_task, i32 0, i32 2)
+  store ptr @helper_task, ptr getelementptr inbounds (%struct.Task, ptr @helper_task, i32 0, i32 2)
+  call void @point_helper_task_elsewhere()
+  %helper_read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @helper_task, i32 0, i32 2)
+  ret i32 0
+}
+
+define internal void @point_helper_task_elsewhere() {
+  store ptr @other, ptr getelementptr inbounds (%struct.Task, ptr @helper_task, i32 0, i32 2)
+  ret void
+}
+)";
+        llvm::LLVMContext branchingContext;
+        const std::unique_ptr<llvm::Module> branching =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kBranchingModule,
+                                                                  branchingContext, error);
+        if (!assertTrue(branching != nullptr,
+                        "the module storing past a branch parses: " + error.message))
+            return false;
+        analysis::ParameterFootprints branchingFootprints(classifier, branching->getDataLayout());
+        analysis::GlobalAddressKeeping branchingOnce;
+        branchingOnce.entryRunningOnce = branching->getFunction("main");
+        ok = assertTrue(ownAddressAtLastRead(*branching, "main", "helper_task", branchingFootprints,
+                                             &branchingOnce) == refused,
+                        "a helper writing the field leaves it unknown wherever main stores the "
+                        "address") &&
+             ok;
+        ok = assertTrue(ownAddressAtLastRead(*branching, "main", "entry_task", branchingFootprints,
+                                             &branchingOnce) == ownAddress,
+                        "main's own task keeps its address past a branch") &&
+             ok;
+        return ok;
+    }
+
+    /// A function judged in its first run, which its caller proves no other run of precedes or
+    /// overlaps, keeps the order of that run for a static task (#241): what an earlier run would
+    /// leave in the field is not there yet. Another function writing the field, or a write of it
+    /// after the task's own address, still leaves it unknown, and the first run of one function
+    /// says nothing of another.
+    bool testOwnAddressOfAStaticTaskInTheFirstRunOfItsFunction()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+@first_task = internal global %struct.Task zeroinitializer
+@elsewhere_task = internal global %struct.Task zeroinitializer
+@after_task = internal global %struct.Task zeroinitializer
+
+define i32 @main() {
+  ret i32 0
+}
+
+; What an earlier run left in the field is read, the task's address stored, then the field the
+; earlier value leads to pointed elsewhere.
+define internal void @first_run() {
+  %previous = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @first_task, i32 0, i32 2)
+  store ptr @first_task, ptr getelementptr inbounds (%struct.Task, ptr @first_task, i32 0, i32 2)
+  %field = getelementptr inbounds %struct.Task, ptr %previous, i32 0, i32 2
+  store ptr @other, ptr %field
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @first_task, i32 0, i32 2)
+  ret void
+}
+
+; The task's address stored and read back, the field also written by another function.
+define internal void @elsewhere_run() {
+  store ptr @elsewhere_task, ptr getelementptr inbounds (%struct.Task, ptr @elsewhere_task, i32 0, i32 2)
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @elsewhere_task, i32 0, i32 2)
+  ret void
+}
+
+define internal void @point_elsewhere() {
+  store ptr @other, ptr getelementptr inbounds (%struct.Task, ptr @elsewhere_task, i32 0, i32 2)
+  ret void
+}
+
+; The field pointed elsewhere after the task's address is stored, in the same run.
+define internal void @after_run() {
+  store ptr @after_task, ptr getelementptr inbounds (%struct.Task, ptr @after_task, i32 0, i32 2)
+  store ptr @other, ptr getelementptr inbounds (%struct.Task, ptr @after_task, i32 0, i32 2)
+  %read = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @after_task, i32 0, i32 2)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of first runs parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        using Held = std::optional<std::optional<std::int64_t>>;
+        const Held refused{std::optional<std::int64_t>{}};
+        const Held ownAddress{std::optional<std::int64_t>{0}};
+        const auto judgedIn = [&](llvm::StringRef firstRun)
+        {
+            analysis::GlobalAddressKeeping globals;
+            globals.entryRunningOnce = module->getFunction("main");
+            globals.firstRunOf = firstRun.empty() ? nullptr : module->getFunction(firstRun);
+            return globals;
+        };
+        bool ok = true;
+        analysis::GlobalAddressKeeping globals = judgedIn("");
+        ok = assertTrue(ownAddressAtLastRead(*module, "first_run", "first_task", footprints,
+                                             &globals) == refused,
+                        "a function not proven to run first keeps no order on a static task") &&
+             ok;
+        globals = judgedIn("first_run");
+        ok = assertTrue(ownAddressAtLastRead(*module, "first_run", "first_task", footprints,
+                                             &globals) == ownAddress,
+                        "the first run of a function keeps its order on a static task") &&
+             ok;
+        globals = judgedIn("after_run");
+        ok = assertTrue(ownAddressAtLastRead(*module, "first_run", "first_task", footprints,
+                                             &globals) == refused,
+                        "the first run of another function keeps no order here") &&
+             ok;
+        globals = judgedIn("elsewhere_run");
+        ok = assertTrue(ownAddressAtLastRead(*module, "elsewhere_run", "elsewhere_task", footprints,
+                                             &globals) == refused,
+                        "a field another function writes stays unknown in the first run") &&
+             ok;
+        globals = judgedIn("after_run");
+        ok = assertTrue(ownAddressAtLastRead(*module, "after_run", "after_task", footprints,
+                                             &globals) == refused,
+                        "a field pointed elsewhere after the task's address stays unknown in the "
+                        "first run") &&
+             ok;
+        return ok;
+    }
+
+    /// The rounds a loop -O0 lowers from a local counter runs at most (#241): a counter stored a
+    /// constant on the way in and its sum with a positive step in the one latch, tested against a
+    /// constant, bounds them; a bound read from a parameter, a counter written in the body or whose
+    /// address goes elsewhere, a second latch, or a counter counting down bounds nothing.
+    bool testCountedRoundsOfLoopsLoweredFromALocalCounter()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+declare void @use(ptr)
+
+define void @two() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %cond
+cond:
+  %v = load i32, ptr %i
+  %c = icmp slt i32 %v, 2
+  br i1 %c, label %body, label %end
+body:
+  br label %inc
+inc:
+  %w = load i32, ptr %i
+  %n = add nsw i32 %w, 1
+  store i32 %n, ptr %i
+  br label %cond
+end:
+  ret void
+}
+
+define void @three() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %cond
+cond:
+  %v = load i32, ptr %i
+  %c = icmp slt i32 %v, 3
+  br i1 %c, label %body, label %end
+body:
+  br label %inc
+inc:
+  %w = load i32, ptr %i
+  %n = add nsw i32 %w, 1
+  store i32 %n, ptr %i
+  br label %cond
+end:
+  ret void
+}
+
+define void @inclusive() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %cond
+cond:
+  %v = load i32, ptr %i
+  %c = icmp sle i32 %v, 2
+  br i1 %c, label %body, label %end
+body:
+  br label %inc
+inc:
+  %w = load i32, ptr %i
+  %n = add nsw i32 %w, 1
+  store i32 %n, ptr %i
+  br label %cond
+end:
+  ret void
+}
+
+define void @unequal() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %cond
+cond:
+  %v = load i32, ptr %i
+  %c = icmp ne i32 %v, 2
+  br i1 %c, label %body, label %end
+body:
+  br label %inc
+inc:
+  %w = load i32, ptr %i
+  %n = add nsw i32 %w, 1
+  store i32 %n, ptr %i
+  br label %cond
+end:
+  ret void
+}
+
+define void @bound(i32 %limit) {
+entry:
+  %i = alloca i32
+  %n.addr = alloca i32
+  store i32 %limit, ptr %n.addr
+  store i32 0, ptr %i
+  br label %cond
+cond:
+  %v = load i32, ptr %i
+  %m = load i32, ptr %n.addr
+  %c = icmp slt i32 %v, %m
+  br i1 %c, label %body, label %end
+body:
+  br label %inc
+inc:
+  %w = load i32, ptr %i
+  %n = add nsw i32 %w, 1
+  store i32 %n, ptr %i
+  br label %cond
+end:
+  ret void
+}
+
+define void @written() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %cond
+cond:
+  %v = load i32, ptr %i
+  %c = icmp slt i32 %v, 2
+  br i1 %c, label %body, label %end
+body:
+  store i32 0, ptr %i
+  br label %inc
+inc:
+  %w = load i32, ptr %i
+  %n = add nsw i32 %w, 1
+  store i32 %n, ptr %i
+  br label %cond
+end:
+  ret void
+}
+
+define void @escaped() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %cond
+cond:
+  %v = load i32, ptr %i
+  %c = icmp slt i32 %v, 2
+  br i1 %c, label %body, label %end
+body:
+  call void @use(ptr %i)
+  br label %inc
+inc:
+  %w = load i32, ptr %i
+  %n = add nsw i32 %w, 1
+  store i32 %n, ptr %i
+  br label %cond
+end:
+  ret void
+}
+
+define void @two_latches(i1 %skip) {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %cond
+cond:
+  %v = load i32, ptr %i
+  %c = icmp slt i32 %v, 2
+  br i1 %c, label %body, label %end
+body:
+  br i1 %skip, label %cond, label %inc
+inc:
+  %w = load i32, ptr %i
+  %n = add nsw i32 %w, 1
+  store i32 %n, ptr %i
+  br label %cond
+end:
+  ret void
+}
+
+define void @countdown() {
+entry:
+  %i = alloca i32
+  store i32 2, ptr %i
+  br label %cond
+cond:
+  %v = load i32, ptr %i
+  %c = icmp sgt i32 %v, 0
+  br i1 %c, label %body, label %end
+body:
+  br label %inc
+inc:
+  %w = load i32, ptr %i
+  %n = add nsw i32 %w, -1
+  store i32 %n, ptr %i
+  br label %cond
+end:
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of loops parses: " + error.message))
+            return false;
+
+        const auto roundsOf = [&](llvm::StringRef name) -> std::optional<unsigned>
+        {
+            llvm::Function& function = *module->getFunction(name);
+            const llvm::DominatorTree dominators(function);
+            const llvm::LoopInfo loops(dominators);
+            return analysis::countedRounds(*loops.getTopLevelLoops().front(), dominators);
+        };
+        bool ok = true;
+        ok = assertTrue(roundsOf("two") == 2u, "a counter below 2 runs two rounds") && ok;
+        ok = assertTrue(roundsOf("three") == 3u, "a counter below 3 runs three rounds") && ok;
+        ok = assertTrue(roundsOf("inclusive") == 3u, "a counter up to 2 runs three rounds") && ok;
+        ok = assertTrue(roundsOf("unequal") == 2u, "a counter unequal to 2 runs two rounds") && ok;
+        ok = assertTrue(!roundsOf("bound").has_value(),
+                        "a bound a parameter gives bounds nothing") &&
+             ok;
+        ok = assertTrue(!roundsOf("written").has_value(),
+                        "a counter the body writes bounds nothing") &&
+             ok;
+        ok = assertTrue(!roundsOf("escaped").has_value(),
+                        "a counter whose address goes to a call bounds nothing") &&
+             ok;
+        ok = assertTrue(!roundsOf("two_latches").has_value(),
+                        "a loop with a second latch bounds nothing") &&
+             ok;
+        ok = assertTrue(!roundsOf("countdown").has_value(),
+                        "a counter counting down bounds nothing") &&
+             ok;
+        return ok;
+    }
+
+    /// What a read of a static task's field finds for the rest of a run of a function no run of
+    /// which overlaps another (#241): the function alone writes the field, each write leaving a
+    /// pointer to a global or none, and none may follow the read. The read then finds what one of
+    /// its runs left there last, or the initializer's pointer; a function not proven to run one
+    /// run at a time, a write that may follow the read, a local's address, a pointer of unknown
+    /// origin, a write by another function or a call returning twice leave nothing settled.
+    bool testFieldReadIsSettledForTheRestOfARun()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+@task = internal global %struct.Task zeroinitializer
+@initialized = internal global %struct.Task { i64 0, i64 0, ptr @other }
+@after = internal global %struct.Task zeroinitializer
+@local = internal global %struct.Task zeroinitializer
+@unknown = internal global %struct.Task zeroinitializer
+@elsewhere = internal global %struct.Task zeroinitializer
+@jumped = internal global %struct.Task zeroinitializer
+
+declare i32 @setjmp(ptr) returns_twice
+
+; What an earlier run left in the field is read, the task's address stored, then the field the
+; earlier value leads to pointed at the other task.
+define internal void @runs() {
+entry:
+  %previous = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @task, i32 0, i32 2)
+  store ptr @task, ptr getelementptr inbounds (%struct.Task, ptr @task, i32 0, i32 2)
+  %earlier = icmp ne ptr %previous, null
+  br i1 %earlier, label %redirect, label %read
+redirect:
+  %field = getelementptr inbounds %struct.Task, ptr %previous, i32 0, i32 2
+  store ptr @other, ptr %field
+  br label %read
+read:
+  %self = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @task, i32 0, i32 2)
+  ret void
+}
+
+; The field, which the initializer points at the other task, gets the task's address on one path.
+define internal void @initialized_runs(i1 %c) {
+entry:
+  br i1 %c, label %write, label %read
+write:
+  store ptr @initialized, ptr getelementptr inbounds (%struct.Task, ptr @initialized, i32 0, i32 2)
+  br label %read
+read:
+  %self = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @initialized, i32 0, i32 2)
+  ret void
+}
+
+; The field pointed at the other task after the read.
+define internal void @after_runs() {
+  store ptr @after, ptr getelementptr inbounds (%struct.Task, ptr @after, i32 0, i32 2)
+  %self = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @after, i32 0, i32 2)
+  store ptr @other, ptr getelementptr inbounds (%struct.Task, ptr @after, i32 0, i32 2)
+  ret void
+}
+
+; The task's address in the field, or on one path a local's.
+define internal void @local_runs(i1 %c) {
+entry:
+  %slot = alloca %struct.Task
+  store ptr @local, ptr getelementptr inbounds (%struct.Task, ptr @local, i32 0, i32 2)
+  br i1 %c, label %write, label %read
+write:
+  store ptr %slot, ptr getelementptr inbounds (%struct.Task, ptr @local, i32 0, i32 2)
+  br label %read
+read:
+  %self = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @local, i32 0, i32 2)
+  ret void
+}
+
+; The task's address in the field, or on one path a pointer of unknown origin.
+define internal void @unknown_runs(ptr %somewhere, i1 %c) {
+entry:
+  store ptr @unknown, ptr getelementptr inbounds (%struct.Task, ptr @unknown, i32 0, i32 2)
+  br i1 %c, label %write, label %read
+write:
+  store ptr %somewhere, ptr getelementptr inbounds (%struct.Task, ptr @unknown, i32 0, i32 2)
+  br label %read
+read:
+  %self = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @unknown, i32 0, i32 2)
+  ret void
+}
+
+; The task's address in the field, which another function points at the other task.
+define internal void @elsewhere_runs() {
+  store ptr @elsewhere, ptr getelementptr inbounds (%struct.Task, ptr @elsewhere, i32 0, i32 2)
+  %self = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @elsewhere, i32 0, i32 2)
+  ret void
+}
+
+define internal void @points_elsewhere() {
+  store ptr @other, ptr getelementptr inbounds (%struct.Task, ptr @elsewhere, i32 0, i32 2)
+  ret void
+}
+
+; The task's address in the field, then a call returning twice before the read.
+define internal void @jumped_runs(ptr %buffer) {
+  store ptr @jumped, ptr getelementptr inbounds (%struct.Task, ptr @jumped, i32 0, i32 2)
+  %again = call i32 @setjmp(ptr %buffer)
+  %self = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @jumped, i32 0, i32 2)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of runs parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        // The pointers the read named self in `name` may find in the task's self field, by object
+        // name, the task itself as "task", when `oneAtATime` is proven to run one run at a time;
+        // nothing when the field is not settled there.
+        const auto settledIn =
+            [&](llvm::StringRef name, llvm::StringRef task,
+                llvm::StringRef oneAtATime) -> std::optional<std::vector<std::string>>
+        {
+            const llvm::Function* function = module->getFunction(name);
+            const llvm::GlobalVariable* global =
+                module->getGlobalVariable(task, /*AllowInternal=*/true);
+            const llvm::Instruction* read = nullptr;
+            for (const llvm::Instruction& instruction : llvm::instructions(*function))
+                if (instruction.getName() == "self")
+                    read = &instruction;
+            analysis::GlobalAddressKeeping globals;
+            globals.runningOneAtATime =
+                oneAtATime.empty() ? nullptr : module->getFunction(oneAtATime);
+            const analysis::FieldRead field =
+                analysis::fieldRead(*global, 16, 8, *read, footprints, &globals);
+            if (!field.settled.has_value())
+                return std::nullopt;
+            std::vector<std::string> found;
+            for (const auto& [object, offset] : *field.settled)
+                found.push_back((object == global ? std::string("task") : object->getName().str()) +
+                                "+" + std::to_string(offset));
+            std::sort(found.begin(), found.end());
+            return found;
+        };
+        using Found = std::optional<std::vector<std::string>>;
+        const Found both{std::vector<std::string>{"other+0", "task+0"}};
+        bool ok = assertTrue(settledIn("runs", "task", "runs") == both,
+                             "a function running one run at a time finds the task or the other "
+                             "task, whichever run left it");
+        ok = assertTrue(!settledIn("runs", "task", "").has_value(),
+                        "the same read in a function not proven to run one run at a time is not "
+                        "settled") &&
+             ok;
+        ok = assertTrue(!settledIn("runs", "task", "initialized_runs").has_value(),
+                        "nor in one when another function is the one proven so") &&
+             ok;
+        ok = assertTrue(settledIn("initialized_runs", "initialized", "initialized_runs") == both,
+                        "the pointer the initializer puts in the field counts among those found") &&
+             ok;
+        ok = assertTrue(!settledIn("after_runs", "after", "after_runs").has_value(),
+                        "a write that may follow the read leaves nothing settled") &&
+             ok;
+        ok = assertTrue(
+                 !settledIn("local_runs", "local", "local_runs").has_value(),
+                 "a local's address, an earlier run's to a later one, leaves nothing settled") &&
+             ok;
+        ok = assertTrue(!settledIn("unknown_runs", "unknown", "unknown_runs").has_value(),
+                        "a pointer of unknown origin leaves nothing settled") &&
+             ok;
+        ok = assertTrue(!settledIn("elsewhere_runs", "elsewhere", "elsewhere_runs").has_value(),
+                        "a write by another function leaves nothing settled") &&
+             ok;
+        ok = assertTrue(!settledIn("jumped_runs", "jumped", "jumped_runs").has_value(),
+                        "a call returning twice leaves nothing settled") &&
+             ok;
+        return ok;
+    }
+
+    /// pthread_equal compares two thread identifiers, which name threads, even where the C library
+    /// makes them pointers, and designate no memory of the program's: a function handing its
+    /// parameter to it neither reads nor writes through it, nor hands it on. A function without a
+    /// body here, handed the same, may write past it.
+    bool testThreadIdentifiersComparedAreOnlyNamed()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+declare i32 @pthread_equal(ptr, ptr)
+declare i32 @compare_threads(ptr, ptr)
+
+define internal i32 @same(ptr %first, ptr %second) {
+  %equal = call i32 @pthread_equal(ptr %first, ptr %second)
+  ret i32 %equal
+}
+
+define internal i32 @unknown(ptr %first, ptr %second) {
+  %equal = call i32 @compare_threads(ptr %first, ptr %second)
+  ret i32 %equal
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr,
+                        "the module comparing identifiers parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        const auto firstCall = [&](llvm::StringRef name) -> const llvm::CallBase*
+        {
+            for (const llvm::Instruction& instruction :
+                 llvm::instructions(*module->getFunction(name)))
+                if (const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction))
+                    return call;
+            return nullptr;
+        };
+        bool ok = assertTrue(classifier.comparesThreadIdentifiers(*firstCall("same")),
+                             "pthread_equal compares thread identifiers");
+        ok = assertTrue(!classifier.comparesThreadIdentifiers(*firstCall("unknown")),
+                        "a function without a body here does not") &&
+             ok;
+        const analysis::ParameterFootprint compared =
+            footprints.of(*module->getFunction("same"), 0);
+        ok = assertTrue(!compared.all.readsAnything() && !compared.all.writesAnything() &&
+                            !compared.handedOn && !compared.publishes(),
+                        "a parameter handed to pthread_equal is neither read, written nor handed "
+                        "on") &&
+             ok;
+        const analysis::ParameterFootprint unknown =
+            footprints.of(*module->getFunction("unknown"), 0);
+        ok = assertTrue(unknown.all.writesAnything() || unknown.handedOn,
+                        "one handed to a function without a body here may be written past") &&
+             ok;
+        return ok;
+    }
+
+    /// The code running beside a thread that copied an identifier read out of its object back into
+    /// it writes no handle when it hands identifiers read out of that object to pthread_equal, even
+    /// where identifiers are pointers, the object's address kept where it can be read back. Handed
+    /// to a function without a body here, they may be written past, and the handle the object holds
+    /// with them.
+    bool testThreadIdentifiersComparedBesideAThreadAreNotWrittenPast()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { ptr, ptr, ptr, ptr }
+
+@compared = internal global %struct.Task zeroinitializer
+@unknown = internal global %struct.Task zeroinitializer
+
+declare i32 @pthread_create(ptr, ptr, ptr, ptr)
+declare i32 @pthread_equal(ptr, ptr)
+declare i32 @compare_threads(ptr, ptr)
+
+; The thread copies the spare identifier, read out of its object, into the object's last one.
+define internal ptr @writer(ptr %held) {
+  %spare = getelementptr inbounds %struct.Task, ptr %held, i32 0, i32 1
+  %identifier = load ptr, ptr %spare
+  %last = getelementptr inbounds %struct.Task, ptr %held, i32 0, i32 2
+  store ptr %identifier, ptr %last
+  ret ptr null
+}
+
+; The task keeps its own address, starts the writer on itself into its handle, then compares its
+; last and spare identifiers with pthread_equal.
+define void @compares() {
+  store ptr @compared, ptr getelementptr inbounds (%struct.Task, ptr @compared, i32 0, i32 3)
+  %started = call i32 @pthread_create(ptr @compared, ptr null, ptr @writer, ptr @compared)
+  %last = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @compared, i32 0, i32 2)
+  %spare = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @compared, i32 0, i32 1)
+  %equal = call i32 @pthread_equal(ptr %last, ptr %spare)
+  ret void
+}
+
+; The same, the identifiers compared by a function without a body here.
+define void @hands_unknown() {
+  store ptr @unknown, ptr getelementptr inbounds (%struct.Task, ptr @unknown, i32 0, i32 3)
+  %started = call i32 @pthread_create(ptr @unknown, ptr null, ptr @writer, ptr @unknown)
+  %last = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @unknown, i32 0, i32 2)
+  %spare = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @unknown, i32 0, i32 1)
+  %equal = call i32 @compare_threads(ptr %last, ptr %spare)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr,
+                        "the module of compared identifiers parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        const auto callsInto = [&](const llvm::Function& function)
+        { return analysis::callsIntoLocal(function, classifier); };
+        const auto never = [](const llvm::Instruction&) { return false; };
+        const auto writesPast = [&](llvm::StringRef name) -> std::optional<bool>
+        {
+            const llvm::Function* function = module->getFunction(name);
+            for (const llvm::Instruction& instruction : llvm::instructions(*function))
+            {
+                const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+                if (call != nullptr &&
+                    classifier.classify(*call) == analysis::CallKind::PThreadCreate)
+                    return analysis::writesPastReadOut(*call, {function}, callsInto, never,
+                                                       footprints)
+                        .always;
+            }
+            return std::nullopt;
+        };
+        bool ok = assertTrue(writesPast("compares") == std::optional<bool>(false),
+                             "identifiers read out of the object and compared with pthread_equal "
+                             "are not written past");
+        ok = assertTrue(writesPast("hands_unknown") == std::optional<bool>(true),
+                        "handed to a function without a body here, they may be") &&
+             ok;
+        return ok;
+    }
+
+    /// The order the publication walk relies on, asked of the internal predicate directly: a
+    /// write no path from the creation leads back to runs only before the thread starts, and may
+    /// be left out; one a loop brings back after the creation, though written above it, may not.
+    bool testWritesAroundACreationAreOrderedByItsPaths()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+declare i32 @pthread_create(ptr, ptr, ptr, ptr)
+
+define ptr @worker(ptr %argument) {
+  ret ptr null
+}
+
+define void @before(ptr %task, ptr %handle) {
+  store i32 1, ptr %task
+  %started = call i32 @pthread_create(ptr %handle, ptr null, ptr @worker, ptr %task)
+  ret void
+}
+
+define void @looping(ptr %task, ptr %handle, i32 %rounds) {
+entry:
+  br label %round
+round:
+  %count = phi i32 [ 0, %entry ], [ %next, %round ]
+  store i32 %count, ptr %task
+  %started = call i32 @pthread_create(ptr %handle, ptr null, ptr @worker, ptr %task)
+  %next = add i32 %count, 1
+  %again = icmp slt i32 %next, %rounds
+  br i1 %again, label %round, label %done
+done:
+  ret void
+}
+
+declare i32 @setjmp(ptr) #0
+
+define void @jumping(ptr %task, ptr %handle, ptr %env) {
+  %again = call i32 @setjmp(ptr %env)
+  store i32 1, ptr %task
+  %started = call i32 @pthread_create(ptr %handle, ptr null, ptr @worker, ptr %task)
+  ret void
+}
+
+attributes #0 = { returns_twice }
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of two writes parses: " + error.message))
+            return false;
+
+        const auto writtenOnlyBefore = [&](llvm::StringRef name) -> std::optional<bool>
+        {
+            llvm::Function* function = module->getFunction(name);
+            if (function == nullptr)
+                return std::nullopt;
+            const llvm::StoreInst* write = nullptr;
+            const llvm::CallBase* creation = nullptr;
+            for (const llvm::Instruction& instruction : llvm::instructions(*function))
+            {
+                if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(&instruction))
+                    write = store;
+                else if (const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction))
+                    creation = call;
+            }
+            if (write == nullptr || creation == nullptr)
+                return std::nullopt;
+            const llvm::DominatorTree dominators(*function);
+            const llvm::LoopInfo loops(dominators);
+            return analysis::runsOnlyBeforeCreation(*write, *creation, dominators, loops);
+        };
+
+        bool ok = assertTrue(writtenOnlyBefore("before") == std::optional<bool>(true),
+                             "a write no path from the creation leads back to runs only before it");
+        ok = assertTrue(writtenOnlyBefore("looping") == std::optional<bool>(false),
+                        "a write a loop brings back after the creation, though written above it, "
+                        "runs after it too") &&
+             ok;
+        ok = assertTrue(writtenOnlyBefore("jumping") == std::optional<bool>(false),
+                        "a write a call returning twice may bring back after the creation runs "
+                        "after it too") &&
              ok;
         return ok;
     }
@@ -3335,6 +5259,45 @@ namespace
                      "pthread_detached_attribute_no_missing_join.c",
              .intent = "PTHREAD_CREATE_DETACHED resolves the handle at creation"},
             {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_thread_detaching_itself_no_missing_join.c",
+             .intent = "a thread detaching itself resolves its handle"},
+            {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_thread_detaching_itself_through_helper_no_missing_join.c",
+             .intent = "a thread detaching itself through a helper it calls resolves its handle"},
+            {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_thread_detaching_saved_identifier_no_missing_join.c",
+             .intent = "a thread detaching its identifier kept in a local resolves its handle"},
+            {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_thread_detaching_itself_on_one_path_reports_missing_join.c",
+             .intent = "a thread detaching itself on one path only stays joinable on the other",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_thread_exiting_before_detaching_itself_reports_missing_join.c",
+             .intent = "a thread ending through pthread_exit before detaching itself ends joinable",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_thread_detaching_another_thread_reports_missing_join.c",
+             .intent = "a thread detaching another thread leaves its own handle unresolved",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_thread_detaching_identifier_it_overwrites_reports_missing_join.c",
+             .intent = "a thread overwriting its identifier before detaching it stays joinable",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_helper_detaching_caller_on_one_path_reports_missing_join.c",
+             .intent = "a helper detaching its caller on one path only leaves it joinable",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_thread_looping_for_ever_detaching_itself_on_one_path_reports_"
+                     "missing_join.c",
+             .intent = "a thread running for ever past its detach on one path stays joinable",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/missing-join/"
+                     "pthread_threads_entering_recursion_that_never_detaches_report_missing_"
+                     "join.c",
+             .intent = "a recursion weighed while it is worked out detaches no thread entering it",
+             .missingJoin = 2},
+            {.path = "tests/fixtures/concurrency/missing-join/"
                      "cpp_thread_vector_join_no_missing_join.cpp",
              .intent = "handles moved into a container are joined through it"},
             {.path = "tests/fixtures/concurrency/missing-join/"
@@ -5468,6 +7431,936 @@ namespace
              .intent = "nor one whose wait runs a predicate, no lock operation, replacing the handle",
              .dataRace = 3,
              .racingSymbol = "_ZL6shared"},
+            // --- ... and whatever its callers hand it (#241) ---
+            // Each shape twice, every thread joined once: joining the identifier saved under a gate,
+            // only the handle races; swapping the handles under a lock, only the read of shared
+            // past the join races.
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_external_function_joining_on_aliasing_parameters_saved_id_race.c",
+             .intent = "a function with external linkage starting and joining the thread on two "
+                       "parameters its only call makes one object: the saved identifier joined, "
+                       "only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_external_function_joining_on_aliasing_parameters_race.c",
+             .intent = "a function with external linkage starting and joining the thread on two "
+                       "parameters its only call makes one object: the handles swapped under the "
+                       "lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_external_restart_hands_aliasing_parameter_saved_id_race.c",
+             .intent = "a helper with external linkage restarting the thread on a parameter its "
+                       "only call makes the handle's object: the saved identifier joined, only "
+                       "the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_external_restart_hands_aliasing_parameter_race.c",
+             .intent = "a helper with external linkage restarting the thread on a parameter its "
+                       "only call makes the handle's object: the handles swapped under the lock, "
+                       "only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_address_in_unread_local_aliasing_parameters_saved_id_race.c",
+             .intent = "a function whose address a local never called through keeps, starting and "
+                       "joining the thread on one object: the saved identifier joined, only the "
+                       "handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_function_address_in_unread_local_aliasing_parameters_race.c",
+             .intent = "a function whose address a local never called through keeps, starting and "
+                       "joining the thread on one object: the handles swapped under the lock, "
+                       "only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_starting_and_joining_on_aliasing_parameters_saved_id_race.c",
+             .intent = "a function starting and joining the thread on two parameters its call "
+                       "makes one object: the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_function_starting_and_joining_on_aliasing_parameters_race.c",
+             .intent = "a function starting and joining the thread on two parameters its call "
+                       "makes one object: the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_handle_helper_hands_parameter_aliasing_it_saved_id_race.c",
+             .intent = "a global's handle, the thread handed a parameter the caller makes that "
+                       "global: the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_global_handle_helper_hands_parameter_aliasing_it_race.c",
+             .intent = "a global's handle, the thread handed a parameter the caller makes that "
+                       "global: the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_through_global_pointer_handed_to_thread_saved_id_race.c",
+             .intent = "a handle past a global pointer, the thread handed the pointer read again: "
+                       "the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_through_global_pointer_handed_to_thread_race.c",
+             .intent = "a handle past a global pointer, the thread handed the pointer read again: "
+                       "the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_through_global_pointer_read_again_after_a_call_saved_id_race.c",
+             .intent = "a handle past a global pointer, read again after a call that may change "
+                       "it: the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_through_global_pointer_read_again_after_a_call_race.c",
+             .intent = "a handle past a global pointer, read again after a call that may change "
+                       "it: the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_heap_handle_through_global_pointer_handed_to_thread_saved_id_race.c",
+             .intent = "a heap handle past a global pointer, the thread handed the pointer read "
+                       "again: the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_heap_handle_through_global_pointer_handed_to_thread_race.c",
+             .intent = "a heap handle past a global pointer, the thread handed the pointer read "
+                       "again: the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_handed_handle_and_its_object_thread_rewrites_handle_saved_id_race.c",
+             .intent = "a helper handed a handle and the object it lies in apart: the saved "
+                       "identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_helper_handed_handle_and_its_object_thread_rewrites_handle_race.c",
+             .intent = "a helper handed a handle and the object it lies in apart: the handles "
+                       "swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_hands_thread_global_caller_passes_as_handle_object_saved_id_race.c",
+             .intent = "a helper handing a global its caller passes as the handle's object: the "
+                       "saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_helper_hands_thread_global_caller_passes_as_handle_object_race.c",
+             .intent = "a helper handing a global its caller passes as the handle's object: the "
+                       "handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_two_frames_down_handed_handle_and_its_object_saved_id_race.c",
+             .intent = "a helper two frames down handed a handle and its object apart: the saved "
+                       "identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_helper_two_frames_down_handed_handle_and_its_object_race.c",
+             .intent = "a helper two frames down handed a handle and its object apart: the "
+                       "handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_after_join_reads_pointer_joined_thread_rewrote_saved_id_race.c",
+             .intent = "a pointer the helper reads after joining a thread that pointed it at the "
+                       "task: the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_restart_after_join_reads_pointer_joined_thread_rewrote_race.c",
+             .intent = "a pointer the helper reads after joining a thread that pointed it at the "
+                       "task: the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_hands_thread_parameter_aliasing_handle_object_saved_id_race.c",
+             .intent = "a helper handing its thread a parameter its caller makes the handle's "
+                       "object: the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_restart_hands_thread_parameter_aliasing_handle_object_race.c",
+             .intent = "a helper handing its thread a parameter its caller makes the handle's "
+                       "object: the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_hands_thread_pointer_read_from_handle_object_saved_id_race.c",
+             .intent = "a helper handing its thread a pointer read in the object, which holds its "
+                       "own address: the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_restart_hands_thread_pointer_read_from_handle_object_race.c",
+             .intent = "a helper handing its thread a pointer read in the object, which holds its "
+                       "own address: the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_hands_interior_pointer_to_handle_saved_id_race.c",
+             .intent = "a helper handing its thread a pointer to its handle, the first of an array "
+                       "of two: the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_restart_hands_interior_pointer_to_handle_race.c",
+             .intent = "a helper handing its thread a pointer to its handle, the first of an array "
+                       "of two: the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_one_call_down_hands_aliasing_parameter_saved_id_race.c",
+             .intent = "the restarting helper reached through one more function handing both "
+                       "parameters on: the saved identifier joined, only the handle races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_restart_one_call_down_hands_aliasing_parameter_race.c",
+             .intent = "the restarting helper reached through one more function handing both "
+                       "parameters on: the handles swapped under the lock, only shared races",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_reads_pointer_an_unjoined_thread_rewrites_saved_id_race.c",
+             .intent = "a pointer a thread still running may point at the task, read by the "
+                       "helper: the saved identifier joined, only the handle and the pointer race",
+             .dataRace = 2},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_restart_reads_pointer_an_unjoined_thread_rewrites_race.c",
+             .intent = "a pointer a thread still running may point at the task, read by the "
+                       "helper: the handles swapped under the lock, only shared and the pointer "
+                       "race",
+             .dataRace = 2},
+            // --- ... and what the thread writes aside, the code without a body it runs, the copies
+            // of its identifier, and the copies of the frame's address (#241) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_external_global_handle_thread_calls_library_function_no_fp.c",
+             .intent = "a library function names no global of the program"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_external_global_handle_thread_calls_unknown_function_race.c",
+             .intent = "a function without a body here may write a global another unit names",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_in_global_thread_writes_its_other_field_no_fp.c",
+             .intent = "a write of another field of the global holding the handle misses its bytes"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_through_global_pointer_thread_counts_atomically_no_fp.c",
+             .intent = "an atomic update through a global keeps no copy of its address"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_through_global_pointer_thread_handed_atomic_counter_no_fp.c",
+             .intent = "an atomic update through the pointer a thread is handed keeps no copy of "
+                       "it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_called_in_loop_returns_identifier_joined_once_race.c",
+             .intent = "an identifier a call in a loop returns, read from a local only the helper "
+                       "names, names the last thread only",
+             .dataRace = 2,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_copying_identifier_in_loop_returns_last_copy_race.c",
+             .intent = "an identifier copied in a loop right after each creation names the last "
+                       "thread only",
+             .dataRace = 2,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_handle_in_external_global_thread_calls_unknown_function_race.c",
+             .intent = "callers are asked whether a parameter may be a global another unit names",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_returned_identifier_never_joined_race.c",
+             .intent = "receiving the returned identifier ends no thread",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_returns_identifier_of_thread_it_starts_no_fp.c",
+             .intent = "a join of the identifier a helper returns, read from a local only it "
+                       "names, ends the thread"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_returns_identifier_thread_may_rewrite_race.c",
+             .intent = "a copy of a local the thread is handed may name another thread",
+             .dataRace = 2,
+             .missingJoin = 2,
+             .threadArgumentEscape = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_returns_last_identifier_of_loop_race.c",
+             .intent = "an identifier of a thread started in a loop names the last one only",
+             .dataRace = 2,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_starting_in_loop_returns_last_saved_identifier_race.c",
+             .intent = "an identifier saved in a loop names the last thread only",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_local_handle_address_kept_thread_calls_unknown_function_race.c",
+             .intent = "a function without a body here may write a local whose address another "
+                       "one keeps",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_address_kept_by_recursive_helper_race.c",
+             .intent = "an address a recursion stores at its end may come back",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_object_published_by_atomic_exchange_race.c",
+             .intent = "an address an atomic exchange stores may come back",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_swapped_through_global_by_its_thread_race.c",
+             .intent = "a thread replacing its handle through the global holding it, not what it "
+                       "is handed",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_recursive_helper_hands_one_task_for_both_race.c",
+             .intent = "a recursion handing one task for both still lets the thread replace its "
+                       "handle",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_recursive_helper_bumps_handed_counter_no_fp.c",
+             .intent = "a parameter met again through a recursion keeps no copy of the address"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_bumping_its_task_through_recursive_helper_no_fp.c",
+             .intent = "a helper calling itself on the task it is handed writes no more of it than "
+                       "its own accesses"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_recursive_helper_swapping_handle_at_its_end_race.c",
+             .intent = "a helper calling itself on the task still swaps the handle at its end",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_recursive_helper_moving_to_task_holding_handle_race.c",
+             .intent = "a helper calling itself on the next task reaches the handle that task holds",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_recursive_helper_swapping_its_parameters_race.c",
+             .intent = "a helper calling itself with its tasks swapped writes the handle of the "
+                       "second",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_recursive_helper_hands_other_task_no_fp.c",
+             .intent = "a recursion handing two distinct tasks makes no thread write its own "
+                       "handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_recursive_helper_starts_two_threads_in_turn_no_fp.c",
+             .intent = "a question asked again through a recursion adds nothing to its callers' "
+                       "answer"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_returning_saved_identifier_called_in_loop_race.c",
+             .intent = "an identifier a call in a loop returns names the last thread only",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_returns_saved_identifier_shared_read_before_join_race.c",
+             .intent = "a read of shared before the join of the returned identifier races",
+             .dataRace = 2},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_saved_identifier_join_failure_branch_race.c",
+             .intent = "past a failed join of the returned identifier the thread may still run",
+             .dataRace = 2},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_saved_identifier_join_success_branch_race.c",
+             .intent = "past a successful join of the returned identifier the thread has ended",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_saved_identifier_returned_through_wrapper_race.c",
+             .intent = "the identifier a wrapper returns from the helper ends the thread at its "
+                       "join",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_saved_identifier_handle_restarted_before_copy_race.c",
+             .intent = "a creation into the handle between the first one and the copy spoils the "
+                       "saved copy",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_saved_identifier_other_thread_rewrites_handle_race.c",
+             .intent = "another thread writing the handle without the gate spoils the saved copy",
+             .dataRace = 2,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_saved_identifier_other_thread_writes_other_field_no_fp.c",
+             .intent = "another thread writing another field of the task leaves the saved copy"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_saved_identifier_thread_replaces_global_handle_without_gate_race.c",
+             .intent = "the thread writing its handle through a global without the gate spoils the "
+                       "saved copy",
+             .dataRace = 2,
+             .missingJoin = 2},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_global_handle_thread_calls_unknown_function_no_fp.c",
+             .intent = "a function of another unit cannot reach a global only this unit names"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_calls_helper_starting_into_global_holding_its_handle_race.c",
+             .intent = "a helper the thread calls replaces its handle by starting a thread there",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_starts_another_into_global_holding_its_handle_race.c",
+             .intent = "so does the thread starting one into the global holding its handle",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_external_global_handle_thread_sorts_with_unknown_comparator_race.c",
+             .intent = "a comparator without a body here, which qsort runs on the thread, may "
+                       "write a global another unit names",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_thread_calls_pointer_swapping_its_handle_race.c",
+             .intent = "a function called through a pointer may be any of this unit whose address "
+                       "is taken",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_thread_calls_weak_function_swapping_its_handle_race.c",
+             .intent = "a weak function another unit may replace may still run as this unit has it",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_thread_sorts_with_comparator_read_from_memory_race.c",
+             .intent = "a comparator read from memory may be any function of this unit whose "
+                       "address is taken",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_thread_sorts_with_comparator_swapping_its_handle_race.c",
+             .intent = "the comparator qsort runs on the thread may replace its handle",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_global_handle_thread_sorts_with_unknown_comparator_no_fp.c",
+             .intent = "a comparator without a body here cannot reach a global only this unit "
+                       "names"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_calls_pointer_leaving_its_handle_no_fp.c",
+             .intent = "a function called through a pointer that writes nothing leaves the handle "
+                       "alone"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_sorts_with_comparator_leaving_its_handle_no_fp.c",
+             .intent = "a comparator that only compares leaves the handle alone"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_storing_pointer_read_from_its_object_in_global_peer_swaps_"
+                     "handles_race.c",
+             .intent = "a pointer read out of the object and put in a global hands the object on",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_storing_its_object_in_itself_through_condition_peer_swaps_"
+                     "handles_race.c",
+             .intent = "the object's own address chosen by a condition is no pointer read out of it",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_thread_moving_neighbours_spare_into_its_handle_no_fp.c",
+             .intent = "a handle read out of the tasks and put back in them hands them to no one"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_copying_pointer_within_next_task_no_fp.c",
+             .intent = "a pointer read out of the tasks and put back in them hands them to no one"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_publishing_pointer_within_its_object_peer_swaps_handles_race.c",
+             .intent = "a peer replacing the handle through a pointer the thread published in its "
+                       "object",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_publishing_pointer_through_helper_peer_swaps_handles_race.c",
+             .intent = "so does one replacing it through a pointer a helper of the thread published",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_publishing_pointer_peer_started_by_helper_swaps_handles_"
+                     "race.c",
+             .intent = "so does a peer another function starts",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_publishing_pointer_peer_started_by_helper_writes_other_"
+                     "field_no_fp.c",
+             .intent = "a peer another function starts writing another field leaves the handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_swapping_handle_through_pointer_its_thread_published_race.c",
+             .intent = "the creator replacing the handle through a pointer its thread published",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_caller_of_creator_swapping_handle_through_pointer_thread_published_"
+                     "race.c",
+             .intent = "the creator's caller replacing the handle through a published pointer it "
+                       "keeps in a local",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_helper_swapping_handle_through_pointer_thread_published_"
+                     "race.c",
+             .intent = "a helper the creator hands the task replacing the handle through the "
+                       "pointer published there",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_swapping_handle_through_pointer_helper_returns_race.c",
+             .intent = "the creator replacing the handle through a published pointer a helper "
+                       "returns",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_swapping_handle_through_copied_task_thread_published_race.c",
+             .intent = "the creator replacing the handle through the published pointer its copy "
+                       "of the task holds",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_reading_through_pointer_its_thread_published_no_fp.c",
+             .intent = "the creator only reading through a pointer its thread published"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_joining_through_self_field_holding_its_task_no_fp.c",
+             .intent = "a join through the field the task keeps its own address in waits for the "
+                       "thread started through it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_beside_publishing_thread_race.c",
+             .intent = "the field pointed elsewhere after keeping the task's address leads the join "
+                       "elsewhere",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_starting_thread_through_self_field_before_task_holds_itself_no_fp.c",
+             .intent = "a thread started through the self field before the writer starts replaces "
+                       "no handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_writing_through_self_field_before_starting_writer_no_fp.c",
+             .intent = "what main writes through the self field before the writer starts replaces "
+                       "no handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_replacing_writer_handle_through_self_field_race.c",
+             .intent = "a thread started through the self field after the writer replaces its "
+                       "handle",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_jumping_back_to_replace_writer_handle_race.c",
+             .intent = "a start written before the writer's, run after it, replaces the writer's "
+                       "handle",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_copying_self_field_before_task_holds_itself_no_fp.c",
+             .intent = "copies taken before the task holds its own address do not lead back to it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_through_copy_taken_after_own_address_race.c",
+             .intent = "a copy of the field taken once it holds the task's address redirects the "
+                       "join",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_through_task_copy_taken_after_own_address_race.c",
+             .intent = "a copy of the task taken once it holds its own address redirects the join",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_through_copy_taken_in_loop_race.c",
+             .intent = "a copy a loop takes after the field holds the task's address redirects the "
+                       "join",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_through_copy_before_starting_writer_race.c",
+             .intent = "a copy of the field taken once it holds the task's address redirects the "
+                       "start",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_through_copy_a_loop_takes_before_starting_writer_race.c",
+             .intent = "a copy a loop takes once the field holds the task's address redirects the "
+                       "start",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_through_task_copy_before_starting_writer_race.c",
+             .intent = "a copy of the task taken once it holds its own address redirects the start",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_self_field_on_one_path_race.c",
+             .intent = "the field pointed elsewhere on one path leads the start elsewhere",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_redirecting_self_field_on_one_path_race.c",
+             .intent = "a helper pointing the field elsewhere on one path leads the start "
+                       "elsewhere",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_keeping_own_address_on_one_path_race.c",
+             .intent = "the field keeping the task's address on one path only may lead the start "
+                       "elsewhere",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_keeping_own_address_through_choice_race.c",
+             .intent = "the field given the task's address through a choice may lead the start "
+                       "elsewhere",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_keeping_own_address_at_two_offsets_in_turn_race.c",
+             .intent = "the field given two addresses within the object in turn may lead the start "
+                       "elsewhere",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_joining_through_self_field_of_static_task_no_fp.c",
+             .intent = "a static task whose every write keeps its own address in its self field "
+                       "leads the join to the writer"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_keeping_static_task_address_on_one_path_race.c",
+             .intent = "a static task's self field holding its address on one path only may lead "
+                       "the start elsewhere",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_redirecting_static_task_self_field_on_one_path_race.c",
+             .intent = "a helper pointing a static task's self field elsewhere on one path leads "
+                       "the start elsewhere",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_redirecting_static_task_through_kept_address_on_one_path_race.c",
+             .intent = "a static task's address kept aside lets main point its field elsewhere on "
+                       "one path",
+             .dataRace = 1, .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_copying_static_task_self_field_before_task_holds_itself_no_fp.c",
+             .intent = "copies of a static task's field taken before main, running once, keeps its "
+                       "address there lead nowhere back to the task"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_reading_static_task_self_field_before_holding_itself_no_fp.c",
+             .intent = "a static task's field read before main, running once, keeps its address "
+                       "there holds something else"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_run_twice_comparing_static_task_self_field_copy_no_fp.c",
+             .intent = "a copy of a static task's field a function run twice only compares leaves "
+                       "the field holding the task's address"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_comparing_self_field_copy_kept_in_local_no_fp.c",
+             .intent = "a copy of the self field kept in a local and only compared leaves the field "
+                       "holding the task's address"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_joining_through_self_field_moved_by_copy_before_writer_no_fp.c",
+             .intent = "a self field moved to another task by a copy before the writer starts, "
+                       "and settled, leads the join to the writer"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_joining_through_static_task_field_moved_by_copy_before_writer_no_fp.c",
+             .intent = "a static task's field moved the same way in main, which runs once, leads "
+                       "the join to the writer"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_run_twice_joining_its_first_writer_race.c",
+             .intent = "a function run twice joins its first run's writer before its second starts one",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_returning_early_on_a_constant_between_two_runs_race.c",
+             .intent = "a call returning early on a constant between two runs starts no writer",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_returning_early_on_a_global_then_run_again_race.c",
+             .intent = "a first run returning early on a static flag starts no writer",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_run_in_two_rounds_of_a_loop_race.c",
+             .intent = "a loop of two rounds joins the first round's writer before the second starts one",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_spare_writer_overlapping_a_second_call_race.c",
+             .intent = "a spare writer started between two calls runs beside the second call's writer",
+             .dataRace = 3},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_spare_writer_overlapping_two_rounds_of_a_loop_race.c",
+             .intent = "a spare writer started before a loop of two rounds runs beside both rounds' writers",
+             .dataRace = 3},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_starting_a_spare_writer_on_its_early_return_race.c",
+             .intent = "a spare writer an early return starts runs beside the next call's writer",
+             .dataRace = 3},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_run_three_times_joining_each_writer_race.c",
+             .intent = "three runs of a function join each writer through a field rewritten between runs",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_run_in_three_rounds_joining_each_writer_race.c",
+             .intent = "three rounds of a loop join each writer through a field rewritten between rounds",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_run_three_times_through_a_helper_race.c",
+             .intent = "a function run three times through a helper joins each run's writer",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_run_two_helpers_deep_in_a_loop_race.c",
+             .intent = "a function run two helpers deep, in a loop, joins each run's writer",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_run_three_times_joining_a_copy_of_its_writer_race.c",
+             .intent = "three runs join a copy of the writer's handle taken after the creation",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_run_three_times_from_a_field_its_initializer_sets_race.c",
+             .intent = "a field the initializer points at the other task leads each join to its writer",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_writer_copying_an_identifier_compared_after_two_runs_race.c",
+             .intent = "identifiers pthread_equal compares after two runs keep each join on its writer",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_writer_copying_an_identifier_compared_after_three_runs_race.c",
+             .intent = "identifiers pthread_equal compares after three runs keep each join on its writer",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
+             .intent = "the creator assigning the handle through what a call handed the published "
+                       "pointer returns",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_handing_published_pointer_to_reading_thread_no_fp.c",
+             .intent = "a peer started on the published pointer only reading through it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_started_into_handle_its_task_leads_to_no_fp.c",
+             .intent = "the creation filling the handle a pointer in the task leads to is no "
+                       "replacement"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_swapping_handle_through_self_field_of_published_pointer_"
+                     "race.c",
+             .intent = "the creator replacing the handle through a pointer read through the "
+                       "published one",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_handing_on_local_holding_published_pointer_race.c",
+             .intent = "a helper handed the local the published pointer is kept in replacing the "
+                       "handle through it",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_keeping_published_pointer_in_global_race.c",
+             .intent = "the creator replacing the handle through the published pointer a global "
+                       "keeps",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_handing_published_pointer_to_helper_assigning_handles_"
+                     "race.c",
+             .intent = "a helper handed the published pointer assigning the handle through it",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_handing_on_local_holding_published_pointer_to_assigning_"
+                     "helper_race.c",
+             .intent = "a helper handed the local the published pointer is kept in assigning the "
+                       "handle through it",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_handing_self_field_of_published_pointer_to_assigning_"
+                     "helper_race.c",
+             .intent = "a helper handed a pointer read through the published one assigning the "
+                       "handle through it",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_creator_assigning_handle_of_holder_a_published_pointer_leads_to_"
+                     "race.c",
+             .intent = "the handle of a holder the published pointer leads to, assigned through a "
+                       "pointer read through it",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_moving_neighbours_spare_into_its_handle_without_lock_no_fp.c",
+             .intent = "a handle moved within the tasks without the lock, no other thread writing "
+                       "the thread's own"},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_handle_rewritten_between_creation_and_helper_join.c",
+             .intent = "a write of the handle between the creation and the helper's join",
+             .missingJoin = 1,
+             .threadArgumentEscape = 1},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_helper_reads_task_address_back_before_its_join.c",
+             .intent = "an address the helper reads back before its own join may rewrite the "
+                       "handle",
+             .missingJoin = 1,
+             .threadArgumentEscape = 1},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_joined_by_helper_returning_compared_identifier_no_fp.c",
+             .intent = "an identifier a joining helper returns is not the frame's address"},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_task_address_read_back_before_helper_join.c",
+             .intent = "an address read back from memory before the helper's join may rewrite the "
+                       "handle",
+             .missingJoin = 1,
+             .threadArgumentEscape = 1},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_task_address_read_back_by_thread_before_join.c",
+             .intent = "an address a thread reads back from a global may rewrite the handle "
+                       "before the join",
+             .missingJoin = 1,
+             .threadArgumentEscape = 1},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_thread_started_before_helper_join_rewrites_handle.c",
+             .intent = "a thread handed the frame before the join may rewrite the handle",
+             .dataRace = 1,
+             .missingJoin = 1,
+             .threadArgumentEscape = 1},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_thread_started_before_helper_join_writes_other_field_no_fp.c",
+             .intent = "a thread handed the frame that writes another field leaves the helper's "
+                       "join"},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_thread_stores_task_address_and_rewrites_through_it.c",
+             .intent = "a thread reading back the address it stored may rewrite the handle before "
+                       "the join",
+             .missingJoin = 1,
+             .threadArgumentEscape = 1},
+            {.path = "tests/fixtures/concurrency/thread-escape/"
+                     "thread_argument_thread_stores_task_address_main_reads_it_back.c",
+             .intent = "an address a thread stores, read back before the join, may rewrite the "
+                       "handle",
+             .missingJoin = 1,
+             .threadArgumentEscape = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_after_join_hands_pointer_read_from_object_no_fp.c",
+             .intent = "a pointer read after joining a thread that writes nothing is what the "
+                       "caller left there"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_after_join_reads_pointer_joined_thread_left_no_fp.c",
+             .intent = "so is one read after joining a thread that writes elsewhere in the "
+                       "object"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_join_result_written_into_field_read_next_no_fp.c",
+             .intent = "but not one a join writes the thread's result into"},
+            // --- a handle filled once on either branch of a recursion ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_recursion_starting_once_on_either_branch_no_fp.c",
+             .intent = "a recursion either recursing or starting the thread fills its handle once"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_recursion_starting_again_after_its_recursive_call_race.c",
+             .intent = "one starting the thread after its recursive call fills it twice",
+             .dataRace = 2},
+            // --- ... the handle under a lock, so that only the read past the join races ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_global_handle_thread_handed_pointer_read_from_global_race.c",
+             .intent = "a global pointer to the handle's global hands the thread its own "
+                       "handle",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_thread_handed_pointer_a_call_returns_race.c",
+             .intent = "so does the pointer a call returns",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_in_global_object_through_local_pointer_race.c",
+             .intent = "so does a global pointer to the object a local pointer reaches the "
+                       "handle through",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_caller_keeps_address_in_global_race.c",
+             .intent = "so does a global the caller keeps the handle's object in",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_function_caller_calls_keeps_address_race.c",
+             .intent = "or a function the caller calls",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_callee_keeps_address_before_creation_race.c",
+             .intent = "or the helper itself, before the creation",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_undefined_function_may_keep_address_race.c",
+             .intent = "or a function this unit does not define",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_address_in_local_written_twice_race.c",
+             .intent = "so does a local written twice, the handle's object on one path",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_address_returned_by_function_race.c",
+             .intent = "or returned by a function",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_through_field_pointer_thread_handed_it_race.c",
+             .intent = "so does the object a field pointer reaches the handle through",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_through_field_pointer_other_field_same_object_race.c",
+             .intent = "or another field pointing to the same object",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_external_global_handle_address_read_from_memory_race.c",
+             .intent = "so does a pointer read from memory to a global other units may name",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_global_handle_address_in_pointer_initializer_race.c",
+             .intent = "or to a global whose address initialises a pointer",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_static_helper_one_call_of_two_with_one_object_race.c",
+             .intent = "a static helper is judged on each of its calls, one handing one object",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_helper_called_through_address_with_one_object_race.c",
+             .intent = "and on its calls through its address",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_function_called_through_global_pointer_with_one_object_race.c",
+             .intent = "a call through an address kept in a global may hand it anything",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_read_in_parameter_thread_handed_global_pointer_race.c",
+             .intent = "what a caller left in a parameter's object and a pointer read from a "
+                       "global are one object when a caller makes them so",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_read_in_parameter_thread_handed_other_task_no_fp.c",
+             .intent = "a pointer read from a global holds an address only where the unit stores "
+                       "it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_global_read_twice_around_its_write_race.c",
+             .intent = "two reads of a global around a write to it are two pointers",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_global_read_twice_around_a_local_write_no_fp.c",
+             .intent = "two reads of a global around a write to a local are one pointer"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_callee_writes_parameter_object_before_reading_it_race.c",
+             .intent = "a read of a parameter's object after the function writes it is not "
+                       "what the caller left",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_caller_writes_parameter_object_before_the_call_race.c",
+             .intent = "nor after the caller writes its own parameter's object before the call",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_callee_writes_other_object_before_reading_it_no_fp.c",
+             .intent = "a write the bytes read lie apart from leaves what the caller left"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_caller_writes_other_object_before_the_call_no_fp.c",
+             .intent = "so does such a write of the caller before the call"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_handle_weak_function_may_keep_address_race.c",
+             .intent = "a weak function may be replaced by one keeping the address",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_weak_thread_entry_may_be_replaced_race.c",
+             .intent = "a weak thread entry may be replaced by one rewriting the handle",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_hands_thread_another_object_no_fp.c",
+             .intent = "the helper handing its thread another object leaves the handle alone"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_starting_and_joining_on_distinct_parameters_no_fp.c",
+             .intent = "so does the function joining the thread itself, handed two objects"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_one_call_down_hands_another_object_no_fp.c",
+             .intent = "so does the helper reached through one more function"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_handle_helper_hands_parameter_of_another_global_no_fp.c",
+             .intent = "a global's handle is apart from another global a parameter brings"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_hands_thread_another_global_than_handle_object_no_fp.c",
+             .intent = "a parameter's handle is apart from a global its caller does not pass"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_through_global_pointer_thread_handed_nothing_no_fp.c",
+             .intent = "a thread handed nothing cannot reach its handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_handle_thread_handed_pointer_read_from_memory_no_fp.c",
+             .intent = "a pointer read from memory designates no global whose address no code "
+                       "keeps"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_hands_handle_object_to_thread_writing_nothing_no_fp.c",
+             .intent = "a thread writing nothing through what it is handed leaves the handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_external_restart_hands_another_object_no_fp.c",
+             .intent = "a unit analysed alone takes its own calls of a function with external "
+                       "linkage for all"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_restart_whose_address_is_kept_hands_another_object_no_fp.c",
+             .intent = "a thread a call starts runs on what that call hands, whatever else may "
+                       "call the helper"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_handed_handle_object_thread_writing_value_no_fp.c",
+             .intent = "a thread writing another field of the object its handle lies in leaves "
+                       "the handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_two_frames_down_thread_writing_another_field_no_fp.c",
+             .intent = "so does it two frames down"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_handed_handle_and_another_object_no_fp.c",
+             .intent = "a handle and another object handed apart to a helper are two objects"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_caller_keeps_another_object_address_in_global_no_fp.c",
+             .intent = "a pointer read from a global designates only an object whose address is "
+                       "kept"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_called_by_caller_keeps_another_object_address_no_fp.c",
+             .intent = "so it does when a function the caller calls keeps the address"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_pointer_handle_thread_writing_value_no_fp.c",
+             .intent = "two reads of one global pointer give one object, whose handle the thread "
+                       "leaves alone"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_reading_handle_object_thread_writing_value_no_fp.c",
+             .intent = "a pointer a helper reads in the object it is handed is the one its caller "
+                       "stored there"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_reading_handle_and_thread_objects_in_two_fields_no_fp.c",
+             .intent = "two pointers read there are the two objects its caller stored"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_external_global_handle_thread_handed_pointer_read_no_fp.c",
+             .intent = "a unit analysed alone takes its own code for all the code keeping a "
+                       "global's address"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_handle_thread_handed_heap_object_no_fp.c",
+             .intent = "a fresh allocation is no global"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_external_function_joining_on_distinct_parameters_no_fp.c",
+             .intent = "the function with external linkage joining its thread, handed two objects "
+                       "by its only call: the calls other units make are not runs of this unit"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_address_in_unread_local_distinct_parameters_no_fp.c",
+             .intent = "so does the one whose address a local never called through keeps"},
             {.path = "tests/fixtures/concurrency/data-race/"
                      "cpp_pthread_thread_locking_std_mutex_in_its_storage_no_fp.cpp",
              .intent = "a std::mutex beside a pthread handle leaves the handle"},
@@ -7316,11 +10209,28 @@ int main(int argc, char** argv)
         testThreadWhoseHandleACalleeFillsAgainOutlivesLaterJoinsOfIt,
         testThreadJoinedByACalleeBeforeItsRestartEndsAtThatJoinAlone,
         testThreadOutlivesAJoinPastAChangeOfItsHandleOnAPathThatNeverReturns,
+        testThreadsHandedTheirHandleStorageByTheirCallersOutliveTheJoin,
         testThreadHandedItsStorageStillRacesFirstAgainstSecond,
         testMemberPointerResolverRefusesAnAdjustment,
         testJoinSummariesKeepTheirOffsets,
         testArgumentEffectsTellWritesFromKeeping,
         testLocksInHandleStorageLeaveTheHandleOnlyWhenTyped,
+        testTwoReadsOfOneCellAreOneObjectOnlyWhenPlain,
+        testOwnAddressOfAStaticTaskCountsWhatAnEarlierRunLeft,
+        testOwnAddressIsKeptOnlyByStoresComputedFromTheTask,
+        testOwnAddressFollowsCopiesKeptInLocalSlots,
+        testOwnAddressOfAStaticTaskFollowsTheOrderOfAnEntryRunningOnce,
+        testFieldReadIsSettledOnlyWhenNoWriteMayFollow,
+        testOwnAddressOfAGlobalOtherUnitsMayNameIsRefused,
+        testOwnAddressRefusesCopiesReadFromASlotHoldingEither,
+        testOwnAddressRefusesASlotReadAsAnIntegerHandedOn,
+        testOwnAddressKeepsOrderOnlyInTheEntryRunningOnce,
+        testOwnAddressOfAStaticTaskInTheFirstRunOfItsFunction,
+        testCountedRoundsOfLoopsLoweredFromALocalCounter,
+        testFieldReadIsSettledForTheRestOfARun,
+        testThreadIdentifiersComparedAreOnlyNamed,
+        testThreadIdentifiersComparedBesideAThreadAreNotWrittenPast,
+        testWritesAroundACreationAreOrderedByItsPaths,
         testClassDataRaceReportsGlobalCounter,
         testSharedObjectByRefReportsGlobalCounter,
         testMutexProtectedFixtureHasNoDiagnostics,

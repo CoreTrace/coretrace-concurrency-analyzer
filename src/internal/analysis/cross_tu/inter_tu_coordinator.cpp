@@ -25,6 +25,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -32,20 +33,31 @@ namespace ctrace::concurrency::internal::analysis::cross_tu
 {
     namespace
     {
+        constexpr std::string_view kProgramEntryFunction = "main";
+
         /// Stable identity of a diagnostic, used to drop the copies produced when several units
         /// include the same header and analyse the same inline body.
+        /// What makes two units report the same diagnostic: its rule, its places and its message.
+        /// The id numbers a diagnostic within its own unit's report, so it tells nothing here.
         std::string diagnosticKey(const Diagnostic& diagnostic)
         {
-            return diagnostic.id + '|' + diagnostic.location.file + ':' +
-                   std::to_string(diagnostic.location.line) + ':' +
-                   std::to_string(diagnostic.location.column) + '|' + diagnostic.message;
+            const auto place = [](const SourceLocation& location)
+            {
+                return location.file + ':' + std::to_string(location.line) + ':' +
+                       std::to_string(location.column);
+            };
+            std::string key = std::string(toString(diagnostic.ruleId)) + '|' +
+                              place(diagnostic.location) + '|' + diagnostic.message;
+            for (const RelatedLocation& related : diagnostic.relatedLocations)
+                key += '|' + place(related.location);
+            return key;
         }
 
         /// True when the program-wide view contradicts a fact this unit concluded alone, through a
         /// channel a selected rule reads. Only these units are worth analysing a second time.
         /// Decided from the facts alone: the unit's module need not be live.
-        bool crossTUChangesFacts(const TUFacts& facts, const ProgramSymbolIndex& index,
-                                 const FactSelection& selection)
+        bool crossTUChangesFacts(const TUFacts& facts, std::size_t unit,
+                                 const ProgramSymbolIndex& index, const FactSelection& selection)
         {
             const ProgramSymbolFacts& program = facts.program;
 
@@ -98,6 +110,57 @@ namespace ctrace::concurrency::internal::analysis::cross_tu
                 for (const std::string& function : program.declaredFunctions)
                 {
                     if (index.lockSummaryFor(function) != nullptr)
+                        return true;
+                }
+            }
+
+            // Another unit's initial thread calls a function this unit defines: its code runs on
+            // the initial thread, among the threads running at those calls, though this unit saw
+            // no caller of it. A unit that accesses nothing threads share, starts nothing and
+            // locks nothing concludes the same either way.
+            const bool concurrencyFacts = !facts.accesses.empty() || !facts.spawns.empty() ||
+                                          !facts.lockOrders.empty() ||
+                                          !facts.threadLifecycles.empty();
+            if (selection.taskConcurrency() && concurrencyFacts)
+            {
+                for (const auto& [functionId, symbol] : program.functionSymbolsById)
+                {
+                    if (!program.declaredFunctions.contains(symbol) &&
+                        index.entriesWhereInitialThreadCallsElsewhere(symbol, unit).has_value())
+                        return true;
+                }
+            }
+
+            // Whether a join ends the thread a function starts depends, as for a helper's join,
+            // on another unit: one calls a function this unit judged from its own calls alone, and
+            // may hand it the storage of the thread's handle; or one keeps the address of a global
+            // this unit judged no unit does, which a pointer read from memory may then designate;
+            // or one defines a function the thread calls, which this unit took for code that may
+            // write anything, and tells what it writes.
+            if (selection.channels.helperJoins)
+            {
+                for (const std::string& functionId : facts.functionsJudgedFromTheirCalls)
+                {
+                    const auto symbol = program.functionSymbolsById.find(functionId);
+                    if (symbol == program.functionSymbolsById.end())
+                        continue;
+                    if (index.calledElsewhere(symbol->second, unit))
+                        return true;
+                    // The program's entry, taken to run once, runs again wherever another unit
+                    // calls it, whatever it hands it: such a call is reported only with pointers.
+                    if (functionId == kProgramEntryFunction &&
+                        index.appearsInSeveralUnits(symbol->second))
+                        return true;
+                }
+                for (const std::string& global : facts.globalsJudgedNotKept)
+                {
+                    if (index.globalsWithKeptAddress().contains(global))
+                        return true;
+                }
+                for (const std::string& function : facts.functionsTakenForUnknownCode)
+                {
+                    const std::optional<WritesAside> written = index.writesAsideOf(function);
+                    if (written.has_value() && !written->anywhere)
                         return true;
                 }
             }
@@ -247,7 +310,7 @@ namespace ctrace::concurrency::internal::analysis::cross_tu
                 return;
             }
 
-            factsByUnit[index] = factsBuilder.build(*unit.module, selection, &program);
+            factsByUnit[index] = factsBuilder.build(*unit.module, selection, &program, index);
         };
 
         // Pass A: every unit on its own, but already in project mode. A spawn naming a worker
@@ -305,7 +368,7 @@ namespace ctrace::concurrency::internal::analysis::cross_tu
             llvm::DefaultThreadPool pool(llvm::hardware_concurrency(bound));
             for (const std::size_t index : compatible)
             {
-                if (!crossTUChangesFacts(factsByUnit[index], programIndex, selection))
+                if (!crossTUChangesFacts(factsByUnit[index], index, programIndex, selection))
                     continue;
 
                 ++analysis.reanalyzedUnitCount;

@@ -5,11 +5,13 @@
 #include <llvm/Demangle/Demangle.h>
 
 #include <llvm/Analysis/AliasAnalysis.h>
+#include <llvm/Analysis/LoopInfo.h>
 #include <llvm/Analysis/MemoryLocation.h>
 #include <llvm/IR/DebugInfoMetadata.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DataLayout.h>
 #include <llvm/IR/DerivedTypes.h>
+#include <llvm/IR/Dominators.h>
 #include <llvm/IR/GetElementPtrTypeIterator.h>
 #include <llvm/IR/IntrinsicInst.h>
 #include <llvm/IR/Function.h>
@@ -1636,5 +1638,74 @@ namespace ctrace::concurrency::internal::analysis
     SourceLocation makeSourceLocation(const llvm::Instruction& instruction)
     {
         return resolveSourceLocations(instruction).loweredLocation;
+    }
+
+    std::optional<unsigned> countedRounds(const llvm::Loop& loop,
+                                          const llvm::DominatorTree& dominators)
+    {
+        constexpr unsigned kMaxCountedRounds = 64;
+        const llvm::BasicBlock* header = loop.getHeader();
+        const llvm::BasicBlock* latch = loop.getLoopLatch();
+        const auto* branch = llvm::dyn_cast<llvm::BranchInst>(header->getTerminator());
+        if (latch == nullptr || branch == nullptr || !branch->isConditional())
+            return std::nullopt;
+        // Which way the header's test goes to stay in the loop.
+        const bool staysWhenTrue = loop.contains(branch->getSuccessor(0));
+        if (staysWhenTrue == loop.contains(branch->getSuccessor(1)))
+            return std::nullopt;
+        const auto* compare = llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition());
+        const auto* read =
+            compare != nullptr ? llvm::dyn_cast<llvm::LoadInst>(compare->getOperand(0)) : nullptr;
+        const auto* bound = compare != nullptr
+                                ? llvm::dyn_cast<llvm::ConstantInt>(compare->getOperand(1))
+                                : nullptr;
+        const auto* counter =
+            read != nullptr ? llvm::dyn_cast<llvm::AllocaInst>(read->getPointerOperand()) : nullptr;
+        if (counter == nullptr || bound == nullptr || !read->isSimple())
+            return std::nullopt;
+        const llvm::ConstantInt* initial = nullptr;
+        const llvm::ConstantInt* step = nullptr;
+        for (const llvm::User* user : counter->users())
+        {
+            if (llvm::isa<llvm::LoadInst>(user) || llvm::isa<llvm::DbgInfoIntrinsic>(user))
+                continue;
+            const auto* store = llvm::dyn_cast<llvm::StoreInst>(user);
+            if (store == nullptr || store->getPointerOperand() != counter || !store->isSimple())
+                return std::nullopt;
+            if (!loop.contains(store))
+            {
+                if (initial != nullptr || !dominators.dominates(store->getParent(), header))
+                    return std::nullopt;
+                initial = llvm::dyn_cast<llvm::ConstantInt>(store->getValueOperand());
+                if (initial == nullptr)
+                    return std::nullopt;
+                continue;
+            }
+            const auto* sum = llvm::dyn_cast<llvm::BinaryOperator>(store->getValueOperand());
+            if (step != nullptr || store->getParent() != latch || sum == nullptr ||
+                sum->getOpcode() != llvm::Instruction::Add)
+                return std::nullopt;
+            const auto* previous = llvm::dyn_cast<llvm::LoadInst>(sum->getOperand(0));
+            step = llvm::dyn_cast<llvm::ConstantInt>(sum->getOperand(1));
+            if (previous == nullptr || previous->getPointerOperand() != counter ||
+                step == nullptr || !step->getValue().isStrictlyPositive())
+                return std::nullopt;
+        }
+        if (initial == nullptr || step == nullptr || initial->getType() != bound->getType() ||
+            step->getType() != bound->getType())
+            return std::nullopt;
+        llvm::APInt value = initial->getValue();
+        for (unsigned rounds = 0; rounds <= kMaxCountedRounds; ++rounds)
+        {
+            if (llvm::ICmpInst::compare(value, bound->getValue(), compare->getPredicate()) !=
+                staysWhenTrue)
+                return rounds;
+            bool overflow = false;
+            value = compare->isSigned() ? value.sadd_ov(step->getValue(), overflow)
+                                        : value.uadd_ov(step->getValue(), overflow);
+            if (overflow)
+                return std::nullopt;
+        }
+        return std::nullopt;
     }
 } // namespace ctrace::concurrency::internal::analysis

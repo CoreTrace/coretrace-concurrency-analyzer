@@ -16,6 +16,8 @@
 #include <deque>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 namespace ctrace::concurrency::internal::analysis
 {
@@ -279,11 +281,20 @@ namespace ctrace::concurrency::internal::analysis
                             touchWhole(footprint_.unshown, kind);
                     }
                     footprint_.handedOn = footprint_.handedOn || callee.handedOn;
+                    footprint_.publishedAnywhere =
+                        footprint_.publishedAnywhere || callee.publishes();
                     return;
                 }
 
                 const std::int64_t shift = root->region.byteOffset;
                 footprint_.handedOn = footprint_.handedOn || callee.handedOn;
+                footprint_.publishedAnywhere =
+                    footprint_.publishedAnywhere || callee.publishedAnywhere;
+                for (const ParameterFootprint::Range& range : callee.publishedAt)
+                {
+                    footprint_.publishedAt.push_back(
+                        {range.begin + shift, range.end + shift, range.isAtomic});
+                }
                 for (const ParameterFootprint::Range& range : callee.all.reads)
                 {
                     addRange(footprint_.all, AccessKind::Read,
@@ -316,14 +327,69 @@ namespace ctrace::concurrency::internal::analysis
                 touchDesignated(*root, kind);
             }
 
+            /// Records `load`, a read through a pointer into the object or into what it leads to,
+            /// whose value may be an address.
+            void noteReadOut(const llvm::LoadInst& load)
+            {
+                readOut_.insert(&load);
+                note(load, Reach::FromObject);
+            }
+
+            /// Whether `value` is a pointer read through such a pointer, not one formed from the
+            /// object's own address.
+            [[nodiscard]] bool isReadOut(const llvm::Value& value) const
+            {
+                return readOut_.contains(value.stripPointerCasts());
+            }
+
+            /// Whether `pointer`, reached `reach`, is the parameter itself, through the copies
+            /// made of it, as the access path and the lock place both see it: whatever a callee
+            /// does through it, accesses and locks, lands where the function's own do.
+            [[nodiscard]] bool isParameterItself(const llvm::Value& pointer, Reach reach) const
+            {
+                const std::optional<RootBinding> root =
+                    reach == Reach::IntoObject ? rootInObject(pointer) : std::nullopt;
+                const std::optional<SynchronizationPlace> lock = placeOfLock(pointer, reach);
+                return root.has_value() && root->region.hasKnownOffset &&
+                       root->region.byteOffset == 0 && lock.has_value() && lock->isParameterItself;
+            }
+
+            /// Records a store of a pointer read out of memory the object leads to, into what may be
+            /// a place in the object. `finish` tells whether it is.
+            void moveWithin(const llvm::StoreInst& store)
+            {
+                movedWithin_.push_back(&store);
+            }
+
             [[nodiscard]] ParameterFootprint finish()
             {
+                // A pointer read out of what the object leads to and put back in the object hands
+                // on nothing a reader of the object could not reach already; put anywhere else, it
+                // may hand on what it designates, the object itself included.
+                for (const llvm::StoreInst* store : movedWithin_)
+                {
+                    const auto it = reach_.find(store->getPointerOperand());
+                    if (it == reach_.end() || it->second != Reach::IntoObject)
+                    {
+                        escape();
+                        break;
+                    }
+                    const std::optional<MemoryRegion> place =
+                        placeInObject(*store->getPointerOperand(),
+                                      layout_.getTypeStoreSize(store->getValueOperand()->getType())
+                                          .getFixedValue());
+                    if (place.has_value())
+                        footprint_.publishedAt.push_back(rangeOf(*place, false));
+                    else
+                        footprint_.publishedAnywhere = true;
+                }
                 for (ParameterFootprint::Extent* extent : {&footprint_.all, &footprint_.unshown})
                 {
                     mergeRanges(extent->reads);
                     mergeRanges(extent->writes);
                 }
                 mergeRanges(footprint_.locks.ranges);
+                mergeRanges(footprint_.publishedAt);
                 return std::move(footprint_);
             }
 
@@ -417,6 +483,8 @@ namespace ctrace::concurrency::internal::analysis
             const llvm::DataLayout& layout_;
             ParameterFootprint footprint_;
             std::unordered_map<const llvm::Value*, Reach> reach_;
+            std::unordered_set<const llvm::Value*> readOut_;
+            std::vector<const llvm::StoreInst*> movedWithin_;
             std::deque<const llvm::Value*> pendingValues_;
             std::deque<const llvm::Use*> pendingUses_;
         };
@@ -569,7 +637,7 @@ namespace ctrace::concurrency::internal::analysis
                                        storeSizeOf(layout_, load->getType()), load->isAtomic());
                 // What is read out of the object may lead further into memory the object owns.
                 if (mayCarryAddress(load->getType()))
-                    builder.note(*load, Reach::FromObject);
+                    builder.noteReadOut(*load);
                 continue;
             }
 
@@ -586,7 +654,14 @@ namespace ctrace::concurrency::internal::analysis
 
                 const auto* variable = llvm::dyn_cast<llvm::AllocaInst>(
                     store->getPointerOperand()->stripPointerCasts());
-                if (variable == nullptr || !forwardThroughLocalVariable(*variable, reach, builder))
+                if (variable != nullptr)
+                {
+                    if (!forwardThroughLocalVariable(*variable, reach, builder))
+                        builder.escape();
+                }
+                else if (builder.isReadOut(value))
+                    builder.moveWithin(*store);
+                else
                     builder.escape();
                 continue;
             }
@@ -656,12 +731,20 @@ namespace ctrace::concurrency::internal::analysis
                         builder.handOn();
                     continue;
                 }
+                // Thread identifiers compared name threads, as a handle joined by value does, and
+                // nothing of the object.
+                if (classifier_.comparesThreadIdentifiers(*call))
+                    continue;
 
                 const llvm::Function* callee = classifier_.directCallee(*call);
                 if (callee != nullptr && !callee->isDeclaration() &&
                     argumentNumber < callee->arg_size())
                 {
-                    builder.touchThroughCallee(value, reach, of(*callee, argumentNumber));
+                    // The function calling itself on the parameter itself does to the object what
+                    // the footprint being worked out holds already.
+                    if (callee != &function || argumentNumber != argumentIndex ||
+                        !builder.isParameterItself(value, reach))
+                        builder.touchThroughCallee(value, reach, of(*callee, argumentNumber));
                 }
                 else
                 {
