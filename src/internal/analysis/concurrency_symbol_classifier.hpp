@@ -124,6 +124,12 @@ namespace ctrace::concurrency::internal::analysis
         /// a `CallKind`: the call touches no memory of the program's, and every rule weighing
         /// a call it does not classify would treat it differently.
         [[nodiscard]] bool identifiesCallingThread(const llvm::CallBase& call) const;
+        /// True for a call comparing two thread identifiers: `pthread_equal`. Not a `CallKind`, as
+        /// `identifiesCallingThread` is not: each identifier names a thread to the runtime and
+        /// designates no memory of the program's, even where the C library makes it a pointer, so
+        /// the call writes nothing through it and keeps nothing of it, as a join of a handle by
+        /// value does not.
+        [[nodiscard]] bool comparesThreadIdentifiers(const llvm::CallBase& call) const;
         /// True when the call hands child termination to the system, which reaps the children
         /// itself. A program that does this leaves no zombie behind and owes no wait.
         [[nodiscard]] bool ignoresChildTermination(const llvm::CallBase& call) const;
