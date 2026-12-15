@@ -7730,6 +7730,10 @@ attributes #0 = { returns_twice }
              .intent = "a field the initializer points at the other task leads each join to its writer",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_writer_copying_an_identifier_compared_after_two_runs_race.c",
+             .intent = "identifiers pthread_equal compares after two runs keep each join on its writer",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
              .intent = "the creator assigning the handle through what a call handed the published "
                        "pointer returns",
