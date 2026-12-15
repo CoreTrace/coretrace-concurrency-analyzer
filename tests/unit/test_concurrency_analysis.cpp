@@ -7453,6 +7453,10 @@ attributes #0 = { returns_twice }
              .intent = "a call returning early on a constant between two runs starts no writer",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_returning_early_on_a_global_then_run_again_race.c",
+             .intent = "a first run returning early on a static flag starts no writer",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
              .intent = "the creator assigning the handle through what a call handed the published "
                        "pointer returns",
