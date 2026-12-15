@@ -2734,6 +2734,149 @@ define internal void @jumped_runs(ptr %buffer) {
         return ok;
     }
 
+    /// pthread_equal compares two thread identifiers, which name threads, even where the C library
+    /// makes them pointers, and designate no memory of the program's: a function handing its
+    /// parameter to it neither reads nor writes through it, nor hands it on. A function without a
+    /// body here, handed the same, may write past it.
+    bool testThreadIdentifiersComparedAreOnlyNamed()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+declare i32 @pthread_equal(ptr, ptr)
+declare i32 @compare_threads(ptr, ptr)
+
+define internal i32 @same(ptr %first, ptr %second) {
+  %equal = call i32 @pthread_equal(ptr %first, ptr %second)
+  ret i32 %equal
+}
+
+define internal i32 @unknown(ptr %first, ptr %second) {
+  %equal = call i32 @compare_threads(ptr %first, ptr %second)
+  ret i32 %equal
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr,
+                        "the module comparing identifiers parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        const auto firstCall = [&](llvm::StringRef name) -> const llvm::CallBase*
+        {
+            for (const llvm::Instruction& instruction :
+                 llvm::instructions(*module->getFunction(name)))
+                if (const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction))
+                    return call;
+            return nullptr;
+        };
+        bool ok = assertTrue(classifier.comparesThreadIdentifiers(*firstCall("same")),
+                             "pthread_equal compares thread identifiers");
+        ok = assertTrue(!classifier.comparesThreadIdentifiers(*firstCall("unknown")),
+                        "a function without a body here does not") &&
+             ok;
+        const analysis::ParameterFootprint compared =
+            footprints.of(*module->getFunction("same"), 0);
+        ok = assertTrue(!compared.all.readsAnything() && !compared.all.writesAnything() &&
+                            !compared.handedOn && !compared.publishes(),
+                        "a parameter handed to pthread_equal is neither read, written nor handed "
+                        "on") &&
+             ok;
+        const analysis::ParameterFootprint unknown =
+            footprints.of(*module->getFunction("unknown"), 0);
+        ok = assertTrue(unknown.all.writesAnything() || unknown.handedOn,
+                        "one handed to a function without a body here may be written past") &&
+             ok;
+        return ok;
+    }
+
+    /// The code running beside a thread that copied an identifier read out of its object back into
+    /// it writes no handle when it hands identifiers read out of that object to pthread_equal, even
+    /// where identifiers are pointers, the object's address kept where it can be read back. Handed
+    /// to a function without a body here, they may be written past, and the handle the object holds
+    /// with them.
+    bool testThreadIdentifiersComparedBesideAThreadAreNotWrittenPast()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { ptr, ptr, ptr, ptr }
+
+@compared = internal global %struct.Task zeroinitializer
+@unknown = internal global %struct.Task zeroinitializer
+
+declare i32 @pthread_create(ptr, ptr, ptr, ptr)
+declare i32 @pthread_equal(ptr, ptr)
+declare i32 @compare_threads(ptr, ptr)
+
+; The thread copies the spare identifier, read out of its object, into the object's last one.
+define internal ptr @writer(ptr %held) {
+  %spare = getelementptr inbounds %struct.Task, ptr %held, i32 0, i32 1
+  %identifier = load ptr, ptr %spare
+  %last = getelementptr inbounds %struct.Task, ptr %held, i32 0, i32 2
+  store ptr %identifier, ptr %last
+  ret ptr null
+}
+
+; The task keeps its own address, starts the writer on itself into its handle, then compares its
+; last and spare identifiers with pthread_equal.
+define void @compares() {
+  store ptr @compared, ptr getelementptr inbounds (%struct.Task, ptr @compared, i32 0, i32 3)
+  %started = call i32 @pthread_create(ptr @compared, ptr null, ptr @writer, ptr @compared)
+  %last = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @compared, i32 0, i32 2)
+  %spare = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @compared, i32 0, i32 1)
+  %equal = call i32 @pthread_equal(ptr %last, ptr %spare)
+  ret void
+}
+
+; The same, the identifiers compared by a function without a body here.
+define void @hands_unknown() {
+  store ptr @unknown, ptr getelementptr inbounds (%struct.Task, ptr @unknown, i32 0, i32 3)
+  %started = call i32 @pthread_create(ptr @unknown, ptr null, ptr @writer, ptr @unknown)
+  %last = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @unknown, i32 0, i32 2)
+  %spare = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @unknown, i32 0, i32 1)
+  %equal = call i32 @compare_threads(ptr %last, ptr %spare)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr,
+                        "the module of compared identifiers parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        const auto callsInto = [&](const llvm::Function& function)
+        { return analysis::callsIntoLocal(function, classifier); };
+        const auto never = [](const llvm::Instruction&) { return false; };
+        const auto writesPast = [&](llvm::StringRef name) -> std::optional<bool>
+        {
+            const llvm::Function* function = module->getFunction(name);
+            for (const llvm::Instruction& instruction : llvm::instructions(*function))
+            {
+                const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+                if (call != nullptr &&
+                    classifier.classify(*call) == analysis::CallKind::PThreadCreate)
+                    return analysis::writesPastReadOut(*call, {function}, callsInto, never,
+                                                       footprints)
+                        .always;
+            }
+            return std::nullopt;
+        };
+        bool ok = assertTrue(writesPast("compares") == std::optional<bool>(false),
+                             "identifiers read out of the object and compared with pthread_equal "
+                             "are not written past");
+        ok = assertTrue(writesPast("hands_unknown") == std::optional<bool>(true),
+                        "handed to a function without a body here, they may be") &&
+             ok;
+        return ok;
+    }
+
     /// The order the publication walk relies on, asked of the internal predicate directly: a
     /// write no path from the creation leads back to runs only before the thread starts, and may
     /// be left out; one a loop brings back after the creation, though written above it, may not.
@@ -10085,6 +10228,8 @@ int main(int argc, char** argv)
         testOwnAddressOfAStaticTaskInTheFirstRunOfItsFunction,
         testCountedRoundsOfLoopsLoweredFromALocalCounter,
         testFieldReadIsSettledForTheRestOfARun,
+        testThreadIdentifiersComparedAreOnlyNamed,
+        testThreadIdentifiersComparedBesideAThreadAreNotWrittenPast,
         testWritesAroundACreationAreOrderedByItsPaths,
         testClassDataRaceReportsGlobalCounter,
         testSharedObjectByRefReportsGlobalCounter,
