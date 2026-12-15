@@ -7457,6 +7457,10 @@ attributes #0 = { returns_twice }
              .intent = "a first run returning early on a static flag starts no writer",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_run_in_two_rounds_of_a_loop_race.c",
+             .intent = "a loop of two rounds joins the first round's writer before the second starts one",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
              .intent = "the creator assigning the handle through what a call handed the published "
                        "pointer returns",
