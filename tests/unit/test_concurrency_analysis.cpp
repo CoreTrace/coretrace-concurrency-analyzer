@@ -2556,6 +2556,184 @@ end:
         return ok;
     }
 
+    /// What a read of a static task's field finds for the rest of a run of a function no run of
+    /// which overlaps another (#241): the function alone writes the field, each write leaving a
+    /// pointer to a global or none, and none may follow the read. The read then finds what one of
+    /// its runs left there last, or the initializer's pointer; a function not proven to run one
+    /// run at a time, a write that may follow the read, a local's address, a pointer of unknown
+    /// origin, a write by another function or a call returning twice leave nothing settled.
+    bool testFieldReadIsSettledForTheRestOfARun()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Task = type { i64, i64, ptr }
+
+@other = internal global %struct.Task zeroinitializer
+@task = internal global %struct.Task zeroinitializer
+@initialized = internal global %struct.Task { i64 0, i64 0, ptr @other }
+@after = internal global %struct.Task zeroinitializer
+@local = internal global %struct.Task zeroinitializer
+@unknown = internal global %struct.Task zeroinitializer
+@elsewhere = internal global %struct.Task zeroinitializer
+@jumped = internal global %struct.Task zeroinitializer
+
+declare i32 @setjmp(ptr) returns_twice
+
+; What an earlier run left in the field is read, the task's address stored, then the field the
+; earlier value leads to pointed at the other task.
+define internal void @runs() {
+entry:
+  %previous = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @task, i32 0, i32 2)
+  store ptr @task, ptr getelementptr inbounds (%struct.Task, ptr @task, i32 0, i32 2)
+  %earlier = icmp ne ptr %previous, null
+  br i1 %earlier, label %redirect, label %read
+redirect:
+  %field = getelementptr inbounds %struct.Task, ptr %previous, i32 0, i32 2
+  store ptr @other, ptr %field
+  br label %read
+read:
+  %self = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @task, i32 0, i32 2)
+  ret void
+}
+
+; The field, which the initializer points at the other task, gets the task's address on one path.
+define internal void @initialized_runs(i1 %c) {
+entry:
+  br i1 %c, label %write, label %read
+write:
+  store ptr @initialized, ptr getelementptr inbounds (%struct.Task, ptr @initialized, i32 0, i32 2)
+  br label %read
+read:
+  %self = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @initialized, i32 0, i32 2)
+  ret void
+}
+
+; The field pointed at the other task after the read.
+define internal void @after_runs() {
+  store ptr @after, ptr getelementptr inbounds (%struct.Task, ptr @after, i32 0, i32 2)
+  %self = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @after, i32 0, i32 2)
+  store ptr @other, ptr getelementptr inbounds (%struct.Task, ptr @after, i32 0, i32 2)
+  ret void
+}
+
+; The task's address in the field, or on one path a local's.
+define internal void @local_runs(i1 %c) {
+entry:
+  %slot = alloca %struct.Task
+  store ptr @local, ptr getelementptr inbounds (%struct.Task, ptr @local, i32 0, i32 2)
+  br i1 %c, label %write, label %read
+write:
+  store ptr %slot, ptr getelementptr inbounds (%struct.Task, ptr @local, i32 0, i32 2)
+  br label %read
+read:
+  %self = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @local, i32 0, i32 2)
+  ret void
+}
+
+; The task's address in the field, or on one path a pointer of unknown origin.
+define internal void @unknown_runs(ptr %somewhere, i1 %c) {
+entry:
+  store ptr @unknown, ptr getelementptr inbounds (%struct.Task, ptr @unknown, i32 0, i32 2)
+  br i1 %c, label %write, label %read
+write:
+  store ptr %somewhere, ptr getelementptr inbounds (%struct.Task, ptr @unknown, i32 0, i32 2)
+  br label %read
+read:
+  %self = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @unknown, i32 0, i32 2)
+  ret void
+}
+
+; The task's address in the field, which another function points at the other task.
+define internal void @elsewhere_runs() {
+  store ptr @elsewhere, ptr getelementptr inbounds (%struct.Task, ptr @elsewhere, i32 0, i32 2)
+  %self = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @elsewhere, i32 0, i32 2)
+  ret void
+}
+
+define internal void @points_elsewhere() {
+  store ptr @other, ptr getelementptr inbounds (%struct.Task, ptr @elsewhere, i32 0, i32 2)
+  ret void
+}
+
+; The task's address in the field, then a call returning twice before the read.
+define internal void @jumped_runs(ptr %buffer) {
+  store ptr @jumped, ptr getelementptr inbounds (%struct.Task, ptr @jumped, i32 0, i32 2)
+  %again = call i32 @setjmp(ptr %buffer)
+  %self = load ptr, ptr getelementptr inbounds (%struct.Task, ptr @jumped, i32 0, i32 2)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of runs parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        analysis::ParameterFootprints footprints(classifier, module->getDataLayout());
+        // The pointers the read named self in `name` may find in the task's self field, by object
+        // name, the task itself as "task", when `oneAtATime` is proven to run one run at a time;
+        // nothing when the field is not settled there.
+        const auto settledIn =
+            [&](llvm::StringRef name, llvm::StringRef task,
+                llvm::StringRef oneAtATime) -> std::optional<std::vector<std::string>>
+        {
+            const llvm::Function* function = module->getFunction(name);
+            const llvm::GlobalVariable* global =
+                module->getGlobalVariable(task, /*AllowInternal=*/true);
+            const llvm::Instruction* read = nullptr;
+            for (const llvm::Instruction& instruction : llvm::instructions(*function))
+                if (instruction.getName() == "self")
+                    read = &instruction;
+            analysis::GlobalAddressKeeping globals;
+            globals.runningOneAtATime =
+                oneAtATime.empty() ? nullptr : module->getFunction(oneAtATime);
+            const analysis::FieldRead field =
+                analysis::fieldRead(*global, 16, 8, *read, footprints, &globals);
+            if (!field.settled.has_value())
+                return std::nullopt;
+            std::vector<std::string> found;
+            for (const auto& [object, offset] : *field.settled)
+                found.push_back((object == global ? std::string("task") : object->getName().str()) +
+                                "+" + std::to_string(offset));
+            std::sort(found.begin(), found.end());
+            return found;
+        };
+        using Found = std::optional<std::vector<std::string>>;
+        const Found both{std::vector<std::string>{"other+0", "task+0"}};
+        bool ok = assertTrue(settledIn("runs", "task", "runs") == both,
+                             "a function running one run at a time finds the task or the other "
+                             "task, whichever run left it");
+        ok = assertTrue(!settledIn("runs", "task", "").has_value(),
+                        "the same read in a function not proven to run one run at a time is not "
+                        "settled") &&
+             ok;
+        ok = assertTrue(!settledIn("runs", "task", "initialized_runs").has_value(),
+                        "nor in one when another function is the one proven so") &&
+             ok;
+        ok = assertTrue(settledIn("initialized_runs", "initialized", "initialized_runs") == both,
+                        "the pointer the initializer puts in the field counts among those found") &&
+             ok;
+        ok = assertTrue(!settledIn("after_runs", "after", "after_runs").has_value(),
+                        "a write that may follow the read leaves nothing settled") &&
+             ok;
+        ok = assertTrue(
+                 !settledIn("local_runs", "local", "local_runs").has_value(),
+                 "a local's address, an earlier run's to a later one, leaves nothing settled") &&
+             ok;
+        ok = assertTrue(!settledIn("unknown_runs", "unknown", "unknown_runs").has_value(),
+                        "a pointer of unknown origin leaves nothing settled") &&
+             ok;
+        ok = assertTrue(!settledIn("elsewhere_runs", "elsewhere", "elsewhere_runs").has_value(),
+                        "a write by another function leaves nothing settled") &&
+             ok;
+        ok = assertTrue(!settledIn("jumped_runs", "jumped", "jumped_runs").has_value(),
+                        "a call returning twice leaves nothing settled") &&
+             ok;
+        return ok;
+    }
+
     /// The order the publication walk relies on, asked of the internal predicate directly: a
     /// write no path from the creation leads back to runs only before the thread starts, and may
     /// be left out; one a loop brings back after the creation, though written above it, may not.
@@ -9906,6 +10084,7 @@ int main(int argc, char** argv)
         testOwnAddressKeepsOrderOnlyInTheEntryRunningOnce,
         testOwnAddressOfAStaticTaskInTheFirstRunOfItsFunction,
         testCountedRoundsOfLoopsLoweredFromALocalCounter,
+        testFieldReadIsSettledForTheRestOfARun,
         testWritesAroundACreationAreOrderedByItsPaths,
         testClassDataRaceReportsGlobalCounter,
         testSharedObjectByRefReportsGlobalCounter,
