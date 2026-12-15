@@ -17,6 +17,7 @@
 #include <llvm/Analysis/AliasAnalysis.h>
 #include <llvm/Analysis/CFG.h>
 #include <llvm/Analysis/CaptureTracking.h>
+#include <llvm/Analysis/ConstantFolding.h>
 #include <llvm/Analysis/TargetLibraryInfo.h>
 #include <llvm/Analysis/LoopInfo.h>
 #include <llvm/Analysis/ValueTracking.h>
@@ -852,6 +853,44 @@ namespace ctrace::concurrency::internal::analysis
                         values.push_back(*left);
                 }
                 if (known && ahead && !values.empty())
+                    *settled = std::move(values);
+            }
+            // A function whose runs follow one another and that alone writes a global's bytes,
+            // each write leaving a pointer to a global, or none, and none able to follow the read,
+            // finds at the read what one of its runs left there last, or the initializer, and
+            // keeps it for the rest of the run. A local's address would be an earlier run's.
+            const auto* pointerRead = llvm::dyn_cast<llvm::LoadInst>(&read);
+            if (settled != nullptr && !settled->has_value() && global != nullptr && !runsOnce &&
+                globals != nullptr && globals->runningOneAtATime == &home && !returnsTwice &&
+                pointerRead != nullptr && pointerRead->getType()->isPointerTy() &&
+                global->hasDefinitiveInitializer())
+            {
+                std::vector<std::pair<const llvm::Value*, std::int64_t>> values;
+                bool known = true;
+                for (const auto& [by, left] : slotWrites)
+                {
+                    if (!left.has_value() || llvm::isa_and_nonnull<llvm::AllocaInst>(left->first) ||
+                        by->getFunction() != &home ||
+                        llvm::isPotentiallyReachable(&read, by, nullptr, &dominators))
+                    {
+                        known = false;
+                        break;
+                    }
+                    if (left->first != nullptr && llvm::find(values, *left) == values.end())
+                        values.push_back(*left);
+                }
+                const llvm::APInt at(layout.getIndexTypeSizeInBits(global->getType()),
+                                     static_cast<std::uint64_t>(slot), /*isSigned=*/true);
+                const llvm::Constant* initial =
+                    known ? llvm::ConstantFoldLoadFromConst(
+                                const_cast<llvm::Constant*>(global->getInitializer()),
+                                pointerRead->getType(), at, layout)
+                          : nullptr;
+                const Left initially = initial != nullptr ? identified(*initial) : std::nullopt;
+                if (initially.has_value() && initially->first != nullptr &&
+                    llvm::find(values, *initially) == values.end())
+                    values.push_back(*initially);
+                if (initially.has_value() && !values.empty())
                     *settled = std::move(values);
             }
             const auto held = ownAt.find(slot);

@@ -79,7 +79,10 @@ namespace ctrace::concurrency::internal::analysis
     /// `ownOffset` when they hold the object's own address; `settled` when every write of them
     /// leaves a known pointer there, one comes ahead of `read` on every path and none may follow
     /// it, so that every later read finds what `read` does: those pointers, each an object and
-    /// an offset into it, a null pointer left out. Neither when a write goes unjudged.
+    /// an offset into it, a null pointer left out. A static global's bytes in a function running
+    /// one run at a time, as `GlobalAddressKeeping` tells, are settled the same way without a
+    /// write ahead of `read`, the initializer's pointer counted among those it may find, and
+    /// every later read of the run finds what `read` does. Neither when a write goes unjudged.
     struct FieldRead
     {
         std::optional<std::int64_t> ownOffset;
@@ -295,7 +298,12 @@ namespace ctrace::concurrency::internal::analysis
     /// static global follows its own order within that run (#241). `firstRunOf` is a function
     /// judged in its first run, which a caller has proven no other run of it precedes or
     /// overlaps: no earlier run left anything in a static global, so that run follows its own
-    /// order as the entry's does. A unit analysed alone knows nothing else.
+    /// order as the entry's does. `runningOneAtATime` is a function a caller has proven no run of
+    /// overlaps another: when that function alone writes a static global's field, each write
+    /// leaving a known pointer and none able to follow a read of it in the run, the read finds one
+    /// of those pointers, left by this run or an earlier one, or the initializer's, and every later
+    /// read of the run finds the same, whichever run it is. A unit analysed alone knows nothing
+    /// else.
     struct GlobalAddressKeeping
     {
         bool assumeKept = false;
@@ -305,6 +313,7 @@ namespace ctrace::concurrency::internal::analysis
         std::unordered_set<std::string>* judgedUnknownCode = nullptr;
         const llvm::Function* entryRunningOnce = nullptr;
         const llvm::Function* firstRunOf = nullptr;
+        const llvm::Function* runningOneAtATime = nullptr;
     };
 
     /// Whether the address of `global` goes, in this unit, where it can be read back from memory
