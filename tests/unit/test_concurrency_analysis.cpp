@@ -7465,6 +7465,10 @@ attributes #0 = { returns_twice }
              .intent = "a spare writer started between two calls runs beside the second call's writer",
              .dataRace = 3},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_spare_writer_overlapping_two_rounds_of_a_loop_race.c",
+             .intent = "a spare writer started before a loop of two rounds runs beside both rounds' writers",
+             .dataRace = 3},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
              .intent = "the creator assigning the handle through what a call handed the published "
                        "pointer returns",
