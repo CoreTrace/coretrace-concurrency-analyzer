@@ -5,6 +5,7 @@
 #include "internal/analysis/cross_tu/program_symbol_index.hpp"
 #include "internal/analysis/facts.hpp"
 #include "internal/analysis/held_member_analysis.hpp"
+#include "internal/analysis/ir_utils.hpp"
 #include "internal/analysis/parameter_footprints.hpp"
 #include "internal/analysis/thread_completion_analysis.hpp"
 #include "internal/ir_loader.hpp"
@@ -2319,6 +2320,238 @@ define internal void @after_run() {
                                              &globals) == refused,
                         "a field pointed elsewhere after the task's address stays unknown in the "
                         "first run") &&
+             ok;
+        return ok;
+    }
+
+    /// The rounds a loop -O0 lowers from a local counter runs at most (#241): a counter stored a
+    /// constant on the way in and its sum with a positive step in the one latch, tested against a
+    /// constant, bounds them; a bound read from a parameter, a counter written in the body or whose
+    /// address goes elsewhere, a second latch, or a counter counting down bounds nothing.
+    bool testCountedRoundsOfLoopsLoweredFromALocalCounter()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+declare void @use(ptr)
+
+define void @two() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %cond
+cond:
+  %v = load i32, ptr %i
+  %c = icmp slt i32 %v, 2
+  br i1 %c, label %body, label %end
+body:
+  br label %inc
+inc:
+  %w = load i32, ptr %i
+  %n = add nsw i32 %w, 1
+  store i32 %n, ptr %i
+  br label %cond
+end:
+  ret void
+}
+
+define void @three() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %cond
+cond:
+  %v = load i32, ptr %i
+  %c = icmp slt i32 %v, 3
+  br i1 %c, label %body, label %end
+body:
+  br label %inc
+inc:
+  %w = load i32, ptr %i
+  %n = add nsw i32 %w, 1
+  store i32 %n, ptr %i
+  br label %cond
+end:
+  ret void
+}
+
+define void @inclusive() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %cond
+cond:
+  %v = load i32, ptr %i
+  %c = icmp sle i32 %v, 2
+  br i1 %c, label %body, label %end
+body:
+  br label %inc
+inc:
+  %w = load i32, ptr %i
+  %n = add nsw i32 %w, 1
+  store i32 %n, ptr %i
+  br label %cond
+end:
+  ret void
+}
+
+define void @unequal() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %cond
+cond:
+  %v = load i32, ptr %i
+  %c = icmp ne i32 %v, 2
+  br i1 %c, label %body, label %end
+body:
+  br label %inc
+inc:
+  %w = load i32, ptr %i
+  %n = add nsw i32 %w, 1
+  store i32 %n, ptr %i
+  br label %cond
+end:
+  ret void
+}
+
+define void @bound(i32 %limit) {
+entry:
+  %i = alloca i32
+  %n.addr = alloca i32
+  store i32 %limit, ptr %n.addr
+  store i32 0, ptr %i
+  br label %cond
+cond:
+  %v = load i32, ptr %i
+  %m = load i32, ptr %n.addr
+  %c = icmp slt i32 %v, %m
+  br i1 %c, label %body, label %end
+body:
+  br label %inc
+inc:
+  %w = load i32, ptr %i
+  %n = add nsw i32 %w, 1
+  store i32 %n, ptr %i
+  br label %cond
+end:
+  ret void
+}
+
+define void @written() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %cond
+cond:
+  %v = load i32, ptr %i
+  %c = icmp slt i32 %v, 2
+  br i1 %c, label %body, label %end
+body:
+  store i32 0, ptr %i
+  br label %inc
+inc:
+  %w = load i32, ptr %i
+  %n = add nsw i32 %w, 1
+  store i32 %n, ptr %i
+  br label %cond
+end:
+  ret void
+}
+
+define void @escaped() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %cond
+cond:
+  %v = load i32, ptr %i
+  %c = icmp slt i32 %v, 2
+  br i1 %c, label %body, label %end
+body:
+  call void @use(ptr %i)
+  br label %inc
+inc:
+  %w = load i32, ptr %i
+  %n = add nsw i32 %w, 1
+  store i32 %n, ptr %i
+  br label %cond
+end:
+  ret void
+}
+
+define void @two_latches(i1 %skip) {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %cond
+cond:
+  %v = load i32, ptr %i
+  %c = icmp slt i32 %v, 2
+  br i1 %c, label %body, label %end
+body:
+  br i1 %skip, label %cond, label %inc
+inc:
+  %w = load i32, ptr %i
+  %n = add nsw i32 %w, 1
+  store i32 %n, ptr %i
+  br label %cond
+end:
+  ret void
+}
+
+define void @countdown() {
+entry:
+  %i = alloca i32
+  store i32 2, ptr %i
+  br label %cond
+cond:
+  %v = load i32, ptr %i
+  %c = icmp sgt i32 %v, 0
+  br i1 %c, label %body, label %end
+body:
+  br label %inc
+inc:
+  %w = load i32, ptr %i
+  %n = add nsw i32 %w, -1
+  store i32 %n, ptr %i
+  br label %cond
+end:
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of loops parses: " + error.message))
+            return false;
+
+        const auto roundsOf = [&](llvm::StringRef name) -> std::optional<unsigned>
+        {
+            llvm::Function& function = *module->getFunction(name);
+            const llvm::DominatorTree dominators(function);
+            const llvm::LoopInfo loops(dominators);
+            return analysis::countedRounds(*loops.getTopLevelLoops().front(), dominators);
+        };
+        bool ok = true;
+        ok = assertTrue(roundsOf("two") == 2u, "a counter below 2 runs two rounds") && ok;
+        ok = assertTrue(roundsOf("three") == 3u, "a counter below 3 runs three rounds") && ok;
+        ok = assertTrue(roundsOf("inclusive") == 3u, "a counter up to 2 runs three rounds") && ok;
+        ok = assertTrue(roundsOf("unequal") == 2u, "a counter unequal to 2 runs two rounds") && ok;
+        ok = assertTrue(!roundsOf("bound").has_value(),
+                        "a bound a parameter gives bounds nothing") &&
+             ok;
+        ok = assertTrue(!roundsOf("written").has_value(),
+                        "a counter the body writes bounds nothing") &&
+             ok;
+        ok = assertTrue(!roundsOf("escaped").has_value(),
+                        "a counter whose address goes to a call bounds nothing") &&
+             ok;
+        ok = assertTrue(!roundsOf("two_latches").has_value(),
+                        "a loop with a second latch bounds nothing") &&
+             ok;
+        ok = assertTrue(!roundsOf("countdown").has_value(),
+                        "a counter counting down bounds nothing") &&
              ok;
         return ok;
     }
@@ -9640,6 +9873,7 @@ int main(int argc, char** argv)
         testOwnAddressRefusesASlotReadAsAnIntegerHandedOn,
         testOwnAddressKeepsOrderOnlyInTheEntryRunningOnce,
         testOwnAddressOfAStaticTaskInTheFirstRunOfItsFunction,
+        testCountedRoundsOfLoopsLoweredFromALocalCounter,
         testWritesAroundACreationAreOrderedByItsPaths,
         testClassDataRaceReportsGlobalCounter,
         testSharedObjectByRefReportsGlobalCounter,
