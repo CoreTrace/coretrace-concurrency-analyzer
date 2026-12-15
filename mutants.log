@@ -1,0 +1,8 @@
+SURVIVED      g17-copy-before-the-creation-accepted: 100% tests passed, 0 tests failed out of 13
+SURVIVED      g18-copy-through-another-read-accepted: 100% tests passed, 0 tests failed out of 13
+SURVIVED      g19-others-replacing-the-handle-ignored: 100% tests passed, 0 tests failed out of 13
+SURVIVED      g20-unknown-index-accepted: 100% tests passed, 0 tests failed out of 13
+SURVIVED      g21-any-creation-kind: 100% tests passed, 0 tests failed out of 13
+SURVIVED      g22-thread-rewriting-the-handle-ignored: 100% tests passed, 0 tests failed out of 13
+SURVIVED      g23-callers-alias-ignored: 100% tests passed, 0 tests failed out of 13
+tree rebuilt unmutated
