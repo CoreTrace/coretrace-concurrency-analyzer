@@ -7726,6 +7726,10 @@ attributes #0 = { returns_twice }
              .intent = "three runs join a copy of the writer's handle taken after the creation",
              .dataRace = 1},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_run_three_times_from_a_field_its_initializer_sets_race.c",
+             .intent = "a field the initializer points at the other task leads each join to its writer",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
              .intent = "the creator assigning the handle through what a call handed the published "
                        "pointer returns",
