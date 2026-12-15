@@ -7445,6 +7445,10 @@ attributes #0 = { returns_twice }
              .intent = "a static task's field moved the same way in main, which runs once, leads "
                        "the join to the writer"},
             {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_function_run_twice_joining_its_first_writer_race.c",
+             .intent = "a function run twice joins its first run's writer before its second starts one",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
                      "data_race_creator_assigning_handle_through_pointer_a_call_returns_race.c",
              .intent = "the creator assigning the handle through what a call handed the published "
                        "pointer returns",
