@@ -390,6 +390,8 @@ namespace ctrace::concurrency::internal::analysis::cross_tu
                                              moduleReport.functions.end());
         }
 
+        // Each unit numbered its own diagnostics from one.
+        numberDiagnostics(analysis.report.diagnostics);
         analysis.report.diagnosticsSummary = computeSummary(analysis.report.diagnostics);
         return analysis;
     }

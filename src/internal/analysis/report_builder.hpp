@@ -14,4 +14,7 @@ namespace ctrace::concurrency::internal::analysis
     /// function summaries report what was computed; without this they would report zero for
     /// counts nobody took.
     void finalizeReport(DiagnosticReport& report, const TUFacts& facts, bool accessesWereComputed);
+    /// Gives `diagnostics` the ids diag-1, diag-2, ... in their order, unique within the report
+    /// they make up.
+    void numberDiagnostics(std::vector<Diagnostic>& diagnostics);
 } // namespace ctrace::concurrency::internal::analysis
