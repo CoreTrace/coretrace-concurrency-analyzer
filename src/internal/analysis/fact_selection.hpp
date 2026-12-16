@@ -94,10 +94,11 @@ namespace ctrace::concurrency::internal::analysis
         }
         /// The task analysis: which entries are live at each instruction, and which spawn
         /// sites can overlap. Both the accesses and the lock orders carry its answers, and the
-        /// entry concurrency is corrected by it.
+        /// entry concurrency is corrected by it. The lifecycles read the joins of the identifiers
+        /// calls return that it finds.
         [[nodiscard]] bool taskConcurrency() const noexcept
         {
-            return threadEntries || accesses || lockOrders;
+            return threadEntries || accesses || lockOrders || threadLifecycles;
         }
 
         /// The facts the selected rules read, and in a project analysis the cross-unit channels

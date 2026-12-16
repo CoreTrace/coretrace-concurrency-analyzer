@@ -285,6 +285,18 @@ namespace ctrace::concurrency::internal::analysis
                name.starts_with("_ZdaPv");
     }
 
+    bool ConcurrencySymbolClassifier::identifiesCallingThread(const llvm::CallBase& call) const
+    {
+        const llvm::Function* callee = directCallee(call);
+        return callee != nullptr && matchesPlainSymbol(canonicalName(*callee), "pthread_self");
+    }
+
+    bool ConcurrencySymbolClassifier::comparesThreadIdentifiers(const llvm::CallBase& call) const
+    {
+        const llvm::Function* callee = directCallee(call);
+        return callee != nullptr && matchesPlainSymbol(canonicalName(*callee), "pthread_equal");
+    }
+
     bool ConcurrencySymbolClassifier::isAsyncSignalUnsafe(const llvm::CallBase& call) const
     {
         const llvm::Function* callee = directCallee(call);

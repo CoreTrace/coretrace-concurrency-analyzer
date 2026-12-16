@@ -3,8 +3,11 @@
 
 #include "concurrency_symbol_classifier.hpp"
 
+#include <llvm/ADT/STLFunctionalExtras.h>
+
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -12,13 +15,16 @@
 
 namespace llvm
 {
+    class AllocaInst;
     class BasicBlock;
     class CallBase;
     class DataLayout;
     class DominatorTree;
     class Function;
+    class GlobalVariable;
     class Instruction;
     class Loop;
+    class LoopInfo;
     class Module;
     class StoreInst;
     class Use;
@@ -30,6 +36,8 @@ namespace ctrace::concurrency::internal::analysis
     class ConcurrencySymbolClassifier;
     class LlvmFunctionAnalysisProvider;
     class ParameterFootprints;
+    class ProgramSymbolIndex;
+    struct GlobalAddressKeeping;
 
     /// Where a join has certainly waited for its thread: after a `std::thread::join`, which
     /// throws otherwise, and after a `pthread_join` whose result is unused; on the branch taken
@@ -51,6 +59,81 @@ namespace ctrace::concurrency::internal::analysis
     /// makes is read as that join, with `PThreadJoin` as its kind.
     [[nodiscard]] std::optional<JoinSuccess> joinSuccessOf(const llvm::CallBase& join,
                                                            CallKind kind);
+
+    /// Whether anything that may run before `at` in its function may write memory other than
+    /// the function's own locals: `at` included when a cycle brings it back. A pointer read out
+    /// of a parameter's object where this is false is the one the caller left there.
+    [[nodiscard]] bool mayWriteOutsideLocalsBefore(const llvm::Instruction& at);
+
+    /// The offset into `object`, a local of the function `read` is in or a static global, of
+    /// the object's own address `read` finds `slot` bytes into it, `size` bytes long, when every
+    /// write of those bytes that may come before `read` keeps that address there (#241).
+    /// Nothing when a write, a copy or a call that may change them goes unjudged. A static
+    /// global's bytes follow the order of a run only in the entry `globals` tells runs once.
+    [[nodiscard]] std::optional<std::int64_t>
+    ownAddressRead(const llvm::Value& object, std::int64_t slot, std::uint64_t size,
+                   const llvm::Instruction& read, ParameterFootprints& footprints,
+                   const GlobalAddressKeeping* globals = nullptr);
+
+    /// What `read` may find in the same bytes, as `ownAddressRead` judges them (#241):
+    /// `ownOffset` when they hold the object's own address; `settled` when every write of them
+    /// leaves a known pointer there, one comes ahead of `read` on every path and none may follow
+    /// it, so that every later read finds what `read` does: those pointers, each an object and
+    /// an offset into it, a null pointer left out. A static global's bytes in a function running
+    /// one run at a time, as `GlobalAddressKeeping` tells, are settled the same way without a
+    /// write ahead of `read`, the initializer's pointer counted among those it may find, and
+    /// every later read of the run finds what `read` does. Neither when a write goes unjudged.
+    struct FieldRead
+    {
+        std::optional<std::int64_t> ownOffset;
+        std::optional<std::vector<std::pair<const llvm::Value*, std::int64_t>>> settled;
+    };
+    [[nodiscard]] FieldRead fieldRead(const llvm::Value& object, std::int64_t slot,
+                                      std::uint64_t size, const llvm::Instruction& read,
+                                      ParameterFootprints& footprints,
+                                      const GlobalAddressKeeping* globals = nullptr);
+
+    /// The pointer one store left in the `size` bytes `offset` bytes into `object`, a local of
+    /// the function making `call`, when `call` hands the local on. The local's address goes
+    /// nowhere but into its own bytes, never read back here, to `call`, and to calls that write
+    /// none of those bytes, themselves or through the thread they start, at any time: a
+    /// creation filling a handle elsewhere in the local or reading its attributes, a thread or a
+    /// function this unit holds the code of, whose footprint writes none of them, keeps no
+    /// address and hands the local on to nothing. No instruction unseen here, in this thread or
+    /// another, can then write those bytes before the call. The store covers them exactly, comes
+    /// ahead of `call` on every path, and no other write to them can follow it before the call,
+    /// which a cycle would bring back. Null otherwise.
+    [[nodiscard]] const llvm::Value*
+    storedBefore(const llvm::AllocaInst& object, std::int64_t offset, std::uint64_t size,
+                 const llvm::CallBase& call, const llvm::DataLayout& layout,
+                 const llvm::DominatorTree& dominators, ParameterFootprints& footprints);
+
+    /// The pthread_create that left the thread of the handle of `size` bytes `offset` bytes into
+    /// `object` before `call`, on the same terms as `storedBefore`: the creation fills those bytes
+    /// exactly, ahead of the call on every path, and nothing else can write them before it, the
+    /// thread it starts included. Null otherwise.
+    [[nodiscard]] const llvm::CallBase*
+    creationBefore(const llvm::AllocaInst& object, std::int64_t offset, std::uint64_t size,
+                   const llvm::CallBase& call, const llvm::DataLayout& layout,
+                   const llvm::DominatorTree& dominators, ParameterFootprints& footprints);
+
+    /// A pthread_join made before an instruction, of the handle of `size` bytes read `offset`
+    /// bytes into what the parameter `parameter` designates.
+    struct JoinBefore
+    {
+        unsigned parameter = 0;
+        std::int64_t offset = 0;
+        std::uint64_t size = 0;
+    };
+
+    /// The joins that may run before `at` in its function, `at` included when a cycle brings it
+    /// back, when they are all that may write memory other than the function's own locals there:
+    /// each a pthread_join, its result discarded, of a handle read at a constant offset into what
+    /// a parameter designates. Nothing when anything else may write that memory. A join brings in
+    /// what the threads it may end wrote, which only the calls of the function can tell.
+    [[nodiscard]] std::optional<std::vector<JoinBefore>>
+    joinsBefore(const llvm::Instruction& at, const ConcurrencySymbolClassifier& classifier,
+                const llvm::DataLayout& layout);
 
     /// The value the pointer `address` is a constant number of bytes past, and that number,
     /// `extra` added: through the locals unoptimized code keeps a pointer in, as
@@ -151,12 +234,264 @@ namespace ctrace::concurrency::internal::analysis
                                               const llvm::Value& handle,
                                               ParameterFootprints& footprints);
 
-    /// Whether `creation` hands the thread it starts on `entry` a pointer that may point into the
-    /// storage of the handle it fills, where `threadMayReplaceHandle` says that thread may write
-    /// the handle. A handle whose place is unknown counts as such. A pointer may point into the
-    /// storage when it is formed from it, at a constant place or among the objects a pointer whose
-    /// place is unknown may come from, or, for a local whose address has escaped, when it is read
-    /// from memory.
+    /// A pointer as one function names it: `offset` bytes past `base` when that distance is
+    /// known. No base stands for a pointer read from memory or returned by a call, which the
+    /// function cannot name. With `readAt`, `base` is a parameter and the pointer lies `offset`
+    /// bytes past the one read `*readAt` bytes into the object it designates, read where
+    /// nothing has yet written memory the function does not own: the one each caller left
+    /// there.
+    struct PlacedPointer
+    {
+        const llvm::Value* base = nullptr;
+        std::optional<std::int64_t> offset;
+        std::optional<std::int64_t> readAt;
+    };
+
+    /// A question the function starting a thread cannot answer alone, because one side is an
+    /// object a caller passes: whether `handed`, the pointer the thread receives, points into
+    /// the object holding the `size` bytes of the handle at `handle`. A base is a parameter of
+    /// the function asked, or a global. The size is unknown while the handle's address is a
+    /// parameter itself, which no type sizes; the call passing a field's address for it tells.
+    /// `entry` is the thread's entry when what it writes past its parameter is known; without
+    /// it, `written` is the number of bytes the thread writes at `handed` when that is all it
+    /// writes there, as for a place it writes directly. Two places found in one object can be
+    /// compared only with one of them: without, the thread may write the handle from anywhere
+    /// in the object. With `byUnknownCode`, `handed` stands for nothing: the thread runs code
+    /// without a body here, which may write any global another unit names and any object whose
+    /// address may come back; the question is whether the handle may lie in one.
+    struct HandleAliasQuestion
+    {
+        PlacedPointer handle;
+        std::optional<std::uint64_t> size;
+        PlacedPointer handed;
+        const llvm::Function* entry = nullptr;
+        std::optional<std::uint64_t> written;
+        bool byUnknownCode = false;
+    };
+
+    /// What a function writes by other ways than the pointers it is handed, for the units that
+    /// call it without its body: the globals it writes, by program symbol; the functions it calls
+    /// or starts a thread on that may write further, by program symbol; and whether it may write
+    /// anything else, through a pointer read from memory or by code no call names (#241).
+    struct WritesAside
+    {
+        std::unordered_set<std::string> globals;
+        std::unordered_set<std::string> calls;
+        bool anywhere = false;
+    };
+
+    /// What `function` itself writes by other ways than the pointers its parameters reach,
+    /// outside its locals and the objects it allocates, and the functions it calls or starts a
+    /// thread on that are not the library's (#241).
+    [[nodiscard]] WritesAside ownWritesAside(const llvm::Function& function,
+                                             ParameterFootprints& footprints);
+
+    /// What a unit analysed within a project knows of the globals other units name. A global
+    /// another unit keeps the address of may be designated by a pointer read from memory, as one
+    /// this unit keeps the address of; with `assumeKept`, every global another unit may name
+    /// counts as such. The globals this unit judges no unit keeps the address of are added to
+    /// `judgedNotKept`, so that the unit can be analysed again once another one turns out to.
+    /// What a function without a body here writes is read from `program`, which knows the units
+    /// defining it; the functions it does not know yet are added to `judgedUnknownCode`, for the
+    /// same reason. `entryRunningOnce` is the program's entry when it runs once as the unit sees
+    /// it, no call in sight naming it and no other unit of a project either: what it does to a
+    /// static global follows its own order within that run (#241). `firstRunOf` is a function
+    /// judged in its first run, which a caller has proven no other run of it precedes or
+    /// overlaps: no earlier run left anything in a static global, so that run follows its own
+    /// order as the entry's does. `runningOneAtATime` is a function a caller has proven no run of
+    /// overlaps another: when that function alone writes a static global's field, each write
+    /// leaving a known pointer and none able to follow a read of it in the run, the read finds one
+    /// of those pointers, left by this run or an earlier one, or the initializer's, and every later
+    /// read of the run finds the same, whichever run it is. A unit analysed alone knows nothing
+    /// else.
+    struct GlobalAddressKeeping
+    {
+        bool assumeKept = false;
+        const std::unordered_set<std::string>* keptElsewhere = nullptr;
+        std::unordered_set<std::string>* judgedNotKept = nullptr;
+        const ProgramSymbolIndex* program = nullptr;
+        std::unordered_set<std::string>* judgedUnknownCode = nullptr;
+        const llvm::Function* entryRunningOnce = nullptr;
+        const llvm::Function* firstRunOf = nullptr;
+        const llvm::Function* runningOneAtATime = nullptr;
+    };
+
+    /// Whether the address of `global` goes, in this unit, where it can be read back from memory
+    /// or returned by a call.
+    [[nodiscard]] bool globalAddressKept(const llvm::GlobalVariable& global,
+                                         const ConcurrencySymbolClassifier& classifier);
+
+    /// Whether a thread may replace its own handle: always, or when a caller of the function
+    /// asked answers yes to one of the questions.
+    struct OwnHandleRewrite
+    {
+        bool always = false;
+        std::vector<HandleAliasQuestion> ifCallersAlias;
+    };
+
+    /// Whether `creation` hands the thread it starts on `entry` a pointer into the storage of the
+    /// handle it fills, through which `threadMayReplaceHandle` says the thread may write that
+    /// handle. A handle whose place is unknown counts as such. Two objects are distinct only on
+    /// proof: a local or a fresh allocation is not what a parameter or a global designates; two
+    /// globals are two objects; a pointer read from memory or returned by a call designates a
+    /// local, a global or a parameter's object only once that object's address has gone where it
+    /// can be read back. What depends on the objects the callers pass is left to them as
+    /// questions, in terms of the creating function's parameters.
+    [[nodiscard]] OwnHandleRewrite
+    ownHandleRewriteBy(const llvm::CallBase& creation, CallKind kind, const llvm::Function* entry,
+                       ParameterFootprints& footprints,
+                       const GlobalAddressKeeping* globals = nullptr);
+
+    /// Whether the thread `creation` starts on `entry` may write the bytes of `handle`, a handle
+    /// another creation fills, judged as `ownHandleRewriteBy` judges a thread's own: through the
+    /// places it writes aside and the code without a body here it runs, and, with
+    /// `handedInFrame`, through the pointers `creation` hands it, which then lie in the frame of
+    /// the function `handle` is formed in. Without it, those pointers are left to the caller.
+    [[nodiscard]] OwnHandleRewrite handleRewriteBy(const llvm::Value& handle,
+                                                   const llvm::CallBase& creation, CallKind kind,
+                                                   const llvm::Function* entry, bool handedInFrame,
+                                                   ParameterFootprints& footprints,
+                                                   const GlobalAddressKeeping* globals = nullptr);
+
+    /// What `call` answers to `question`, asked of `callee`, the function it runs: the question
+    /// again with what the call passes for each parameter, in the frame of the function making
+    /// the call, `dominators` being that function's. A pointer read from a parameter's object
+    /// is the one the caller provably left there: stored by the caller into a local only this
+    /// call is handed, or read in turn from one of its own parameters' objects with nothing
+    /// written before the call. Otherwise it is a pointer the caller cannot name either.
+    [[nodiscard]] OwnHandleRewrite
+    answerAtCall(const llvm::CallBase& call, const llvm::Function& callee,
+                 const HandleAliasQuestion& question, const llvm::DominatorTree& dominators,
+                 ParameterFootprints& footprints, const GlobalAddressKeeping* globals = nullptr);
+
+    /// Whether `first` and `second`, two pointers a function hands a call, may designate one
+    /// object, as far as that function can tell: always, or when a caller of the function
+    /// answers yes to one of the questions left. A null `second` stands for a pointer read from
+    /// memory or returned by a call. Two places in one object count as one object: nothing tells
+    /// what the callee does with them.
+    [[nodiscard]] OwnHandleRewrite
+    pointersMayDesignateOneObject(const llvm::Value& first, const llvm::Value* second,
+                                  const llvm::DataLayout& layout, ParameterFootprints& footprints,
+                                  const GlobalAddressKeeping* globals = nullptr);
+
+    /// A place as every frame names it: `offset` bytes into an object, a local, a global or an
+    /// allocation, the offset unknown when not given. Without an object, the place lies `offset`
+    /// bytes past `through`, a pointer read from memory or returned by a call, which may
+    /// designate any object whose address may come back; no `through` when not known.
+    struct RootedPlace
+    {
+        const llvm::Value* object = nullptr;
+        std::optional<std::int64_t> offset;
+        const llvm::Value* through = nullptr;
+    };
+
+    /// A call that may run a function, handing it its parameters: a call of it, or, with
+    /// `startsThread`, a creation starting it as a thread's entry, which hands its fourth
+    /// operand as the first parameter.
+    struct CallInto
+    {
+        const llvm::CallBase* call = nullptr;
+        bool startsThread = false;
+    };
+
+    /// The calls that may run a function. Nothing when some may not show.
+    using CallsInto =
+        llvm::function_ref<std::optional<std::vector<CallInto>>(const llvm::Function&)>;
+
+    /// The calls of `function` and the creations starting it as a thread's entry, for a
+    /// function local to the unit whose address goes nowhere else. Nothing otherwise: another
+    /// unit, or a pointer to it, may call it with anything.
+    [[nodiscard]] std::optional<std::vector<CallInto>>
+    callsIntoLocal(const llvm::Function& function, const ConcurrencySymbolClassifier& classifier);
+
+    /// The rooted places `pointer`, `offset` bytes further, may lie at: followed through the
+    /// constant offsets and the locals unoptimized code keeps pointers in, a parameter up to what
+    /// each call `callsInto` gives passes there. A parameter met again while followed adds
+    /// nothing: every other path to it is followed. Nothing when a call may not show, or deeper
+    /// than the callers followed for aliases.
+    [[nodiscard]] std::optional<std::vector<RootedPlace>>
+    rootedPlaces(const llvm::Value& pointer, std::int64_t offset, CallsInto callsInto,
+                 const llvm::DataLayout& layout);
+
+    /// Whether every write `instruction` makes is done before the thread a creation starts, as
+    /// the code making that creation can tell: the creation fills its handle afterwards.
+    using WrittenBeforeStart = llvm::function_ref<bool(const llvm::Instruction&)>;
+
+    /// Whether `instruction` runs only before `creation` in a run of the function holding both:
+    /// no path leads from the creation to it, and the function calls nothing returning twice,
+    /// which could run earlier code again. Whether that function runs once in the program is the
+    /// caller's to tell.
+    [[nodiscard]] bool runsOnlyBeforeCreation(const llvm::Instruction& instruction,
+                                              const llvm::CallBase& creation,
+                                              const llvm::DominatorTree& dominators,
+                                              const llvm::LoopInfo& loops);
+
+    /// Whether the code `runners` run, themselves and through the functions they call but not
+    /// the threads they start, may write the bytes of the handle the pthread_create `creation`
+    /// fills past a pointer read out of memory the object it starts its thread on may lead to,
+    /// where that thread may have left a copy of a pointer read there: followed through the
+    /// pointers formed from it, those read through it, the locals and bytes it is copied into,
+    /// and the calls handed it or returning it, or put where the walk does not follow it, such a
+    /// pointer may lead to any object whose address may come back. A write an instruction makes
+    /// past such a pointer while it runs does not count when `writtenBeforeStart` tells it is
+    /// done before the thread starts; such a pointer put where the walk does not follow it counts
+    /// wherever that is done, as it may be written past later. Code without a body here, run
+    /// on their thread, may write the handle as `ownHandleRewriteBy` judges such code and, handed
+    /// memory the object may lead to, may follow the copy there and write past it, whatever the
+    /// units defining it tell of what they write aside. Both pointers are followed to the objects
+    /// every frame names through `callsInto`.
+    [[nodiscard]] OwnHandleRewrite
+    writesPastReadOut(const llvm::CallBase& creation,
+                      const std::vector<const llvm::Function*>& runners, CallsInto callsInto,
+                      WrittenBeforeStart writtenBeforeStart, ParameterFootprints& footprints,
+                      const GlobalAddressKeeping* globals = nullptr);
+
+    /// Whether `firstSize` bytes at `first` and `secondSize` bytes at `second` may overlap, a
+    /// size unknown covering the rest of the object. Two identified objects are distinct; a
+    /// place without an object may lie in one only once its address may come back, as
+    /// `KeptAddresses` judges it.
+    [[nodiscard]] bool rootedPlacesMayOverlap(const RootedPlace& first,
+                                              std::optional<std::uint64_t> firstSize,
+                                              const RootedPlace& second,
+                                              std::optional<std::uint64_t> secondSize,
+                                              const ConcurrencySymbolClassifier& classifier,
+                                              const GlobalAddressKeeping* globals = nullptr);
+
+    /// The bytes a thread handle at `address` occupies, from the type the address is formed
+    /// with; nothing when it does not tell.
+    [[nodiscard]] std::optional<std::uint64_t> handleBytes(const llvm::Value& address,
+                                                           const llvm::DataLayout& layout);
+
+    /// The globals `pointer` may designate, as the function handing it can tell; nothing when it
+    /// may designate any, being read from memory, returned by a call or a parameter.
+    [[nodiscard]] std::optional<std::vector<const llvm::GlobalVariable*>>
+    globalsDesignatedBy(const llvm::Value& pointer, const llvm::DataLayout& layout);
+
+    /// Where two pointers lie when both are a constant number of bytes into one object: those
+    /// numbers, and the bytes the types the pointers are formed with give them when known.
+    struct PlacesInOneObject
+    {
+        std::int64_t first = 0;
+        std::int64_t second = 0;
+        std::optional<std::uint64_t> firstSize;
+        std::optional<std::uint64_t> secondSize;
+    };
+    [[nodiscard]] std::optional<PlacesInOneObject>
+    placesInOneObject(const llvm::Value& first, const llvm::Value& second,
+                      const llvm::DataLayout& layout);
+
+    /// Whether the thread `question` asks about may write its handle when a call puts the
+    /// handle's base `handleAt` bytes and the pointer handed `handedAt` bytes into one object,
+    /// the handle being `sizeAtCall` bytes long where the question cannot tell. Without its
+    /// entry or the bytes it writes, the handle's size or either place, it may.
+    [[nodiscard]] bool rewritesHandleInOneObject(const HandleAliasQuestion& question,
+                                                 std::int64_t handleAt, std::int64_t handedAt,
+                                                 std::optional<std::uint64_t> sizeAtCall,
+                                                 ParameterFootprints& footprints);
+
+    /// Whether the thread `creation` starts on `entry` may replace its own handle on some call
+    /// of the function making it, as far as that function can tell: `ownHandleRewriteBy` says
+    /// always, or leaves a question to its callers.
     [[nodiscard]] bool creationMayReplaceOwnHandle(const llvm::CallBase& creation, CallKind kind,
                                                    const llvm::Function* entry,
                                                    ParameterFootprints& footprints);

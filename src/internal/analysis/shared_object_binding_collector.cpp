@@ -60,6 +60,9 @@ namespace ctrace::concurrency::internal::analysis
             unsigned index = 0;
             std::int64_t offset = 0;
             bool settleable = false;
+            /// The joins the function makes before the read: what the threads they end wrote
+            /// comes in there, so each call settles the read only once it knows those threads.
+            std::vector<JoinBefore> joins;
         };
 
         /// What a spawn, or a call handing the object on, passes. `key` compares two of them;
@@ -85,12 +88,13 @@ namespace ctrace::concurrency::internal::analysis
 
         ObjectIdentity readIdentity(const ReadInParameter& read)
         {
-            return ObjectIdentity{
-                .key = std::string(kReadPrefix) + functionId(*read.function) + ":" +
-                       std::to_string(read.index) + ":" +
-                       (read.settleable ? std::to_string(read.offset) : "?"),
-                .read = read,
-            };
+            std::string key = std::string(kReadPrefix) + functionId(*read.function) + ":" +
+                              std::to_string(read.index) + ":" +
+                              (read.settleable ? std::to_string(read.offset) : "?");
+            for (const JoinBefore& join : read.joins)
+                key +=
+                    "+join:" + std::to_string(join.parameter) + ":" + std::to_string(join.offset);
+            return ObjectIdentity{.key = std::move(key), .read = read};
         }
 
         struct SpawnedObject
@@ -214,205 +218,30 @@ namespace ctrace::concurrency::internal::analysis
             return spilled;
         }
 
-        /// Whether `instruction` may write memory other than its function's own locals, which no
-        /// caller's object can be.
-        bool writesOutsideLocals(const llvm::Instruction& instruction)
-        {
-            if (!instruction.mayWriteToMemory())
-                return false;
-            const llvm::Value* written = nullptr;
-            if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(&instruction))
-                written = store->getPointerOperand();
-            else if (const auto* transfer = llvm::dyn_cast<llvm::MemIntrinsic>(&instruction))
-                written = transfer->getRawDest();
-            else if (const auto* intrinsic = llvm::dyn_cast<llvm::IntrinsicInst>(&instruction);
-                     intrinsic != nullptr && (intrinsic->isLifetimeStartOrEnd() ||
-                                              llvm::isa<llvm::DbgInfoIntrinsic>(intrinsic)))
-                return false;
-            return written == nullptr ||
-                   !llvm::isa<llvm::AllocaInst>(llvm::getUnderlyingObject(written));
-        }
-
-        /// Whether anything that may run before `at` in its function may write memory other than
-        /// the function's own locals: `at` included when a cycle brings it back.
-        bool mayWriteBefore(const llvm::Instruction& at)
-        {
-            const llvm::BasicBlock* home = at.getParent();
-            llvm::SmallPtrSet<const llvm::BasicBlock*, 32> earlier;
-            std::vector<const llvm::BasicBlock*> pending(llvm::pred_begin(home),
-                                                         llvm::pred_end(home));
-            while (!pending.empty())
-            {
-                const llvm::BasicBlock* block = pending.back();
-                pending.pop_back();
-                if (earlier.insert(block).second)
-                    pending.insert(pending.end(), llvm::pred_begin(block), llvm::pred_end(block));
-            }
-            for (const llvm::BasicBlock* block : earlier)
-                for (const llvm::Instruction& instruction : *block)
-                    if (writesOutsideLocals(instruction))
-                        return true;
-            for (const llvm::Instruction& instruction : *home)
-            {
-                if (&instruction == &at)
-                    return false;
-                if (writesOutsideLocals(instruction))
-                    return true;
-            }
-            return false;
-        }
-
         /// The read `load` makes of what parameter `named` points to: settleable when it reads a
-        /// pointer at a constant offset that nothing before it in its function may change.
+        /// pointer at a constant offset that nothing before it in its function may change but
+        /// the threads its joins there end, which each call tells.
         ObjectIdentity readIn(const llvm::LoadInst& load, const NamedParameter& named,
-                              const llvm::DataLayout& layout)
+                              const llvm::DataLayout& layout,
+                              const ConcurrencySymbolClassifier& classifier)
         {
             const auto place = constantOffsetFrom(*load.getPointerOperand(), 0, layout);
             const auto* parameter = place ? llvm::dyn_cast<llvm::Argument>(place->first) : nullptr;
-            if (parameter != nullptr && load.getType()->isPointerTy() && !mayWriteBefore(load))
+            std::optional<std::vector<JoinBefore>> joins;
+            if (parameter != nullptr && load.getType()->isPointerTy())
+                joins = joinsBefore(load, classifier, layout);
+            if (joins.has_value())
             {
                 return readIdentity(ReadInParameter{
                     .function = parameter->getParent(),
                     .index = parameter->getArgNo(),
                     .offset = place->second,
                     .settleable = true,
+                    .joins = std::move(*joins),
                 });
             }
             return readIdentity(
                 ReadInParameter{.function = load.getFunction(), .index = named.index});
-        }
-
-        /// The pointer one store left in the `size` bytes `offset` bytes into `object`, a local of
-        /// the function making `call`, when `call` hands the local on. The local's address goes
-        /// nowhere but into its own bytes, never read back here, and to `call`: no instruction
-        /// unseen here, in this thread or another, can write it before the call. The store
-        /// covers those bytes exactly, comes ahead of `call` on every path, and no other write
-        /// to them can follow it before the call, which a cycle would bring back. Null otherwise.
-        const llvm::Value* storedBefore(const llvm::AllocaInst& object, std::int64_t offset,
-                                        std::uint64_t size, const llvm::CallBase& call,
-                                        const llvm::DataLayout& layout,
-                                        const llvm::DominatorTree& dominators)
-        {
-            struct Bytes
-            {
-                const llvm::Instruction* instruction = nullptr;
-                std::optional<std::int64_t> begin;
-                std::uint64_t size = 0;
-            };
-            constexpr std::uint64_t kUnbounded = std::numeric_limits<std::uint64_t>::max();
-            const auto overlaps = [](const Bytes& bytes, std::int64_t begin, std::uint64_t size)
-            {
-                if (!bytes.begin || *bytes.begin < 0 || bytes.size == kUnbounded)
-                    return true;
-                const auto start = static_cast<std::uint64_t>(*bytes.begin);
-                return start < static_cast<std::uint64_t>(begin) + size &&
-                       static_cast<std::uint64_t>(begin) < start + bytes.size;
-            };
-
-            std::vector<Bytes> writes;
-            std::vector<Bytes> reads;
-            std::vector<std::int64_t> ownAddressAt;
-            std::vector<std::pair<const llvm::Value*, std::optional<std::int64_t>>> pending{
-                {&object, 0}};
-            llvm::SmallPtrSet<const llvm::Value*, 32> seen;
-            while (!pending.empty())
-            {
-                const auto [pointer, at] = pending.back();
-                pending.pop_back();
-                if (!seen.insert(pointer).second)
-                    continue;
-                for (const llvm::Use& use : pointer->uses())
-                {
-                    const llvm::User* user = use.getUser();
-                    if (const auto* gep = llvm::dyn_cast<llvm::GEPOperator>(user))
-                    {
-                        llvm::APInt step(layout.getIndexTypeSizeInBits(gep->getType()), 0);
-                        const bool constant = at && gep->getPointerOperand() == pointer &&
-                                              gep->accumulateConstantOffset(layout, step) &&
-                                              step.getSignificantBits() <= 64;
-                        const std::optional<std::int64_t> next =
-                            constant ? llvm::checkedAdd(*at, step.getSExtValue()) : std::nullopt;
-                        pending.emplace_back(gep, next);
-                        continue;
-                    }
-                    if (llvm::isa<llvm::BitCastOperator, llvm::AddrSpaceCastInst>(user))
-                    {
-                        pending.emplace_back(user, at);
-                        continue;
-                    }
-                    if (llvm::isa<llvm::ICmpInst>(user))
-                        continue;
-                    if (const auto* load = llvm::dyn_cast<llvm::LoadInst>(user))
-                    {
-                        reads.push_back(Bytes{load, at, layout.getTypeStoreSize(load->getType())});
-                        continue;
-                    }
-                    if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(user))
-                    {
-                        const std::uint64_t stored =
-                            layout.getTypeStoreSize(store->getValueOperand()->getType());
-                        if (use.getOperandNo() == store->getPointerOperandIndex())
-                        {
-                            writes.push_back(Bytes{store, at, stored});
-                            continue;
-                        }
-                        // The address kept in the local itself reaches no one the local does not.
-                        const auto into =
-                            constantOffsetFrom(*store->getPointerOperand(), 0, layout);
-                        if (!into || into->first != &object)
-                            return nullptr;
-                        ownAddressAt.push_back(into->second);
-                        continue;
-                    }
-                    const auto* other = llvm::dyn_cast<llvm::CallBase>(user);
-                    if (other == nullptr || !other->isArgOperand(&use))
-                        return nullptr;
-                    if (const auto* intrinsic = llvm::dyn_cast<llvm::IntrinsicInst>(other);
-                        intrinsic != nullptr && (intrinsic->isLifetimeStartOrEnd() ||
-                                                 llvm::isa<llvm::DbgInfoIntrinsic>(intrinsic)))
-                        continue;
-                    if (const auto* transfer = llvm::dyn_cast<llvm::MemIntrinsic>(other))
-                    {
-                        const auto* length =
-                            llvm::dyn_cast<llvm::ConstantInt>(transfer->getLength());
-                        const Bytes bytes{transfer, at,
-                                          length != nullptr ? length->getZExtValue() : kUnbounded};
-                        (other->getArgOperandNo(&use) == 0 ? writes : reads).push_back(bytes);
-                        continue;
-                    }
-                    if (other != &call)
-                        return nullptr;
-                }
-            }
-
-            for (const Bytes& read : reads)
-                for (const std::int64_t kept : ownAddressAt)
-                    if (overlaps(read, kept, layout.getPointerSize()))
-                        return nullptr;
-            const llvm::BasicBlock* home = call.getParent();
-            for (const llvm::BasicBlock* next : llvm::successors(home))
-                if (llvm::isPotentiallyReachable(next, home, nullptr, &dominators))
-                    return nullptr;
-
-            const llvm::StoreInst* last = nullptr;
-            for (const Bytes& write : writes)
-            {
-                const auto* store = llvm::dyn_cast<llvm::StoreInst>(write.instruction);
-                if (store == nullptr || write.begin != offset || write.size != size ||
-                    !dominators.dominates(store, &call))
-                    continue;
-                bool followed = false;
-                for (const Bytes& other : writes)
-                    followed =
-                        followed || (other.instruction != store && overlaps(other, offset, size) &&
-                                     llvm::isPotentiallyReachable(store, other.instruction, nullptr,
-                                                                  &dominators) &&
-                                     llvm::isPotentiallyReachable(other.instruction, &call, nullptr,
-                                                                  &dominators));
-                if (!followed)
-                    last = store;
-            }
-            return last != nullptr ? last->getValueOperand()->stripPointerCasts() : nullptr;
         }
 
         /// Identity of the object a value designates. An object read out of a variable is named
@@ -420,9 +249,10 @@ namespace ctrace::concurrency::internal::analysis
         /// address is passed is named the way its owner's accesses name it: a global by its name,
         /// a local by its storage. Used at the spawn and at every construction site above it, so
         /// both sides speak of the object in the same terms.
-        std::optional<ObjectIdentity> objectIdentityOf(const llvm::Value& value,
-                                                       const llvm::DataLayout& layout,
-                                                       const ProgramDefinedGlobals* programDefined)
+        std::optional<ObjectIdentity>
+        objectIdentityOf(const llvm::Value& value, const llvm::DataLayout& layout,
+                         const ProgramDefinedGlobals* programDefined,
+                         const ConcurrencySymbolClassifier& classifier)
         {
             const llvm::Value* object = value.stripPointerCastsAndAliases();
             const auto* load = llvm::dyn_cast<llvm::LoadInst>(object);
@@ -461,7 +291,7 @@ namespace ctrace::concurrency::internal::analysis
                 // caller left there, not the parameter's own object: each call settles it.
                 if (const std::optional<NamedParameter> named = namedParameterOf(*storageId);
                     load != nullptr && named.has_value())
-                    return readIn(*load, *named, layout);
+                    return readIn(*load, *named, layout, classifier);
                 return ObjectIdentity{.key = std::move(*storageId)};
             }
 
@@ -699,7 +529,8 @@ namespace ctrace::concurrency::internal::analysis
         std::optional<SpawnedObject> spawnedObjectAt(const llvm::CallBase& call, CallKind kind,
                                                      bool insideLoop,
                                                      const llvm::DataLayout& layout,
-                                                     const ProgramDefinedGlobals* programDefined)
+                                                     const ProgramDefinedGlobals* programDefined,
+                                                     const ConcurrencySymbolClassifier& classifier)
         {
             unsigned entryIndex = 0;
             unsigned objectIndex = 0;
@@ -739,7 +570,7 @@ namespace ctrace::concurrency::internal::analysis
                 object = throughForwardingSlot(*object);
 
             std::optional<ObjectIdentity> identity =
-                objectIdentityOf(*object, layout, programDefined);
+                objectIdentityOf(*object, layout, programDefined, classifier);
             if (!identity.has_value())
                 return std::nullopt;
 
@@ -1023,8 +854,8 @@ namespace ctrace::concurrency::internal::analysis
                         continue;
 
                     const CallKind kind = classifier_.classify(*call);
-                    const std::optional<SpawnedObject> spawned =
-                        spawnedObjectAt(*call, kind, insideLoop, layout, programDefined);
+                    const std::optional<SpawnedObject> spawned = spawnedObjectAt(
+                        *call, kind, insideLoop, layout, programDefined, classifier_);
                     if (!spawned.has_value())
                         continue;
 
@@ -1090,28 +921,56 @@ namespace ctrace::concurrency::internal::analysis
         {
             if (site.call == nullptr || site.call->arg_size() <= index)
                 return std::nullopt;
-            std::optional<ObjectIdentity> identity =
-                objectIdentityOf(*site.call->getArgOperand(index), layout, programDefined);
+            std::optional<ObjectIdentity> identity = objectIdentityOf(
+                *site.call->getArgOperand(index), layout, programDefined, classifier_);
             if (identity.has_value())
                 remember(*identity);
             return identity;
+        };
+        // Whether each join before `read` waits, as `site` leaves its handle, for a thread one
+        // creation of the caller's left in a local handle, which nothing else may write before the
+        // call, that thread included: the thread whose writes the join brings in is then known,
+        // and storedBefore refuses the read when that thread, handed the read's object, may write
+        // the bytes read.
+        ParameterFootprints footprints(classifier_, layout);
+        const auto joinsWaitForKnownThreads =
+            [&](const DirectCallSite& site, const ReadInParameter& read)
+        {
+            const llvm::DominatorTree& dominators =
+                analyses_.getDominatorTree(*site.call->getFunction());
+            for (const JoinBefore& join : read.joins)
+            {
+                if (join.parameter >= site.call->arg_size())
+                    return false;
+                const auto handle = constantOffsetFrom(*site.call->getArgOperand(join.parameter),
+                                                       join.offset, layout);
+                const auto* local =
+                    handle.has_value() ? llvm::dyn_cast<llvm::AllocaInst>(handle->first) : nullptr;
+                if (local == nullptr ||
+                    creationBefore(*local, handle->second, join.size, *site.call, layout,
+                                   dominators, footprints) == nullptr)
+                    return false;
+            }
+            return true;
         };
         // What `read` designates as `site` leaves it: the pointer the caller stored there, when a
         // store of its own provably did; the same read a frame up, when the caller hands on what
         // its own parameter points to and writes nothing before the call. Otherwise the object
         // the call passes is kept for lack of proof: the identity reads had before they were told
-        // apart, which the thread may not hold.
+        // apart, which the thread may not hold. A read after joins is settled only by a store the
+        // caller made, the threads the joins end known.
         const auto readAt = [&](const DirectCallSite& site,
                                 const ReadInParameter& read) -> std::optional<ObjectIdentity>
         {
             if (site.call == nullptr || site.call->arg_size() <= read.index)
                 return std::nullopt;
             std::optional<std::pair<const llvm::Value*, std::int64_t>> place;
-            if (read.settleable)
+            if (read.settleable && joinsWaitForKnownThreads(site, read))
                 place =
                     constantOffsetFrom(*site.call->getArgOperand(read.index), read.offset, layout);
             const auto* parameter = place ? llvm::dyn_cast<llvm::Argument>(place->first) : nullptr;
-            if (parameter != nullptr && !mayWriteBefore(*site.call))
+            if (parameter != nullptr && read.joins.empty() &&
+                !mayWriteOutsideLocalsBefore(*site.call))
             {
                 ObjectIdentity above = readIdentity(ReadInParameter{
                     .function = parameter->getParent(),
@@ -1126,11 +985,12 @@ namespace ctrace::concurrency::internal::analysis
             const llvm::Value* stored =
                 local != nullptr
                     ? storedBefore(*local, place->second, layout.getPointerSize(), *site.call,
-                                   layout, analyses_.getDominatorTree(*site.call->getFunction()))
+                                   layout, analyses_.getDominatorTree(*site.call->getFunction()),
+                                   footprints)
                     : nullptr;
             if (stored != nullptr)
                 if (std::optional<ObjectIdentity> identity =
-                        objectIdentityOf(*stored, layout, programDefined))
+                        objectIdentityOf(*stored, layout, programDefined, classifier_))
                 {
                     remember(*identity);
                     return identity;

@@ -2,10 +2,12 @@
 // Threads started on an object that holds their own handle, each locking something in it: the
 // proof that the thread leaves its handle alone reads the lock's bytes from the lock's type, and
 // refuses wherever that type, the lock's place or its extent is unknown, or where it overlaps the
-// handle (#201). Each `*_start` makes one creation; the unit test asks the proof about it. Several
-// of these programs are invalid, a lock over the handle's bytes for one: no data race can show
-// their refusal, so the proof is asked directly.
+// handle (#201). Beside the lock, a thread writing a global leaves its handle only when no caller
+// can hand that global as the task (#241). Each `*_start` makes one creation; the unit test asks
+// the proof about it. Several of these programs are invalid, a lock over the handle's bytes for
+// one: no data race can show their refusal, so the proof is asked directly.
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stddef.h>
 
 #if defined(__APPLE__)
@@ -357,4 +359,172 @@ static void* unrecognized_entry(void* argument)
 void unrecognized_start(struct Unrecognized* task)
 {
     pthread_create(&task->thread, NULL, unrecognized_entry, task);
+}
+
+// Refused: beside the typed lock, the thread writes the handle of a global whose address the unit
+// hands out, which a caller may hand back as the task.
+static struct First handedOut;
+
+struct First* hand_out(void)
+{
+    return &handedOut;
+}
+
+static void* escaping_entry(void* argument)
+{
+    struct First* held = argument;
+    pthread_mutex_lock(&held->lock);
+    handedOut.thread = pthread_self();
+    pthread_mutex_unlock(&held->lock);
+    return NULL;
+}
+
+void escaping_start(struct First* task)
+{
+    pthread_create(&task->thread, NULL, escaping_entry, task);
+}
+
+// Refused: so is one whose field's address the unit hands out.
+static struct First fielded;
+
+pthread_t* field_out(void)
+{
+    return &fielded.thread;
+}
+
+static void* fielded_entry(void* argument)
+{
+    struct First* held = argument;
+    pthread_mutex_lock(&held->lock);
+    fielded.thread = pthread_self();
+    pthread_mutex_unlock(&held->lock);
+    return NULL;
+}
+
+void fielded_start(struct First* task)
+{
+    pthread_create(&task->thread, NULL, fielded_entry, task);
+}
+
+// Refused: so is one whose address the unit stores in memory.
+static struct First stored;
+struct First* storedAt;
+
+void store_out(void)
+{
+    storedAt = &stored;
+}
+
+static void* stored_entry(void* argument)
+{
+    struct First* held = argument;
+    pthread_mutex_lock(&held->lock);
+    stored.thread = pthread_self();
+    pthread_mutex_unlock(&held->lock);
+    return NULL;
+}
+
+void stored_start(struct First* task)
+{
+    pthread_create(&task->thread, NULL, stored_entry, task);
+}
+
+// Refused: so is one whose address the unit swaps into memory atomically.
+static struct First swappedIn;
+struct First* _Atomic swappedAt;
+
+void swap_out(void)
+{
+    atomic_exchange(&swappedAt, &swappedIn);
+}
+
+static void* swapped_entry(void* argument)
+{
+    struct First* held = argument;
+    pthread_mutex_lock(&held->lock);
+    swappedIn.thread = pthread_self();
+    pthread_mutex_unlock(&held->lock);
+    return NULL;
+}
+
+void swapped_start(struct First* task)
+{
+    pthread_create(&task->thread, NULL, swapped_entry, task);
+}
+
+// Refused: so is one whose address the unit offers in a compare-and-exchange.
+static struct First offered;
+struct First* _Atomic offeredAt;
+
+void offer_out(struct First* expected)
+{
+    atomic_compare_exchange_strong(&offeredAt, &expected, &offered);
+}
+
+static void* offered_entry(void* argument)
+{
+    struct First* held = argument;
+    pthread_mutex_lock(&held->lock);
+    offered.thread = pthread_self();
+    pthread_mutex_unlock(&held->lock);
+    return NULL;
+}
+
+void offered_start(struct First* task)
+{
+    pthread_create(&task->thread, NULL, offered_entry, task);
+}
+
+// Accepted: the handle lies in the task a field of the parameter points to, which the thread is
+// handed; it takes the typed lock declared first and counts in a global whose address the unit
+// forms only to access it.
+struct Holder
+{
+    struct First* task;
+};
+
+void read_start(struct Holder* holder)
+{
+    pthread_create(&holder->task->thread, NULL, first_entry, holder->task);
+}
+
+// Refused: so is one whose address the unit hands to a function it does not define.
+static struct First passed;
+
+void take(struct First* task);
+
+void pass_out(void)
+{
+    take(&passed);
+}
+
+static void* passed_entry(void* argument)
+{
+    struct First* held = argument;
+    pthread_mutex_lock(&held->lock);
+    passed.thread = pthread_self();
+    pthread_mutex_unlock(&held->lock);
+    return NULL;
+}
+
+void passed_start(struct First* task)
+{
+    pthread_create(&task->thread, NULL, passed_entry, task);
+}
+
+// Refused: so is a global another unit may name, which it may hand as the task.
+struct First named;
+
+static void* named_entry(void* argument)
+{
+    struct First* held = argument;
+    pthread_mutex_lock(&held->lock);
+    named.thread = pthread_self();
+    pthread_mutex_unlock(&held->lock);
+    return NULL;
+}
+
+void named_start(struct First* task)
+{
+    pthread_create(&task->thread, NULL, named_entry, task);
 }

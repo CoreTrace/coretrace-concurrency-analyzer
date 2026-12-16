@@ -21,6 +21,8 @@ namespace llvm
     class Value;
     class Module;
     class AAResults;
+    class Loop;
+    class DominatorTree;
 } // namespace llvm
 
 namespace ctrace::concurrency::internal::analysis
@@ -255,4 +257,12 @@ namespace ctrace::concurrency::internal::analysis
     [[nodiscard]] ResolvedSourceLocations
     resolveSourceLocations(const llvm::Instruction& instruction);
     [[nodiscard]] SourceLocation makeSourceLocation(const llvm::Instruction& instruction);
+
+    /// How many rounds `loop` runs at most, as -O0 lowers a counted loop: its header leaves it
+    /// on a comparison of a local counter with a constant; the counter is stored a constant on
+    /// the way into the loop, and its sum with a positive constant in the loop's one latch; and
+    /// nothing else writes it nor takes its address. A round may end the loop early, none can add
+    /// a round. Nothing otherwise, or past a few dozen rounds.
+    [[nodiscard]] std::optional<unsigned> countedRounds(const llvm::Loop& loop,
+                                                        const llvm::DominatorTree& dominators);
 } // namespace ctrace::concurrency::internal::analysis
