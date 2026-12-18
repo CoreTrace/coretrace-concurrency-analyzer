@@ -12,7 +12,6 @@
 #include "parameter_footprints.hpp"
 
 #include <llvm/Analysis/CFG.h>
-#include <llvm/Analysis/ConstantFolding.h>
 #include <llvm/Analysis/LoopInfo.h>
 #include <llvm/Analysis/CaptureTracking.h>
 #include <llvm/Analysis/ValueTracking.h>
@@ -193,149 +192,6 @@ namespace ctrace::concurrency::internal::analysis
             Kills always;
             llvm::SmallPtrSet<const llvm::Instruction*, 8> restarts;
         };
-
-        /// The one store a local slot `load` reads receives, when it dominates the load and the
-        /// slot is otherwise only read: the load gives back what was stored, as -O0 spills do.
-        /// Null otherwise.
-        const llvm::StoreInst* soleStoreBefore(const llvm::LoadInst& load,
-                                               const llvm::DominatorTree& dominators)
-        {
-            const auto* slot = llvm::dyn_cast<llvm::AllocaInst>(load.getPointerOperand());
-            if (slot == nullptr)
-                return nullptr;
-            const llvm::StoreInst* only = nullptr;
-            for (const llvm::User* user : slot->users())
-            {
-                if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(user))
-                {
-                    if (store->getPointerOperand() != slot || only != nullptr)
-                        return nullptr;
-                    only = store;
-                }
-                else if (!llvm::isa<llvm::LoadInst>(user) &&
-                         !llvm::isa<llvm::DbgInfoIntrinsic>(user))
-                    return nullptr;
-            }
-            if (only == nullptr || !dominators.dominates(only, &load))
-                return nullptr;
-            return only;
-        }
-
-        /// The value a condition operand stands for through -O0 spills: a local slot stored once,
-        /// by a store dominating the load, reads back what was stored. Null when that value may
-        /// differ between two evaluations: an instruction inside a loop.
-        const llvm::Value* invariantOperand(const llvm::Value* value,
-                                            const llvm::DominatorTree& dominators,
-                                            const llvm::LoopInfo& loops)
-        {
-            for (unsigned steps = 0; steps < 8; ++steps)
-            {
-                if (const auto* cast = llvm::dyn_cast<llvm::CastInst>(value))
-                {
-                    value = cast->getOperand(0);
-                    continue;
-                }
-                const auto* load = llvm::dyn_cast<llvm::LoadInst>(value);
-                if (load == nullptr)
-                    break;
-                const llvm::StoreInst* only = soleStoreBefore(*load, dominators);
-                if (only == nullptr)
-                    return nullptr;
-                value = only->getValueOperand();
-            }
-            if (llvm::isa<llvm::Constant>(value) || llvm::isa<llvm::Argument>(value))
-                return value;
-            const auto* instruction = llvm::dyn_cast<llvm::Instruction>(value);
-            if (instruction == nullptr || loops.getLoopFor(instruction->getParent()) != nullptr ||
-                llvm::isa<llvm::LoadInst>(instruction) || llvm::isa<llvm::PHINode>(instruction))
-                return nullptr;
-            return value;
-        }
-
-        /// A branch condition every evaluation of which in one call of the function gives the
-        /// same value: a comparison of invariant operands, or an invariant value tested as it is,
-        /// such as a `bool` kept in a local. Equal conditions get equal keys.
-        std::optional<std::tuple<unsigned, const llvm::Value*, const llvm::Value*>>
-        invariantCondition(const llvm::BranchInst& branch, const llvm::DominatorTree& dominators,
-                           const llvm::LoopInfo& loops)
-        {
-            if (!branch.isConditional())
-                return std::nullopt;
-            const auto* compare = llvm::dyn_cast<llvm::ICmpInst>(branch.getCondition());
-            if (compare == nullptr)
-            {
-                const llvm::Value* tested =
-                    invariantOperand(branch.getCondition(), dominators, loops);
-                if (tested == nullptr)
-                    return std::nullopt;
-                return std::tuple{static_cast<unsigned>(llvm::CmpInst::BAD_ICMP_PREDICATE), tested,
-                                  static_cast<const llvm::Value*>(nullptr)};
-            }
-            const llvm::Value* lhs = invariantOperand(compare->getOperand(0), dominators, loops);
-            const llvm::Value* rhs = invariantOperand(compare->getOperand(1), dominators, loops);
-            if (lhs == nullptr || rhs == nullptr)
-                return std::nullopt;
-            return std::tuple{static_cast<unsigned>(compare->getPredicate()), lhs, rhs};
-        }
-
-        /// The constant `value`, in the function `call` runs, stands for in that call, when what
-        /// the call passes alone decides it: a constant, a parameter the call gives a constant, a
-        /// local `soleStoreBefore` reads back such a value from, and the casts and comparisons of
-        /// those, folded as the program computes them. Null otherwise, and for an undefined
-        /// value, which each use may see differently.
-        const llvm::Constant* constantInCall(const llvm::Value& value, const llvm::CallBase& call,
-                                             const llvm::DominatorTree& dominators,
-                                             const llvm::DataLayout& layout, unsigned depth = 0)
-        {
-            constexpr unsigned kMaxSteps = 8;
-            if (depth > kMaxSteps || llvm::isa<llvm::UndefValue>(value))
-                return nullptr;
-            if (const auto* constant = llvm::dyn_cast<llvm::Constant>(&value))
-                return constant;
-            if (const auto* parameter = llvm::dyn_cast<llvm::Argument>(&value))
-            {
-                const llvm::Value* passed = parameter->getArgNo() < call.arg_size()
-                                                ? call.getArgOperand(parameter->getArgNo())
-                                                : nullptr;
-                return passed != nullptr && !llvm::isa<llvm::UndefValue>(passed)
-                           ? llvm::dyn_cast<llvm::Constant>(passed)
-                           : nullptr;
-            }
-            if (const auto* load = llvm::dyn_cast<llvm::LoadInst>(&value))
-            {
-                const llvm::StoreInst* only =
-                    load->isSimple() ? soleStoreBefore(*load, dominators) : nullptr;
-                if (only == nullptr || only->getValueOperand()->getType() != load->getType())
-                    return nullptr;
-                return constantInCall(*only->getValueOperand(), call, dominators, layout,
-                                      depth + 1);
-            }
-            if (const auto* cast = llvm::dyn_cast<llvm::CastInst>(&value))
-            {
-                const llvm::Constant* operand =
-                    constantInCall(*cast->getOperand(0), call, dominators, layout, depth + 1);
-                return operand != nullptr
-                           ? llvm::ConstantFoldCastOperand(cast->getOpcode(),
-                                                           const_cast<llvm::Constant*>(operand),
-                                                           cast->getType(), layout)
-                           : nullptr;
-            }
-            if (const auto* compare = llvm::dyn_cast<llvm::ICmpInst>(&value))
-            {
-                const llvm::Constant* lhs =
-                    constantInCall(*compare->getOperand(0), call, dominators, layout, depth + 1);
-                const llvm::Constant* rhs = lhs != nullptr
-                                                ? constantInCall(*compare->getOperand(1), call,
-                                                                 dominators, layout, depth + 1)
-                                                : nullptr;
-                return rhs != nullptr
-                           ? llvm::ConstantFoldCompareInstOperands(
-                                 compare->getPredicate(), const_cast<llvm::Constant*>(lhs),
-                                 const_cast<llvm::Constant*>(rhs), layout)
-                           : nullptr;
-            }
-            return nullptr;
-        }
 
         /// One forward flood over the blocks of `function`, from just after `start` (from the
         /// entry when null), cut where `kills` end the thread.
@@ -1009,15 +865,27 @@ namespace ctrace::concurrency::internal::analysis
                 return live;
             }
 
+            /// Whether `site` makes at most one run in a run of its function, as `blockRuns`
+            /// bounds that of its block over the `callsRunning` it.
+            [[nodiscard]] bool makesOneRun(const llvm::Instruction& site) const
+            {
+                const llvm::Function& function = *site.getFunction();
+                const std::optional<BlockRuns> runs =
+                    blockRuns(*site.getParent(), analyses_.getCycleInfo(function),
+                              analyses_.getDominatorTree(function), callsRunning(function));
+                return runs.has_value() && runs->runs <= 1;
+            }
+
             /// The threads running at `point` that `function` started, itself or through a call
-            /// it made: no caller brings them in.
+            /// it made: no caller brings them in. None `except` starts, when it is given.
             [[nodiscard]] ThreadInstances startedAt(const llvm::Function& function,
-                                                    const llvm::Instruction& point) const
+                                                    const llvm::Instruction& point,
+                                                    const SpawnSite* except = nullptr) const
             {
                 ThreadInstances started;
                 for (const SpawnSite& spawn : sitesOf(function).spawns)
                 {
-                    if (spawnIsLiveAt(function, spawn, point))
+                    if (&spawn != except && spawnIsLiveAt(function, spawn, point))
                         started.insert(ThreadInstance{spawn.entryFunctionId,
                                                       spawnHandleAt(function, spawn, point)});
                 }
@@ -1406,8 +1274,8 @@ namespace ctrace::concurrency::internal::analysis
                                     Kills& kills) const
             {
                 const llvm::DominatorTree& dominators = analyses_.getDominatorTree(function);
-                const llvm::LoopInfo& loops = analyses_.getLoopInfo(function);
-                using Condition = std::tuple<unsigned, const llvm::Value*, const llvm::Value*>;
+                const llvm::CycleInfo& cycles = analyses_.getCycleInfo(function);
+                using Condition = InvariantCondition;
                 std::vector<std::pair<Condition, unsigned>> known;
                 std::vector<std::pair<const llvm::BranchInst*, Condition>> branches;
                 for (const llvm::BasicBlock& block : function)
@@ -1415,7 +1283,7 @@ namespace ctrace::concurrency::internal::analysis
                     const auto* branch = llvm::dyn_cast<llvm::BranchInst>(block.getTerminator());
                     if (branch == nullptr)
                         continue;
-                    const auto condition = invariantCondition(*branch, dominators, loops);
+                    const auto condition = invariantCondition(*branch, dominators, cycles);
                     if (!condition.has_value())
                         continue;
                     branches.emplace_back(branch, *condition);
@@ -1516,7 +1384,8 @@ namespace ctrace::concurrency::internal::analysis
             /// Where a thread `start` leaves running, or one already running on entry when
             /// `start` is null, may still run: a join of its handle ends it and, `byResult`, a join
             /// of the identifier the call `start` returns does once it succeeds. `lastRound`, the
-            /// call `start` brings it out in the last round of its loop: it reaches no other round.
+            /// call `start` brings it out in the last run the cycle repeating it makes: it reaches
+            /// no other.
             [[nodiscard]] const Reach& handleReach(const llvm::Function& function,
                                                    const llvm::Instruction* start,
                                                    const std::optional<std::string>& handle,
@@ -1562,15 +1431,18 @@ namespace ctrace::concurrency::internal::analysis
                 }
                 if (start != nullptr)
                     cutCorrelatedEdges(function, *start, kills.always);
-                if (const llvm::Loop* loop =
-                        lastRound && start != nullptr
-                            ? analyses_.getLoopInfo(function).getLoopFor(start->getParent())
-                            : nullptr)
+                if (lastRound && start != nullptr)
                 {
-                    const llvm::BasicBlock* header = loop->getHeader();
-                    for (const llvm::BasicBlock* next : llvm::successors(header))
-                        if (loop->contains(next))
-                            kills.always.edges.emplace(header, next);
+                    // Past the last run, no test of the cycles repeating the call stays in its
+                    // cycle any more.
+                    const std::optional<BlockRuns> runs =
+                        blockRuns(*start->getParent(), analyses_.getCycleInfo(function),
+                                  analyses_.getDominatorTree(function), callsRunning(function));
+                    if (runs.has_value())
+                        for (const auto& [test, cycle] : runs->tests)
+                            for (const llvm::BasicBlock* next : llvm::successors(test))
+                                if (cycle->contains(next))
+                                    kills.always.edges.emplace(test, next);
                 }
                 return reaches_.emplace(key, flood(function, start, kills)).first->second;
             }
@@ -2212,7 +2084,8 @@ namespace ctrace::concurrency::internal::analysis
             /// holds for the spawn whichever call runs it, so a call handing objects that keep
             /// the thread from its handle loses the function's own joins too when another call
             /// hands it some that do not (#240); what such a call brings out to its caller is
-            /// settled there, by `mayRewriteOwnHandleAt`.
+            /// settled there, by `mayRewriteOwnHandleAt`. A function every call runs first, as
+            /// `runsOnlyFirst` holds, has no run but its first, which `firstRunRewriteOf` judges.
             [[nodiscard]] bool mayRewriteOwnHandle(const SpawnSite& spawn) const
             {
                 const auto* creation = llvm::dyn_cast<llvm::CallBase>(spawn.instruction);
@@ -2221,7 +2094,9 @@ namespace ctrace::concurrency::internal::analysis
                 if (const auto known = rewritesOwnHandle_.find(creation);
                     known != rewritesOwnHandle_.end())
                     return known->second;
-                const OwnHandleRewrite& rewrite = ownHandleRewriteOf(spawn);
+                const OwnHandleRewrite& rewrite = runsOnlyFirst(*creation->getFunction())
+                                                      ? firstRunRewriteOf(spawn)
+                                                      : ownHandleRewriteOf(spawn);
                 const bool may = rewrite.always || someCallMakesAlias(*creation->getFunction(),
                                                                       rewrite.ifCallersAlias, 0);
                 rewritesOwnHandle_.emplace(creation, may);
@@ -2493,8 +2368,39 @@ namespace ctrace::concurrency::internal::analysis
                 return true;
             }
 
+            /// Whether every call that may run `function` lies in this unit: it is local to the
+            /// unit, or, in a project, no other unit names it. Run alone, a unit leaves a function
+            /// other units may call to them.
+            [[nodiscard]] bool calledOnlyHere(const llvm::Function& function) const
+            {
+                if (function.hasLocalLinkage())
+                    return true;
+                if (program_ == nullptr || program_->appearsInSeveralUnits(programSymbol(function)))
+                    return false;
+                // Taken from the units known so far: one not yet known may call it.
+                judgedFromTheirCalls_.insert(&function);
+                return true;
+            }
+
+            /// Every call that may run `function`, as `blockRuns` takes them: none when some may
+            /// not show or `calledOnlyHere` fails, and a null one for a creation starting it as a
+            /// thread's entry, whose values none tells.
+            [[nodiscard]] std::vector<const llvm::CallBase*>
+            callsRunning(const llvm::Function& function) const
+            {
+                if (!calledOnlyHere(function))
+                    return {};
+                const std::optional<std::vector<CallInto>> calls = callsIntoInSight(function);
+                if (!calls.has_value())
+                    return {};
+                std::vector<const llvm::CallBase*> running;
+                for (const CallInto& into : *calls)
+                    running.push_back(into.startsThread ? nullptr : into.call);
+                return running;
+            }
+
             /// Whether no run of `function` may overlap another: every chain of calls running it
-            /// starts at the program's entry, which runs once, through functions local to the unit,
+            /// starts at the program's entry, which runs once, through functions `calledOnlyHere`,
             /// none started as a thread nor called otherwise than in sight, and none passes through
             /// `function` itself. Its runs then follow one another in the entry's thread, none
             /// within another (#241).
@@ -2509,7 +2415,7 @@ namespace ctrace::concurrency::internal::analysis
                     if (current != &function && runsOnce(*current))
                         continue;
                     const std::optional<std::vector<CallInto>> calls =
-                        current->hasLocalLinkage() ? callsIntoInSight(*current) : std::nullopt;
+                        calledOnlyHere(*current) ? callsIntoInSight(*current) : std::nullopt;
                     if (!calls.has_value() || calls->empty())
                         return false;
                     for (const CallInto& into : *calls)
@@ -2525,31 +2431,27 @@ namespace ctrace::concurrency::internal::analysis
             }
 
             /// The runs `call` makes of `callee` when its first run is the first in the program,
-            /// with no other run of it before or beside: one for a call outside loops, two for one
-            /// in a loop of the entry `countedRounds` bounds to two rounds, whose second and last
-            /// round runs the callee for the second time. The call lies in the program's entry,
-            /// which runs once and calls nothing returning twice; the callee is local to the unit,
-            /// and every call that may run it is a call of the entry, none a thread's start, from
+            /// with no other run of it before or beside: one for a call no cycle repeats, two for
+            /// one a cycle of the entry repeats twice, as `blockRuns` bounds it, whose second and
+            /// last run is the callee's second. The call lies in the program's entry, which runs
+            /// once and calls nothing returning twice; the callee is `calledOnlyHere`, and
+            /// every call that may run it is a call of the entry, none a thread's start, from
             /// none of which but `call` itself a path leads to `call` (#241). Nothing otherwise.
             [[nodiscard]] std::optional<unsigned> firstRunRounds(const llvm::CallBase& call,
                                                                  const llvm::Function& callee) const
             {
                 const llvm::Function& entry = *call.getFunction();
-                if (&callee == &entry || !callee.hasLocalLinkage() ||
+                if (&callee == &entry || !calledOnlyHere(callee) ||
                     entry.callsFunctionThatReturnsTwice() || !runsOnce(entry))
                     return std::nullopt;
                 const llvm::LoopInfo& loops = analyses_.getLoopInfo(entry);
                 const llvm::DominatorTree& dominators = analyses_.getDominatorTree(entry);
-                unsigned rounds = 1;
-                if (const llvm::Loop* loop = loops.getLoopFor(call.getParent()))
-                {
-                    const std::optional<unsigned> counted = loop->getParentLoop() == nullptr
-                                                                ? countedRounds(*loop, dominators)
-                                                                : std::nullopt;
-                    if (!counted.has_value() || *counted > 2)
-                        return std::nullopt;
-                    rounds = std::max(*counted, 1u);
-                }
+                const std::optional<BlockRuns> runs =
+                    blockRuns(*call.getParent(), analyses_.getCycleInfo(entry), dominators,
+                              callsRunning(entry));
+                if (!runs.has_value() || runs->runs > 2)
+                    return std::nullopt;
+                const unsigned rounds = std::max(runs->runs, 1u);
                 const std::optional<std::vector<CallInto>> calls = callsIntoInSight(callee);
                 if (!calls.has_value() ||
                     std::none_of(calls->begin(), calls->end(),
@@ -2574,6 +2476,17 @@ namespace ctrace::concurrency::internal::analysis
                                          const llvm::Function& callee) const
             {
                 return firstRunRounds(call, callee) == 1u;
+            }
+
+            /// Whether every call running `function` runs it first, as `runsFirst` holds, none of
+            /// them a thread's start: no two of them lie on one path, so the function runs at
+            /// most once in the program.
+            [[nodiscard]] bool runsOnlyFirst(const llvm::Function& function) const
+            {
+                const std::optional<std::vector<CallInto>> calls = callsIntoInSight(function);
+                return calls.has_value() && !calls->empty() &&
+                       std::all_of(calls->begin(), calls->end(), [&](const CallInto& into)
+                                   { return runsFirst(*into.call, function); });
             }
 
             /// Whether some call runs `function` first, as `firstRunRounds` holds.
@@ -3090,9 +3003,10 @@ namespace ctrace::concurrency::internal::analysis
             }
 
             /// Whether `handle` may be filled more than once in a run of `function`, in place or
-            /// through calls: by a start in a loop, or by two starts one of which may follow the
-            /// other. Starts on paths that exclude each other fill it once, as the branches of a
-            /// recursion that either recurses or starts the thread do.
+            /// through calls: by a start not known to make one run, as `makesOneRun` tells, or by
+            /// two starts one of which may follow the other. Starts on paths that exclude each other
+            /// fill it once, as the branches of a recursion that either recurses or starts the
+            /// thread do.
             [[nodiscard]] bool ambiguousIn(const llvm::Function& function,
                                            const std::string& handle) const
             {
@@ -3101,7 +3015,7 @@ namespace ctrace::concurrency::internal::analysis
                 const llvm::DominatorTree& dominators = analyses_.getDominatorTree(function);
                 for (const llvm::Instruction* site : sites)
                 {
-                    if (loops.getLoopFor(site->getParent()) != nullptr)
+                    if (!makesOneRun(*site))
                         return true;
                     for (const llvm::Instruction* other : sites)
                     {
@@ -3436,24 +3350,21 @@ namespace ctrace::concurrency::internal::analysis
                     brought.handle =
                         handleAtCaller(*instance.handle, site.calleeFunctionId, *site.call);
                 // What the call returns names the thread of its last run only: of its one run in
-                // a run of the caller outside loops.
-                if (instance.identifierOrigin != nullptr &&
-                    analyses_.getLoopInfo(*site.call->getFunction())
-                            .getLoopFor(site.call->getParent()) == nullptr)
+                // a run of the caller when it `makesOneRun`.
+                if (instance.identifierOrigin != nullptr && makesOneRun(*site.call))
                     brought.identifierOrigin = site.call;
                 return brought;
             }
 
             /// Whether every return of `function` gives back the identifier of the thread `spawn`
             /// starts, as `identifiesThread` proves it: of the one thread a run of the function
-            /// starts there, outside loops.
+            /// starts there, which `makesOneRun`.
             [[nodiscard]] bool returnsIdentifierOf(const llvm::Function& function,
                                                    const SpawnSite& spawn) const
             {
                 const std::vector<const llvm::Instruction*>& returns =
                     functions_.at(&function).returns;
-                if (returns.empty() || analyses_.getLoopInfo(function).getLoopFor(
-                                           spawn.instruction->getParent()) != nullptr)
+                if (returns.empty() || !makesOneRun(*spawn.instruction))
                     return false;
                 return std::all_of(returns.begin(), returns.end(),
                                    [&](const llvm::Instruction* exit)
@@ -3722,9 +3633,9 @@ namespace ctrace::concurrency::internal::analysis
             // twice or in a loop. Counting spawn sites instead would take mutually exclusive
             // branches, or a start and a join repeated in sequence, as concurrent, and a helper
             // called several times as one instance.
-            std::unordered_map<const llvm::Instruction*, const std::string*> spawnedEntries;
+            std::unordered_map<const llvm::Instruction*, const SpawnSite*> spawnSites;
             for (const SpawnSite& spawn : running.sitesOf(function).spawns)
-                spawnedEntries.emplace(spawn.instruction, &spawn.entryFunctionId);
+                spawnSites.emplace(spawn.instruction, &spawn);
 
             const llvm::DominatorTree& dominatorTree = analyses_.getDominatorTree(function);
             for (const llvm::BasicBlock& block : function)
@@ -3734,7 +3645,16 @@ namespace ctrace::concurrency::internal::analysis
 
                 for (const llvm::Instruction& instruction : block)
                 {
-                    const ThreadInstances started = running.startedAt(function, instruction);
+                    // A spawn making at most one run in a run of the function finds none of its own
+                    // threads running as it starts: one an earlier run of the function left comes
+                    // from the caller.
+                    const auto spawned = spawnSites.find(&instruction);
+                    const SpawnSite* once =
+                        spawned != spawnSites.end() &&
+                                running.makesOneRun(*spawned->second->instruction)
+                            ? spawned->second
+                            : nullptr;
+                    const ThreadInstances started = running.startedAt(function, instruction, once);
                     ThreadInstances live = running.inheritedAt(function, instruction);
                     live.insert(started.begin(), started.end());
                     const ThreadEntrySet liveEntries = running.concreteEntries(entriesOf(live));
@@ -3744,16 +3664,16 @@ namespace ctrace::concurrency::internal::analysis
                     // paired with it in this frame, whether or not either outlasts the function,
                     // and each call to it substitutes what it passes into both. Threads running in
                     // a caller meet the call there, through what it starts before joining them.
-                    const auto spawned = spawnedEntries.find(&instruction);
-                    if (spawned != spawnedEntries.end() && !isParameterEntry(*spawned->second) &&
-                        liveEntries.contains(*spawned->second))
-                        result.overlappingSpawnEntries.insert(*spawned->second);
+                    if (spawned != spawnSites.end() &&
+                        !isParameterEntry(spawned->second->entryFunctionId) &&
+                        liveEntries.contains(spawned->second->entryFunctionId))
+                        result.overlappingSpawnEntries.insert(spawned->second->entryFunctionId);
                     for (const ThreadInstance& instance : started)
                     {
                         ThreadEntrySet starting =
                             running.startedWhileRunning(function, instruction, instance);
-                        if (spawned != spawnedEntries.end())
-                            starting.insert(*spawned->second);
+                        if (spawned != spawnSites.end())
+                            starting.insert(spawned->second->entryFunctionId);
                         for (const std::string& entry : starting)
                             overlaps.emplace(functionId(function), entry, instance.entryFunctionId);
                     }

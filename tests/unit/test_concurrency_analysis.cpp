@@ -2324,11 +2324,13 @@ define internal void @after_run() {
         return ok;
     }
 
-    /// The rounds a loop -O0 lowers from a local counter runs at most (#241): a counter stored a
-    /// constant on the way in and its sum with a positive step in the one latch, tested against a
-    /// constant, bounds them; a bound read from a parameter, a counter written in the body or whose
-    /// address goes elsewhere, a second latch, or a counter counting down bounds nothing.
-    bool testCountedRoundsOfLoopsLoweredFromALocalCounter()
+    /// The runs a block of a loop -O0 lowers from a local counter makes at most (#241): a counter
+    /// stored a constant on the way in and its sum with a positive step, tested against a
+    /// constant, bounds them, one more for a block running before the test; a bound read from a
+    /// parameter, a counter written in the body or whose address goes elsewhere, a way back to
+    /// the test skipping the step, a counter counting down, or one wrapping before the test
+    /// leaves bounds nothing.
+    bool testBlockRunsOfLoopsLoweredFromALocalCounter()
     {
         namespace analysis = ctrace::concurrency::internal::analysis;
         constexpr std::string_view kModule = R"(
@@ -2518,6 +2520,60 @@ inc:
 end:
   ret void
 }
+
+; One block raising its counter before the test reads it, which never sees 0: from 0 while above
+; 0, the loop runs until the counter wraps.
+define void @single_block_raising_first() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %loop
+loop:
+  call void @use(ptr null)
+  %w = load i32, ptr %i
+  %n = add i32 %w, 1
+  store i32 %n, ptr %i
+  %v = load i32, ptr %i
+  %c = icmp sgt i32 %v, 0
+  br i1 %c, label %loop, label %end
+end:
+  ret void
+}
+
+; One block raising its counter past the test's read: the test reads 0, 1 and 2.
+define void @single_block_reading_first() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %loop
+loop:
+  call void @use(ptr null)
+  %v = load i32, ptr %i
+  %n = add i32 %v, 1
+  store i32 %n, ptr %i
+  %c = icmp slt i32 %v, 2
+  br i1 %c, label %loop, label %end
+end:
+  ret void
+}
+
+; One block raising its counter before the test reads it: the test reads 1 and 2.
+define void @single_block_raising_first_below_two() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %loop
+loop:
+  call void @use(ptr null)
+  %w = load i32, ptr %i
+  %n = add i32 %w, 1
+  store i32 %n, ptr %i
+  %v = load i32, ptr %i
+  %c = icmp slt i32 %v, 2
+  br i1 %c, label %loop, label %end
+end:
+  ret void
+}
 )";
         llvm::LLVMContext context;
         ctrace::concurrency::CompileError error;
@@ -2526,13 +2582,20 @@ end:
         if (!assertTrue(module != nullptr, "the module of loops parses: " + error.message))
             return false;
 
-        const auto roundsOf = [&](llvm::StringRef name) -> std::optional<unsigned>
+        const auto runsOf = [&](llvm::StringRef name,
+                                llvm::StringRef blockName) -> std::optional<unsigned>
         {
             llvm::Function& function = *module->getFunction(name);
             const llvm::DominatorTree dominators(function);
-            const llvm::LoopInfo loops(dominators);
-            return analysis::countedRounds(*loops.getTopLevelLoops().front(), dominators);
+            llvm::CycleInfo cycles;
+            cycles.compute(function);
+            const auto block = llvm::find_if(function, [&](const llvm::BasicBlock& each)
+                                             { return each.getName() == blockName; });
+            const std::optional<analysis::BlockRuns> runs =
+                analysis::blockRuns(*block, cycles, dominators);
+            return runs.has_value() ? std::optional(runs->runs) : std::nullopt;
         };
+        const auto roundsOf = [&](llvm::StringRef name) { return runsOf(name, "body"); };
         bool ok = true;
         ok = assertTrue(roundsOf("two") == 2u, "a counter below 2 runs two rounds") && ok;
         ok = assertTrue(roundsOf("three") == 3u, "a counter below 3 runs three rounds") && ok;
@@ -2548,10 +2611,457 @@ end:
                         "a counter whose address goes to a call bounds nothing") &&
              ok;
         ok = assertTrue(!roundsOf("two_latches").has_value(),
-                        "a loop with a second latch bounds nothing") &&
+                        "a way back to the test skipping the step bounds nothing") &&
              ok;
         ok = assertTrue(!roundsOf("countdown").has_value(),
                         "a counter counting down bounds nothing") &&
+             ok;
+        ok = assertTrue(!runsOf("single_block_raising_first", "loop").has_value(),
+                        "one block raising its counter from 0 before a test staying above 0 bounds "
+                        "nothing") &&
+             ok;
+        ok = assertTrue(runsOf("single_block_reading_first", "loop") == 3u,
+                        "one block raising its counter past the test's read runs three times") &&
+             ok;
+        ok = assertTrue(runsOf("single_block_raising_first_below_two", "loop") == 2u,
+                        "one block raising its counter before the test reads it runs twice") &&
+             ok;
+        return ok;
+    }
+
+    /// The runs of blocks in cycles a loop, a nest of loops or `goto` builds (#241): a block no
+    /// cycle passes runs once; a cycle of two entries counts the runs of the one reaching the
+    /// block before the test; an inner cycle counts its runs by those of the stores of its
+    /// counter's constants and of the blocks entering it, a counter never reset leaving no run to
+    /// a later entering, and one a break leaves before its step letting the next entering stay
+    /// again; a bound read from a parameter, or a test comparing a value read before the cycle,
+    /// bounds nothing.
+    bool testBlockRunsOfCyclesNestedOrBuiltByGoto()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+; `if (c) use(); use();`: no cycle passes either call.
+define void @straight(i32 noundef %c) {
+entry:
+  %c.addr = alloca i32, align 4
+  store i32 %c, ptr %c.addr, align 4
+  %0 = load i32, ptr %c.addr, align 4
+  %tobool = icmp ne i32 %0, 0
+  br i1 %tobool, label %if.then, label %if.end
+
+if.then:                                          ; preds = %entry
+  call void @use()
+  br label %if.end
+
+if.end:                                           ; preds = %if.then, %entry
+  call void @use()
+  ret void
+}
+
+declare void @use()
+
+; `for (int i = 0; i < 2; ++i) use();`
+define void @loop_two() {
+entry:
+  %i = alloca i32, align 4
+  store i32 0, ptr %i, align 4
+  br label %for.cond
+
+for.cond:                                         ; preds = %for.inc, %entry
+  %0 = load i32, ptr %i, align 4
+  %cmp = icmp slt i32 %0, 2
+  br i1 %cmp, label %for.body, label %for.end
+
+for.body:                                         ; preds = %for.cond
+  call void @use()
+  br label %for.inc
+
+for.inc:                                          ; preds = %for.body
+  %1 = load i32, ptr %i, align 4
+  %inc = add nsw i32 %1, 1
+  store i32 %inc, ptr %i, align 4
+  br label %for.cond
+
+for.end:                                          ; preds = %for.cond
+  ret void
+}
+
+; `int i = 0; if (c) goto call; goto test; call: use(); test: if (i++ < 1) goto call;`:
+; a cycle `goto` builds with two entries, the call one of them.
+define void @goto_twice(i32 noundef %c) {
+entry:
+  %c.addr = alloca i32, align 4
+  %i = alloca i32, align 4
+  store i32 %c, ptr %c.addr, align 4
+  store i32 0, ptr %i, align 4
+  %0 = load i32, ptr %c.addr, align 4
+  %tobool = icmp ne i32 %0, 0
+  br i1 %tobool, label %if.then, label %if.end
+
+if.then:                                          ; preds = %entry
+  br label %call
+
+if.end:                                           ; preds = %entry
+  br label %test
+
+call:                                             ; preds = %if.then1, %if.then
+  call void @use()
+  br label %test
+
+test:                                             ; preds = %call, %if.end
+  %1 = load i32, ptr %i, align 4
+  %inc = add nsw i32 %1, 1
+  store i32 %inc, ptr %i, align 4
+  %cmp = icmp slt i32 %1, 1
+  br i1 %cmp, label %if.then1, label %if.end2
+
+if.then1:                                         ; preds = %test
+  br label %call
+
+if.end2:                                          ; preds = %test
+  ret void
+}
+
+; `int i = 0; if (c) goto bump; goto check; bump: ++i; check: if (i < 2) goto bump; use();`:
+; the call past a cycle, on none.
+define void @unrelated_cycle(i32 noundef %c) {
+entry:
+  %c.addr = alloca i32, align 4
+  %i = alloca i32, align 4
+  store i32 %c, ptr %c.addr, align 4
+  store i32 0, ptr %i, align 4
+  %0 = load i32, ptr %c.addr, align 4
+  %tobool = icmp ne i32 %0, 0
+  br i1 %tobool, label %if.then, label %if.end
+
+if.then:                                          ; preds = %entry
+  br label %bump
+
+if.end:                                           ; preds = %entry
+  br label %check
+
+bump:                                             ; preds = %if.then1, %if.then
+  %1 = load i32, ptr %i, align 4
+  %inc = add nsw i32 %1, 1
+  store i32 %inc, ptr %i, align 4
+  br label %check
+
+check:                                            ; preds = %bump, %if.end
+  %2 = load i32, ptr %i, align 4
+  %cmp = icmp slt i32 %2, 2
+  br i1 %cmp, label %if.then1, label %if.end2
+
+if.then1:                                         ; preds = %check
+  br label %bump
+
+if.end2:                                          ; preds = %check
+  call void @use()
+  ret void
+}
+
+; `for (int a = 0; a < 2; ++a) for (int b = 0; b < 1; ++b) use();`
+define void @nested() {
+entry:
+  %a = alloca i32, align 4
+  %b = alloca i32, align 4
+  store i32 0, ptr %a, align 4
+  br label %for.cond
+
+for.cond:                                         ; preds = %for.inc4, %entry
+  %0 = load i32, ptr %a, align 4
+  %cmp = icmp slt i32 %0, 2
+  br i1 %cmp, label %for.body, label %for.end6
+
+for.body:                                         ; preds = %for.cond
+  store i32 0, ptr %b, align 4
+  br label %for.cond1
+
+for.cond1:                                        ; preds = %for.inc, %for.body
+  %1 = load i32, ptr %b, align 4
+  %cmp2 = icmp slt i32 %1, 1
+  br i1 %cmp2, label %for.body3, label %for.end
+
+for.body3:                                        ; preds = %for.cond1
+  call void @use()
+  br label %for.inc
+
+for.inc:                                          ; preds = %for.body3
+  %2 = load i32, ptr %b, align 4
+  %inc = add nsw i32 %2, 1
+  store i32 %inc, ptr %b, align 4
+  br label %for.cond1
+
+for.end:                                          ; preds = %for.cond1
+  br label %for.inc4
+
+for.inc4:                                         ; preds = %for.end
+  %3 = load i32, ptr %a, align 4
+  %inc5 = add nsw i32 %3, 1
+  store i32 %inc5, ptr %a, align 4
+  br label %for.cond
+
+for.end6:                                         ; preds = %for.cond
+  ret void
+}
+
+; `int b = 0; for (int a = 0; a < 2; ++a) for (; b < 1; ++b) use();`: the inner counter is
+; stored 0 once, before the outer loop.
+define void @never_reset() {
+entry:
+  %b = alloca i32, align 4
+  %a = alloca i32, align 4
+  store i32 0, ptr %b, align 4
+  store i32 0, ptr %a, align 4
+  br label %for.cond
+
+for.cond:                                         ; preds = %for.inc4, %entry
+  %0 = load i32, ptr %a, align 4
+  %cmp = icmp slt i32 %0, 2
+  br i1 %cmp, label %for.body, label %for.end6
+
+for.body:                                         ; preds = %for.cond
+  br label %for.cond1
+
+for.cond1:                                        ; preds = %for.inc, %for.body
+  %1 = load i32, ptr %b, align 4
+  %cmp2 = icmp slt i32 %1, 1
+  br i1 %cmp2, label %for.body3, label %for.end
+
+for.body3:                                        ; preds = %for.cond1
+  call void @use()
+  br label %for.inc
+
+for.inc:                                          ; preds = %for.body3
+  %2 = load i32, ptr %b, align 4
+  %inc = add nsw i32 %2, 1
+  store i32 %inc, ptr %b, align 4
+  br label %for.cond1
+
+for.end:                                          ; preds = %for.cond1
+  br label %for.inc4
+
+for.inc4:                                         ; preds = %for.end
+  %3 = load i32, ptr %a, align 4
+  %inc5 = add nsw i32 %3, 1
+  store i32 %inc5, ptr %a, align 4
+  br label %for.cond
+
+for.end6:                                         ; preds = %for.cond
+  ret void
+}
+
+; `for (int i = 0; i < n; ++i) use();`
+define void @unknown(i32 noundef %n) {
+entry:
+  %n.addr = alloca i32, align 4
+  %i = alloca i32, align 4
+  store i32 %n, ptr %n.addr, align 4
+  store i32 0, ptr %i, align 4
+  br label %for.cond
+
+for.cond:                                         ; preds = %for.inc, %entry
+  %0 = load i32, ptr %i, align 4
+  %1 = load i32, ptr %n.addr, align 4
+  %cmp = icmp slt i32 %0, %1
+  br i1 %cmp, label %for.body, label %for.end
+
+for.body:                                         ; preds = %for.cond
+  call void @use()
+  br label %for.inc
+
+for.inc:                                          ; preds = %for.body
+  %2 = load i32, ptr %i, align 4
+  %inc = add nsw i32 %2, 1
+  store i32 %inc, ptr %i, align 4
+  br label %for.cond
+
+for.end:                                          ; preds = %for.cond
+  ret void
+}
+
+; `int b = 0; for (int a = 0; a < 3; ++a) for (; b < 1; ++b) { use(); if (c) break; }`: the
+; break leaves the inner loop before its step, which the next round of the outer one enters
+; with the counter unchanged.
+define void @break_reentered(i32 noundef %c) {
+entry:
+  %c.addr = alloca i32, align 4
+  %b = alloca i32, align 4
+  %a = alloca i32, align 4
+  store i32 %c, ptr %c.addr, align 4
+  store i32 0, ptr %b, align 4
+  store i32 0, ptr %a, align 4
+  br label %for.cond
+
+for.cond:                                         ; preds = %for.inc4, %entry
+  %0 = load i32, ptr %a, align 4
+  %cmp = icmp slt i32 %0, 3
+  br i1 %cmp, label %for.body, label %for.end6
+
+for.body:                                         ; preds = %for.cond
+  br label %for.cond1
+
+for.cond1:                                        ; preds = %for.inc, %for.body
+  %1 = load i32, ptr %b, align 4
+  %cmp2 = icmp slt i32 %1, 1
+  br i1 %cmp2, label %for.body3, label %for.end
+
+for.body3:                                        ; preds = %for.cond1
+  call void @use()
+  %2 = load i32, ptr %c.addr, align 4
+  %tobool = icmp ne i32 %2, 0
+  br i1 %tobool, label %if.then, label %if.end
+
+if.then:                                          ; preds = %for.body3
+  br label %for.end
+
+if.end:                                           ; preds = %for.body3
+  br label %for.inc
+
+for.inc:                                          ; preds = %if.end
+  %3 = load i32, ptr %b, align 4
+  %inc = add nsw i32 %3, 1
+  store i32 %inc, ptr %b, align 4
+  br label %for.cond1
+
+for.end:                                          ; preds = %if.then, %for.cond1
+  br label %for.inc4
+
+for.inc4:                                         ; preds = %for.end
+  %4 = load i32, ptr %a, align 4
+  %inc5 = add nsw i32 %4, 1
+  store i32 %inc5, ptr %a, align 4
+  br label %for.cond
+
+for.end6:                                         ; preds = %for.cond
+  ret void
+}
+
+; `int b = 0; for (int a = 0; a < 3; ++a) for (; b < 1; ++b) { use(); if (c) return; }`
+define void @return_inside(i32 noundef %c) {
+entry:
+  %c.addr = alloca i32, align 4
+  %b = alloca i32, align 4
+  %a = alloca i32, align 4
+  store i32 %c, ptr %c.addr, align 4
+  store i32 0, ptr %b, align 4
+  store i32 0, ptr %a, align 4
+  br label %for.cond
+
+for.cond:                                         ; preds = %for.inc4, %entry
+  %0 = load i32, ptr %a, align 4
+  %cmp = icmp slt i32 %0, 3
+  br i1 %cmp, label %for.body, label %for.end6
+
+for.body:                                         ; preds = %for.cond
+  br label %for.cond1
+
+for.cond1:                                        ; preds = %for.inc, %for.body
+  %1 = load i32, ptr %b, align 4
+  %cmp2 = icmp slt i32 %1, 1
+  br i1 %cmp2, label %for.body3, label %for.end
+
+for.body3:                                        ; preds = %for.cond1
+  call void @use()
+  %2 = load i32, ptr %c.addr, align 4
+  %tobool = icmp ne i32 %2, 0
+  br i1 %tobool, label %if.then, label %if.end
+
+if.then:                                          ; preds = %for.body3
+  br label %for.end6
+
+if.end:                                           ; preds = %for.body3
+  br label %for.inc
+
+for.inc:                                          ; preds = %if.end
+  %3 = load i32, ptr %b, align 4
+  %inc = add nsw i32 %3, 1
+  store i32 %inc, ptr %b, align 4
+  br label %for.cond1
+
+for.end:                                          ; preds = %for.cond1
+  br label %for.inc4
+
+for.inc4:                                         ; preds = %for.end
+  %4 = load i32, ptr %a, align 4
+  %inc5 = add nsw i32 %4, 1
+  store i32 %inc5, ptr %a, align 4
+  br label %for.cond
+
+for.end6:                                         ; preds = %if.then, %for.cond
+  ret void
+}
+
+; The test compares a value read before the loop, which the step never changes: the loop runs
+; without end, though the counter rises below 2.
+define void @stale_read() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  %v = load i32, ptr %i
+  br label %test
+test:
+  %c = icmp slt i32 %v, 2
+  br i1 %c, label %body, label %end
+body:
+  call void @use()
+  %w = load i32, ptr %i
+  %n = add i32 %w, 1
+  store i32 %n, ptr %i
+  br label %test
+end:
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of cycles parses: " + error.message))
+            return false;
+
+        const auto runsOf = [&](llvm::StringRef name,
+                                llvm::StringRef blockName) -> std::optional<unsigned>
+        {
+            llvm::Function& function = *module->getFunction(name);
+            const llvm::DominatorTree dominators(function);
+            llvm::CycleInfo cycles;
+            cycles.compute(function);
+            const auto block = llvm::find_if(function, [&](const llvm::BasicBlock& each)
+                                             { return each.getName() == blockName; });
+            const std::optional<analysis::BlockRuns> runs =
+                analysis::blockRuns(*block, cycles, dominators);
+            return runs.has_value() ? std::optional(runs->runs) : std::nullopt;
+        };
+        bool ok = true;
+        ok = assertTrue(runsOf("straight", "if.then") == 1u && runsOf("straight", "if.end") == 1u,
+                        "a block no cycle passes runs once") &&
+             ok;
+        ok = assertTrue(runsOf("loop_two", "for.body") == 2u,
+                        "the body of a loop of two rounds runs twice") &&
+             ok;
+        ok = assertTrue(runsOf("goto_twice", "call") == 2u,
+                        "a block entering a cycle goto builds before its test runs twice") &&
+             ok;
+        ok = assertTrue(runsOf("unrelated_cycle", "if.end2") == 1u,
+                        "a block past a cycle runs once") &&
+             ok;
+        ok = assertTrue(runsOf("nested", "for.body3") == 2u,
+                        "an inner loop of one round in two rounds runs twice") &&
+             ok;
+        ok = assertTrue(runsOf("never_reset", "for.body3") == 1u,
+                        "an inner loop whose counter is never reset runs once in all") &&
+             ok;
+        ok = assertTrue(!runsOf("unknown", "for.body").has_value(),
+                        "a bound a parameter gives bounds nothing") &&
+             ok;
+        ok = assertTrue(runsOf("break_reentered", "for.body3") == 3u,
+                        "an inner loop a break leaves before its step runs in every outer round") &&
+             ok;
+        ok = assertTrue(runsOf("return_inside", "for.body3") == 1u,
+                        "an inner loop a return leaves runs once in all") &&
+             ok;
+        ok = assertTrue(!runsOf("stale_read", "body").has_value(),
+                        "a test comparing a value read before the cycle bounds nothing") &&
              ok;
         return ok;
     }
@@ -10226,7 +10736,8 @@ int main(int argc, char** argv)
         testOwnAddressRefusesASlotReadAsAnIntegerHandedOn,
         testOwnAddressKeepsOrderOnlyInTheEntryRunningOnce,
         testOwnAddressOfAStaticTaskInTheFirstRunOfItsFunction,
-        testCountedRoundsOfLoopsLoweredFromALocalCounter,
+        testBlockRunsOfLoopsLoweredFromALocalCounter,
+        testBlockRunsOfCyclesNestedOrBuiltByGoto,
         testFieldReadIsSettledForTheRestOfARun,
         testThreadIdentifiersComparedAreOnlyNamed,
         testThreadIdentifiersComparedBesideAThreadAreNotWrittenPast,
