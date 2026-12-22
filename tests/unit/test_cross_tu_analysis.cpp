@@ -1475,6 +1475,34 @@ namespace
         return ok;
     }
 
+    /// run starts a writer that, in any run but the first, replaces the handle its join reads: a
+    /// race on shared takes a second run. Where no other unit of the project names run, its runs
+    /// are those of main's calls, external linkage or not. Called once, nothing races; called in
+    /// two rounds of an outer loop, a break leaving the inner one before its counter rises, the
+    /// second run's read races with its writer. idle, never joined, is reported in both (#241).
+    bool testRunsOfAFunctionNoOtherUnitNamesAreThoseOfItsCalls()
+    {
+        const std::string_view fixture = "cross-tu-handle-replaced-by-a-later-run";
+        const std::optional<DiagnosticReport> once =
+            analyzeProject(fixture, {"main_calls_once.c", "unrelated.c"});
+        const std::optional<DiagnosticReport> twice =
+            analyzeProject(fixture, {"main_calls_twice.c", "unrelated.c"});
+        if (!assertTrue(once.has_value() && twice.has_value(),
+                        "the units of " + std::string(fixture) + " compile"))
+            return false;
+        bool ok =
+            assertTrue(once->diagnostics.size() == 1 && countMissingJoins(*once) == 1,
+                       "run once, run joins its writer: only idle, never joined, is reported");
+        ok =
+            assertTrue(twice->diagnostics.size() == 2 && countMissingJoins(*twice) == 1 &&
+                           racesOn(*twice, "shared") ==
+                               std::vector<std::string>{"main_calls_twice.c:run:47 ~ "
+                                                        "main_calls_twice.c:writer:35"},
+                       "run twice, run's read of shared races with its writer, and nothing else") &&
+            ok;
+        return ok;
+    }
+
     /// Whether a helper calling a pointer-to-member joins its thread depends on the member each
     /// caller hands it: that conclusion stays in the helper's unit, and a caller of another unit
     /// handing it detach still races.
@@ -2359,6 +2387,7 @@ int main()
     ok = testRaceTwoUnitsReachThroughTheirCopiesIsReportedOnce() && ok;
     ok = testInlineHelperHandedOneObjectByTheOtherUnitOutlivesItsJoin() && ok;
     ok = testFunctionAnotherUnitsInitialThreadCallsRunsOnThatThread() && ok;
+    ok = testRunsOfAFunctionNoOtherUnitNamesAreThoseOfItsCalls() && ok;
     ok = testThreadingUnitAloneCannotSeeTheHelperJoin() && ok;
     ok = testMemberPointerHelperOfAnotherUnitIsNoJoin() && ok;
     ok = testHelperJoinReanalysisFollowsTheSelection() && ok;
