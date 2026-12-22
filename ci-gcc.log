@@ -1,0 +1,6 @@
+-- The CXX compiler identification is GNU 13.3.0
+100% tests passed, 0 tests failed out of 20
+Total Test time (real) = 164.59 sec
+10 passed in 2.54s
+b0bec9209a2e9c0e5e32afbf7cb6fae5b13926538244f51f4689fb7b3f94c528  /tmp/cta/build-gcc/coretrace_concurrency_analyzer
+exit=0
