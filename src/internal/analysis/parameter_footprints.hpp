@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <set>
 #include <utility>
@@ -11,6 +12,7 @@ namespace llvm
 {
     class DataLayout;
     class Function;
+    class StoreInst;
 } // namespace llvm
 
 namespace ctrace::concurrency::internal::analysis
@@ -55,9 +57,10 @@ namespace ctrace::concurrency::internal::analysis
 
         /// Everything the function does through the parameter.
         Extent all;
-        /// The part of `all` none of the function's own accesses shows at a call: what it
-        /// reaches without the access path placing it, and the thread handles it starts, joins
-        /// or detaches. Its own accesses reach every call, with the locks held around them.
+        /// The part of `all` none of the function's own accesses shows at a call: what it reaches
+        /// without the access path placing it, the thread handles it starts, joins or detaches and,
+        /// atomic as the runtime orders those calls, the conditions and semaphores it waits on or
+        /// wakes. Its own accesses reach every call, with the locks held around them.
         Extent unshown;
         Locks locks;
         /// Whether the function hands the object on to something that may write it beyond its own
@@ -85,8 +88,10 @@ namespace ctrace::concurrency::internal::analysis
     class ParameterFootprints
     {
       public:
+        /// The footprints leave out the stores `leftOut` holds of.
         ParameterFootprints(const ConcurrencySymbolClassifier& classifier,
-                            const llvm::DataLayout& layout);
+                            const llvm::DataLayout& layout,
+                            std::function<bool(const llvm::StoreInst&)> leftOut = {});
 
         /// Footprint of the definition `function` on its parameter `argumentIndex`. A parameter
         /// reached again while its own footprint is being computed may do anything.
@@ -104,6 +109,7 @@ namespace ctrace::concurrency::internal::analysis
 
         const ConcurrencySymbolClassifier& classifier_;
         const llvm::DataLayout& layout_;
+        std::function<bool(const llvm::StoreInst&)> leftOut_;
         std::map<std::pair<const llvm::Function*, unsigned>, ParameterFootprint> cache_;
         std::set<std::pair<const llvm::Function*, unsigned>> inProgress_;
     };

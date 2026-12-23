@@ -173,7 +173,8 @@ namespace ctrace::concurrency::internal::analysis
         /// restating them. The rest is what no access shows: whatever it reaches through pointers
         /// it loads or once the argument escapes, and the thread handles it starts, joins or
         /// detaches. A callee without a body may do anything the declaration allows to the whole
-        /// object the argument designates.
+        /// object the argument designates; the runtime works on a condition or a semaphore in use
+        /// as atomic operations do.
         void appendCallMemoryEffectAccesses(std::vector<PendingAccess>& accesses,
                                             const llvm::Function& function,
                                             const llvm::CallBase& call, llvm::AAResults& aaResults,
@@ -226,7 +227,10 @@ namespace ctrace::concurrency::internal::analysis
                 const unsigned argumentNumber = call.getArgOperandNo(&argument);
                 if (!calleeIsDefined || argumentNumber >= callee->arg_size())
                 {
-                    appendEffect(argumentNumber, *root, root->designated, *allowed, false, false);
+                    appendEffect(argumentNumber, *root, root->designated,
+                                 classifier.onlyReads(call, argumentNumber) ? AccessKind::Read
+                                                                            : *allowed,
+                                 classifier.waitsOnOrWakes(call, argumentNumber), false);
                     continue;
                 }
 

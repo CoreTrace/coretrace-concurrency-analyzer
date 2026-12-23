@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <deque>
 #include <optional>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -199,11 +200,30 @@ namespace ctrace::concurrency::internal::analysis
                     handOn();
             }
 
-            /// A function without a body, or one called through a pointer, may keep the address it
-            /// is handed for anything to write through, unless the call says it does not.
-            void handToUnknown(const llvm::CallBase& call, unsigned argumentNumber)
+            /// Records a condition or a semaphore the runtime works on through `pointer`, which no
+            /// access of the function's own shows: calls on one object never conflict, but one does
+            /// with whatever else writes or reads its bytes. One at an unknown place hands the
+            /// object on.
+            void touchWaitedOn(const llvm::Value& pointer, Reach reach)
             {
-                if (!call.doesNotCapture(argumentNumber))
+                const std::optional<ParameterFootprint::Range> bytes = waitedOnAt(pointer, reach);
+                if (!bytes.has_value())
+                {
+                    handOn();
+                    return;
+                }
+                addUnshown(AccessKind::Read, *bytes);
+                addUnshown(AccessKind::Write, *bytes);
+            }
+
+            /// A function without a body, or one called through a pointer, may keep the address it
+            /// is handed for anything to write through, unless the call says it does not or the
+            /// function is known not to.
+            void handToUnknown(const llvm::CallBase& call, unsigned argumentNumber,
+                               const ConcurrencySymbolClassifier& classifier)
+            {
+                if (!call.doesNotCapture(argumentNumber) &&
+                    !classifier.keepsNoPointer(call, argumentNumber))
                     footprint_.handedOn = true;
             }
 
@@ -252,9 +272,7 @@ namespace ctrace::concurrency::internal::analysis
                     return;
                 }
 
-                const ParameterFootprint::Range handle = rangeOf(root->designated, false);
-                addRange(footprint_.all, AccessKind::Write, handle);
-                addRange(footprint_.unshown, AccessKind::Write, handle);
+                addUnshown(AccessKind::Write, rangeOf(root->designated, false));
             }
 
             /// Adds what a callee defined in the unit does through the pointer it is handed.
@@ -270,12 +288,25 @@ namespace ctrace::concurrency::internal::analysis
                     reach == Reach::IntoObject ? rootInObject(pointer) : std::nullopt;
                 if (!root.has_value() || !root->region.hasKnownOffset)
                 {
+                    // The runtime's work on a condition the callee is handed itself stays there.
+                    const std::optional<ParameterFootprint::Range> waitedOn =
+                        root.has_value() ? std::nullopt : waitedOnAt(pointer, reach);
                     for (const AccessKind kind : {AccessKind::Read, AccessKind::Write})
                     {
-                        const bool touches = kind == AccessKind::Read ? callee.all.readsAnything()
-                                                                      : callee.all.writesAnything();
-                        if (!touches)
+                        const auto& [ranges, whole] =
+                            kind == AccessKind::Read
+                                ? std::tie(callee.all.reads, callee.all.readsWholeObject)
+                                : std::tie(callee.all.writes, callee.all.writesWholeObject);
+                        if (ranges.empty() && !whole)
                             continue;
+                        if (waitedOn.has_value() && !whole &&
+                            std::all_of(ranges.begin(), ranges.end(),
+                                        [](const ParameterFootprint::Range& range)
+                                        { return range.isAtomic; }))
+                        {
+                            addUnshown(kind, *waitedOn);
+                            continue;
+                        }
                         touchWhole(footprint_.all, kind);
                         if (!root.has_value())
                             touchWhole(footprint_.unshown, kind);
@@ -394,6 +425,27 @@ namespace ctrace::concurrency::internal::analysis
             }
 
           private:
+            /// Records bytes the function touches without an access of its own showing it.
+            void addUnshown(AccessKind kind, const ParameterFootprint::Range& bytes)
+            {
+                addRange(footprint_.all, kind, bytes);
+                addRange(footprint_.unshown, kind, bytes);
+            }
+
+            /// The bytes the runtime works on through `pointer`, a condition or a semaphore at a
+            /// known place. The parameter handed as such an object starts with it.
+            [[nodiscard]] std::optional<ParameterFootprint::Range>
+            waitedOnAt(const llvm::Value& pointer, Reach reach) const
+            {
+                const std::optional<SynchronizationPlace> place = placeOfLock(pointer, reach);
+                if (place.has_value() && place->isParameterItself)
+                    return ParameterFootprint::Range{.begin = 0, .end = 1, .isAtomic = true};
+                if (!place.has_value() || !place->designated.hasKnownOffset ||
+                    place->designated.byteSize == 0)
+                    return std::nullopt;
+                return rangeOf(place->designated, /*isAtomic=*/true);
+            }
+
             /// Carries the locks a callee takes through the pointer it is handed: its ranges move
             /// to where the pointer points, and the parameter it takes as a lock is whatever lock
             /// the pointer designates. A pointer the access path does not place hands the object
@@ -568,8 +620,9 @@ namespace ctrace::concurrency::internal::analysis
     }
 
     ParameterFootprints::ParameterFootprints(const ConcurrencySymbolClassifier& classifier,
-                                             const llvm::DataLayout& layout)
-        : classifier_(classifier), layout_(layout)
+                                             const llvm::DataLayout& layout,
+                                             std::function<bool(const llvm::StoreInst&)> leftOut)
+        : classifier_(classifier), layout_(layout), leftOut_(std::move(leftOut))
     {
     }
 
@@ -645,6 +698,8 @@ namespace ctrace::concurrency::internal::analysis
             {
                 if (store->getPointerOperand() == &value)
                 {
+                    if (leftOut_ && leftOut_(*store))
+                        continue;
                     builder.touchOwnAccess(
                         value, reach, AccessKind::Write,
                         storeSizeOf(layout_, store->getValueOperand()->getType()),
@@ -718,13 +773,17 @@ namespace ctrace::concurrency::internal::analysis
                 // object when the object holds its thread, and taking, trying or releasing a lock
                 // writes the lock's bytes; no access of the function's own shows either write. The
                 // attributes a thread is started with are only read, and reach no thread; a handle
-                // joined or detached by value names a thread, and nothing of the object.
+                // joined or detached by value names a thread, and nothing of the object. A guard
+                // takes the locks it is handed after itself, and gives their address to no one.
                 if (const CallKind kind = classifier_.classify(*call); kind != CallKind::Unknown)
                 {
+                    const bool guards = kind == CallKind::StdLockGuardCtor ||
+                                        kind == CallKind::StdLockGuardDeferredCtor;
                     if (writesThreadHandle(kind) && argumentNumber == 0)
                         builder.touchThreadHandle(value, reach);
-                    else if (plainLockEffect(kind).has_value() &&
-                             argumentNumber == kLockOperandIndex)
+                    else if ((plainLockEffect(kind).has_value() &&
+                              argumentNumber == kLockOperandIndex) ||
+                             (guards && argumentNumber > 0))
                         builder.touchLock(value, reach);
                     else if (!isThreadAttributes(kind, argumentNumber) &&
                              !isThreadHandleValue(kind, argumentNumber))
@@ -735,6 +794,12 @@ namespace ctrace::concurrency::internal::analysis
                 // nothing of the object.
                 if (classifier_.comparesThreadIdentifiers(*call))
                     continue;
+                // The runtime alone changes a condition or a semaphore in use, as it does a lock.
+                if (classifier_.waitsOnOrWakes(*call, argumentNumber))
+                {
+                    builder.touchWaitedOn(value, reach);
+                    continue;
+                }
 
                 const llvm::Function* callee = classifier_.directCallee(*call);
                 if (callee != nullptr && !callee->isDeclaration() &&
@@ -751,15 +816,16 @@ namespace ctrace::concurrency::internal::analysis
                     if (!call->doesNotAccessMemory(argumentNumber))
                     {
                         builder.touchThroughDeclaration(value, reach,
-                                                        call->onlyReadsMemory(argumentNumber)
+                                                        classifier_.onlyReads(*call, argumentNumber)
                                                             ? AccessKind::Read
                                                             : AccessKind::Write);
                     }
-                    builder.handToUnknown(*call, argumentNumber);
+                    builder.handToUnknown(*call, argumentNumber, classifier_);
                 }
 
                 // A pointer returned by a call handed the object may lead anywhere it does.
-                if (mayCarryAddress(call->getType()) && !call->use_empty())
+                if (mayCarryAddress(call->getType()) && !call->use_empty() &&
+                    !classifier_.returnsApart(*call))
                     builder.note(*call, Reach::FromObject);
                 continue;
             }
