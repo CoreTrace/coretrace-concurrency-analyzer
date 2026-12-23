@@ -152,9 +152,10 @@ namespace ctrace::concurrency::internal::analysis::cross_tu
                         index.appearsInSeveralUnits(symbol->second))
                         return true;
                 }
+                const std::unordered_set<std::string> kept = index.globalsKeptElsewhere(unit);
                 for (const std::string& global : facts.globalsJudgedNotKept)
                 {
-                    if (index.globalsWithKeptAddress().contains(global))
+                    if (kept.contains(global))
                         return true;
                 }
                 for (const std::string& function : facts.functionsTakenForUnknownCode)

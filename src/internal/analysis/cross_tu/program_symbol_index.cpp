@@ -81,14 +81,31 @@ namespace ctrace::concurrency::internal::analysis
             if (const std::string* symbol = symbolOf(functionId))
                 initialThreadCallers_[*symbol].emplace_back(unit, entries);
         }
-        globalsWithKeptAddress_.insert(facts.globalsWithKeptAddress.begin(),
-                                       facts.globalsWithKeptAddress.end());
+        for (const std::string& global : facts.globalsWithKeptAddress)
+            globalKeepers_[global].insert(unit);
         for (const auto& [symbol, written] : facts.writesAsideByFunction)
         {
-            WritesAside& merged = writesAsideBySymbol_[symbol];
+            const auto [known, first] = writesAsideBySymbol_.try_emplace(symbol, written);
+            if (first)
+                continue;
+            WritesAside& merged = known->second;
             merged.globals.insert(written.globals.begin(), written.globals.end());
             merged.calls.insert(written.calls.begin(), written.calls.end());
+            merged.withinArray.insert(written.withinArray.begin(), written.withinArray.end());
+            merged.pastPointers = merged.pastPointers || written.pastPointers;
             merged.anywhere = merged.anywhere || written.anywhere;
+            // Past a pointer one definition may write anywhere, so may the function.
+            for (auto past = merged.past.begin(); past != merged.past.end();)
+            {
+                const auto also = written.past.find(past->first);
+                if (also == written.past.end())
+                {
+                    past = merged.past.erase(past);
+                    continue;
+                }
+                past->second.insert(also->second.begin(), also->second.end());
+                ++past;
+            }
         }
 
         for (const auto& [entryFunctionId, concurrency] : facts.entryConcurrency)
@@ -200,11 +217,22 @@ namespace ctrace::concurrency::internal::analysis
         return definedGlobals_.contains(symbol);
     }
 
+    std::unordered_set<std::string> ProgramSymbolIndex::globalsKeptElsewhere(std::size_t unit) const
+    {
+        std::unordered_set<std::string> kept;
+        for (const auto& [global, keepers] : globalKeepers_)
+            if (keepers.size() > (keepers.contains(unit) ? 1U : 0U))
+                kept.insert(global);
+        return kept;
+    }
+
     std::optional<WritesAside> ProgramSymbolIndex::writesAsideOf(const std::string& symbol) const
     {
         if (!writesAsideBySymbol_.contains(symbol))
             return std::nullopt;
         WritesAside closed;
+        closed.past = writesAsideBySymbol_.at(symbol).past;
+        closed.withinArray = writesAsideBySymbol_.at(symbol).withinArray;
         std::unordered_set<std::string> seen;
         std::vector<std::string> pending{symbol};
         while (!pending.empty() && !closed.anywhere)
@@ -220,6 +248,7 @@ namespace ctrace::concurrency::internal::analysis
                 break;
             }
             closed.globals.insert(it->second.globals.begin(), it->second.globals.end());
+            closed.pastPointers = closed.pastPointers || it->second.pastPointers;
             closed.anywhere = closed.anywhere || it->second.anywhere;
             pending.insert(pending.end(), it->second.calls.begin(), it->second.calls.end());
         }

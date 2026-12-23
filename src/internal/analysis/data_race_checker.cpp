@@ -69,9 +69,14 @@ namespace ctrace::concurrency::internal::analysis
         /// A mixed atomic/plain conflict is only a bug when both sides reach the same location:
         /// the atomic side orders nothing for a *different* field. An effect inferred for a call
         /// has no known extent, so it cannot establish that, and pairing it with a plain access
-        /// to a neighbouring field would invent a race between two distinct members.
+        /// to a neighbouring field would invent a race between two distinct members. The atomic
+        /// effect of a call is another matter: it is the runtime's work on a condition or a
+        /// semaphore, at its own bytes, which whatever else may reach them conflicts with.
         bool hasPreciseRegions(const AccessFact& lhs, const AccessFact& rhs)
         {
+            if ((lhs.isAtomic ? lhs : rhs).coarseCallEffect)
+                return true;
+
             if (lhs.coarseCallEffect || rhs.coarseCallEffect)
                 return false;
 

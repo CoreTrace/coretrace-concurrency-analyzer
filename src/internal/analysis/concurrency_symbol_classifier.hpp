@@ -130,6 +130,76 @@ namespace ctrace::concurrency::internal::analysis
         /// the call writes nothing through it and keeps nothing of it, as a join of a handle by
         /// value does not.
         [[nodiscard]] bool comparesThreadIdentifiers(const llvm::CallBase& call) const;
+        /// True when operand `operand` is handed to the runtime alone: a thread identifier by
+        /// value, or what threads wait on, a lock, a condition, a barrier or a semaphore, whose
+        /// bytes the runtime alone changes and whose address no call gives back.
+        [[nodiscard]] bool usedByRuntimeOnly(const llvm::CallBase& call, unsigned operand) const;
+        /// True when operand `operand` is a condition, a semaphore or the like the call waits on or
+        /// wakes, and neither makes nor destroys, which only the program can order: such calls on
+        /// one object never conflict with each other, but one does with any other access to it.
+        [[nodiscard]] bool waitsOnOrWakes(const llvm::CallBase& call, unsigned operand) const;
+        /// True when `function`, which the unit only declares, is a function of the C or POSIX
+        /// library listed here, by its name and how many parameters it takes: a program may give
+        /// one of its own the name. It keeps no pointer it is handed and writes, of the program's
+        /// memory, only where one leads: through none it finds there, as recvmsg does, but the
+        /// buffer getline grows.
+        [[nodiscard]] static bool isListedLibraryFunction(const llvm::Function& function);
+        /// True when the call only reads what operand `operand` leads to: its declaration says so,
+        /// it calls a function `isListedLibraryFunction` lists that writes through other operands
+        /// at most, as one printing a text does, or the C++ library takes it as a const.
+        [[nodiscard]] bool onlyReads(const llvm::CallBase& call, unsigned operand) const;
+        /// True when the result of the call is not the pointer handed as `operand`, nor leads where
+        /// it does: the call is one of a function `isListedLibraryFunction` lists and gives a copy,
+        /// a stream or what the library keeps, or the C++ library prints or reads the operand on
+        /// the stream it takes first and gives back.
+        [[nodiscard]] bool returnsApart(const llvm::CallBase& call, unsigned operand) const;
+        /// True for a function of the C++ library other than those working on thread objects,
+        /// whether or not the unit holds its code, as it does of a template's: that code comes from
+        /// the library's headers. Handed a part of an object, such a function reads and writes that
+        /// part and what the part owns, and gives back or keeps places there only.
+        [[nodiscard]] static bool isStandardLibrary(const llvm::Function& function);
+        /// True for `name`, a mangled one past the letters telling what it names, when that is a
+        /// class or a function of the C++ library.
+        [[nodiscard]] static bool inStandardLibrary(std::string_view name);
+        /// True when the name of `function`, one of the C++ library, tells of nothing but the
+        /// library and the types of the language, so that it works on no class of the program's as
+        /// such.
+        [[nodiscard]] static bool namesOnlyTheLibrary(const llvm::Function& function);
+        /// True when `function`, one of the C++ library, works on characters and numbers, or on the
+        /// strings, containers and atomics of the library made of them, which lead to no memory but
+        /// their own: it reads no other address there.
+        [[nodiscard]] static bool worksOnPlainData(const llvm::Function& function);
+        /// The same of what the call hands a function of the C++ library as `operand`: that
+        /// function puts no address of the program's there.
+        [[nodiscard]] static bool takesPlainData(const llvm::CallBase& call, unsigned operand);
+        /// True when the call hands a function of the C++ library a const as `operand`: the object
+        /// of a const member function, or what a pointer or a reference to a const leads to.
+        [[nodiscard]] static bool takesConst(const llvm::CallBase& call, unsigned operand);
+        /// True when the call hands a function of C++, as `operand`, the memory where it makes an
+        /// object, its result or the one a constructor is for: what is there before means nothing.
+        [[nodiscard]] static bool makesObjectAt(const llvm::CallBase& call, unsigned operand);
+        /// True when the call hands a function of the C++ library, as `operand`, a pointer to a
+        /// function, or what a reference leads to and holds one, for it to call.
+        [[nodiscard]] static bool takesFunction(const llvm::CallBase& call, unsigned operand);
+        /// True when the call hands a function of the C++ library, as `operand`, a class by value.
+        /// Where its name does not tell which operand is one, `ifNotTold` when it takes any.
+        [[nodiscard]] static bool takesRecord(const llvm::CallBase& call, unsigned operand,
+                                              bool ifNotTold);
+        /// True when the call hands a function of the C++ library, as `operand`, an iterator, a
+        /// view or references held together: that function may write the places they lead to, which
+        /// the call does not show. With `besidePointers`, those that lead to pointers only, as the
+        /// iterators of a list of tasks, do not count: no identifier of a thread lies there.
+        [[nodiscard]] static bool takesView(const llvm::CallBase& call, unsigned operand,
+                                            bool besidePointers = false);
+        /// The size of the characters or numbers that the iterator or the view handed as `operand`
+        /// leads to; nothing when it leads to anything else, or when its type does not tell.
+        [[nodiscard]] static std::optional<std::uint64_t> bytesViewed(const llvm::CallBase& call,
+                                                                      unsigned operand);
+        /// True when the call does not keep the pointer it is handed as operand `operand`, which
+        /// it may give back as its result: one `usedByRuntimeOnly`, any other operand of a call
+        /// working on what threads wait on, the memory a call releases, or what an
+        /// `isListedLibraryFunction` reads or fills while it runs.
+        [[nodiscard]] bool keepsNoPointer(const llvm::CallBase& call, unsigned operand) const;
         /// True when the call hands child termination to the system, which reaps the children
         /// itself. A program that does this leaves no zombie behind and owes no wait.
         [[nodiscard]] bool ignoresChildTermination(const llvm::CallBase& call) const;
