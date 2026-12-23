@@ -200,10 +200,13 @@ namespace ctrace::concurrency::internal::analysis
             }
 
             /// A function without a body, or one called through a pointer, may keep the address it
-            /// is handed for anything to write through, unless the call says it does not.
-            void handToUnknown(const llvm::CallBase& call, unsigned argumentNumber)
+            /// is handed for anything to write through, unless the call says it does not or the
+            /// function is known not to.
+            void handToUnknown(const llvm::CallBase& call, unsigned argumentNumber,
+                               const ConcurrencySymbolClassifier& classifier)
             {
-                if (!call.doesNotCapture(argumentNumber))
+                if (!call.doesNotCapture(argumentNumber) &&
+                    !classifier.keepsNoPointer(call, argumentNumber))
                     footprint_.handedOn = true;
             }
 
@@ -568,8 +571,9 @@ namespace ctrace::concurrency::internal::analysis
     }
 
     ParameterFootprints::ParameterFootprints(const ConcurrencySymbolClassifier& classifier,
-                                             const llvm::DataLayout& layout)
-        : classifier_(classifier), layout_(layout)
+                                             const llvm::DataLayout& layout,
+                                             std::function<bool(const llvm::StoreInst&)> leftOut)
+        : classifier_(classifier), layout_(layout), leftOut_(std::move(leftOut))
     {
     }
 
@@ -645,6 +649,8 @@ namespace ctrace::concurrency::internal::analysis
             {
                 if (store->getPointerOperand() == &value)
                 {
+                    if (leftOut_ && leftOut_(*store))
+                        continue;
                     builder.touchOwnAccess(
                         value, reach, AccessKind::Write,
                         storeSizeOf(layout_, store->getValueOperand()->getType()),
@@ -735,8 +741,17 @@ namespace ctrace::concurrency::internal::analysis
                 // nothing of the object.
                 if (classifier_.comparesThreadIdentifiers(*call))
                     continue;
-
                 const llvm::Function* callee = classifier_.directCallee(*call);
+                // The runtime alone changes a condition or a semaphore in use, as it does a lock.
+                // Making or destroying one stays an effect of the function on the object.
+                if (callee != nullptr && classifier_.usedByRuntimeOnly(*call, argumentNumber) &&
+                    !callee->getName().ends_with("_init") &&
+                    !callee->getName().ends_with("_destroy"))
+                {
+                    builder.touchLock(value, reach);
+                    continue;
+                }
+
                 if (callee != nullptr && !callee->isDeclaration() &&
                     argumentNumber < callee->arg_size())
                 {
@@ -755,7 +770,7 @@ namespace ctrace::concurrency::internal::analysis
                                                             ? AccessKind::Read
                                                             : AccessKind::Write);
                     }
-                    builder.handToUnknown(*call, argumentNumber);
+                    builder.handToUnknown(*call, argumentNumber, classifier_);
                 }
 
                 // A pointer returned by a call handed the object may lead anywhere it does.

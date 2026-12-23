@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <set>
 #include <utility>
@@ -11,6 +12,7 @@ namespace llvm
 {
     class DataLayout;
     class Function;
+    class StoreInst;
 } // namespace llvm
 
 namespace ctrace::concurrency::internal::analysis
@@ -85,8 +87,10 @@ namespace ctrace::concurrency::internal::analysis
     class ParameterFootprints
     {
       public:
+        /// The footprints leave out the stores `leftOut` holds of.
         ParameterFootprints(const ConcurrencySymbolClassifier& classifier,
-                            const llvm::DataLayout& layout);
+                            const llvm::DataLayout& layout,
+                            std::function<bool(const llvm::StoreInst&)> leftOut = {});
 
         /// Footprint of the definition `function` on its parameter `argumentIndex`. A parameter
         /// reached again while its own footprint is being computed may do anything.
@@ -104,6 +108,7 @@ namespace ctrace::concurrency::internal::analysis
 
         const ConcurrencySymbolClassifier& classifier_;
         const llvm::DataLayout& layout_;
+        std::function<bool(const llvm::StoreInst&)> leftOut_;
         std::map<std::pair<const llvm::Function*, unsigned>, ParameterFootprint> cache_;
         std::set<std::pair<const llvm::Function*, unsigned>> inProgress_;
     };
