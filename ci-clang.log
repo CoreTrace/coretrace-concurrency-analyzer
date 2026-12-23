@@ -1,0 +1,27 @@
+-- The CXX compiler identification is Clang 20.1.8
+FAILED build: /tmp/cta/build-clang/cta-build.log
+[1/111] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/coretrace_concurrency_error.cpp.o
+[2/111] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/condition_wait_checker.cpp.o
+[3/111] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/concurrency_symbol_classifier.cpp.o
+FAILED: CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/concurrency_symbol_classifier.cpp.o 
+/usr/bin/clang++-20  -I/tmp/cta/build-clang.src/include -I/tmp/cta/build-clang.src/src -isystem /usr/lib/llvm-20/include -isystem /tmp/cta/build-clang/_deps/cc-src/include -O3 -DNDEBUG -std=c++20   -D_GNU_SOURCE -D__STDC_CONSTANT_MACROS -D__STDC_FORMAT_MACROS -D__STDC_LIMIT_MACROS -MD -MT CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/concurrency_symbol_classifier.cpp.o -MF CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/concurrency_symbol_classifier.cpp.o.d -o CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/concurrency_symbol_classifier.cpp.o -c /tmp/cta/build-clang.src/src/internal/analysis/concurrency_symbol_classifier.cpp
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/concurrency_symbol_classifier.cpp:2:
+/tmp/cta/build-clang.src/src/internal/analysis/concurrency_symbol_classifier.hpp:196:49: error: no member named 'uint64_t' in namespace 'std'
+  196 |         [[nodiscard]] static std::optional<std::uint64_t> bytesViewed(const llvm::CallBase& call,
+      |                                            ~~~~~^
+1 error generated.
+[4/111] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/condition_wait_collector.cpp.o
+FAILED: CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/condition_wait_collector.cpp.o 
+/usr/bin/clang++-20  -I/tmp/cta/build-clang.src/include -I/tmp/cta/build-clang.src/src -isystem /usr/lib/llvm-20/include -isystem /tmp/cta/build-clang/_deps/cc-src/include -O3 -DNDEBUG -std=c++20   -D_GNU_SOURCE -D__STDC_CONSTANT_MACROS -D__STDC_FORMAT_MACROS -D__STDC_LIMIT_MACROS -MD -MT CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/condition_wait_collector.cpp.o -MF CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/condition_wait_collector.cpp.o.d -o CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/condition_wait_collector.cpp.o -c /tmp/cta/build-clang.src/src/internal/analysis/condition_wait_collector.cpp
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/condition_wait_collector.cpp:2:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/condition_wait_collector.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:4:
+/tmp/cta/build-clang.src/src/internal/analysis/concurrency_symbol_classifier.hpp:196:49: error: no member named 'uint64_t' in namespace 'std'
+  196 |         [[nodiscard]] static std::optional<std::uint64_t> bytesViewed(const llvm::CallBase& call,
+      |                                            ~~~~~^
+1 error generated.
+[5/111] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/coretrace_concurrency_analysis.cpp.o
+[6/111] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/cross_tu/inter_tu_coordinator.cpp.o
+ninja: build stopped: subcommand failed.
+exit=1
