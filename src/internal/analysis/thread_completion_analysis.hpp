@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -270,12 +271,15 @@ namespace ctrace::concurrency::internal::analysis
     };
 
     /// What a function writes by other ways than the pointers it is handed, for the units that
-    /// call it without its body: the globals it writes, by program symbol; the functions it calls
-    /// or starts a thread on that may write further, by program symbol; and whether it may write
-    /// anything else, through a pointer read from memory or by code no call names (#241).
+    /// call it without its body: the globals it writes, by program symbol, with the bytes written
+    /// in each, from the first to past the last, or anywhere in it when none are given; the
+    /// functions it calls or starts a thread on that may write further, by program symbol; and
+    /// whether it may write anything else, through a pointer read from memory or by code no call
+    /// names (#241).
     struct WritesAside
     {
-        std::unordered_set<std::string> globals;
+        using Bytes = std::optional<std::pair<std::int64_t, std::int64_t>>;
+        std::set<std::pair<std::string, Bytes>> globals;
         std::unordered_set<std::string> calls;
         bool anywhere = false;
     };
