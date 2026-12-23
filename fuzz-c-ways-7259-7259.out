@@ -1,0 +1,2 @@
+FAIL f287: block land.end runs 1 times, bound 0
+runs=127714 cyclic-bounded=1283 tight=880 unbounded=7919 tests=910 keys=1231 folded=1972 merged=743485 failures=1
