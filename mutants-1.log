@@ -1,0 +1,88 @@
+{'suite': 588, 'corpus': 1073, 'probes': 1896} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 0
+45 mutants, 0 already judged
+v01_locks_of_cxx_are_any_function KILLED 
+    suite: 1: cpp_task_holding_a_condition_variable_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0
+    unit: 1: testWhatACallKeepsOfItsOperands: _ZNSt18condition_variable4waitERSt11unique_lockISt5mutexE keeps kk of its operands
+v02_any_function_of_std_waits KILLED 
+    unit: 1: testWhatACallKeepsOfItsOperands: _ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEED1Ev keeps r of its operands / _ZNKSt17basic_string_viewIcSt11char_traitsIcEE4dataEv keeps r of its operands / _ZNSt8__detail15_List_node_base7_M_hookEPS0_ keeps rn of its operands
+v03_strings_are_any_function KILLED 
+    unit: 1: testWhatACallKeepsOfItsOperands: _ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEED1Ev keeps k of its operands
+v04_any_function_of_std_is_on_strings KILLED 
+    unit: 1: testWhatACallKeepsOfItsOperands: _ZNKSt17basic_string_viewIcSt11char_traitsIcEE4dataEv keeps n of its operands / _ZNSt8__detail15_List_node_base7_M_hookEPS0_ keeps nn of its operands
+v05_destructor_registration_not_followed KILLED 
+    suite: 1: cpp_task_holding_a_condition_variable_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0
+v06_returned_object_goes_anywhere SURVIVED 
+v07_returned_object_kept SURVIVED 
+v08_result_of_a_constructor_not_followed SURVIVED 
+v09_inline_functions_called_from_anywhere KILLED 
+    suite: 1: cpp_task_holding_a_condition_variable_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0
+v10_result_of_a_function_not_followed KILLED 
+    suite: 2: cpp_task_given_back_by_an_inline_function_handed_elsewhere_race.cpp 1/0 -> 0/0; cpp_task_holding_a_string_whose_thread_calls_elsewhere_no_fp.cpp 1/0 -> 0/0
+v11_what_a_thread_returns_stays KILLED 
+    suite: 1: data_race_static_task_returned_by_a_thread_handed_elsewhere_race.c 1/0 -> 0/0
+v12_unseen_callers_find_nothing KILLED 
+    probes: 6: q15_returned.c 1/0 -> 0/0; u11_returned_from_a_getter.c 1/0 -> 0/0; u12_object_returned_by_value.c 1/0 -> 0/0; q15_returned.c in a project 1/0 -> 0/0; u11_returned_from_a_getter.c in a project 1/0 -> 0/0; u12_object_returned_by_value.c in a project 1/0 -> 0/0
+v13_destructor_not_among_the_calls KILLED 
+    suite: 1: cpp_task_holding_a_condition_variable_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0
+v14_destructor_handed_its_own_operand SURVIVED 
+v15_a_stream_gives_the_string_back SURVIVED 
+v16_a_string_s_calls_read_its_places SURVIVED 
+v17_a_followed_argument_is_read_whole SURVIVED 
+v18_what_a_call_followed_gives_back_leads_anywhere SURVIVED 
+r12_initial_array_at_its_start KILLED 
+    suite: 2: data_race_static_task_beside_the_first_place_of_a_table_handed_no_fp.c 0/0 -> 1/0; data_race_static_task_handed_from_the_second_place_of_a_table_race.c 1/0 -> 0/0
+r15_holder_of_other_units_hidden KILLED 
+    corpus: 1: data_race_thread_letting_its_storage_escape_race.c 2/0+1 -> 0/0
+r16_holder_kept_elsewhere_hidden KILLED 
+    probes: 4: a4.c 2/2 -> 1/2; a5.c 1/2 -> 0/2; a4.c in a project 2/2 -> 1/2; a5.c in a project 1/2 -> 0/2
+r18_read_back_not_followed KILLED 
+    suite: 6: cpp_task_holding_a_string_whose_thread_calls_elsewhere_no_fp.cpp 1/0 -> 0/0; data_race_static_task_handed_from_the_second_place_of_a_table_race.c 1/0 -> 0/0; data_race_static_task_handing_its_kept_address_from_an_exchange_race.c 1/0 -> 0/0; data_race_static_task_handing_the_address_its_initializer_keeps_race.c 1/0 -> 0/0; data_race_static_task_handing_the_second_list_one_function_emptied_race.c 1/0 -> 0/0; data_race_static_task_shown_through_the_address_of_a_static_pointer_race.c 1/0 -> 0/0
+r19_unknown_code_reaches_the_object_itself KILLED 
+    suite: 4: data_race_static_task_holding_an_empty_list_from_its_initializer_no_fp.c 0/0 -> 1/0; data_race_static_task_keeping_its_address_whose_thread_calls_elsewhere_no_fp.c 0/0 -> 1/0; data_race_static_task_sending_its_text_beside_its_kept_address_no_fp.c 0/0 -> 1/0; data_race_task_prepared_started_and_joined_by_functions_other_units_may_call_no_fp.c 0/0 -> 1/0
+r20_holder_handed_to_unknown_code KILLED 
+    suite: 1: data_race_static_task_sending_its_kept_address_race.c 1/0 -> 0/0
+r21_library_call_reads_the_whole_object KILLED 
+    suite: 1: data_race_static_task_sending_its_text_beside_its_kept_address_no_fp.c 0/0 -> 1/0
+r25_kept_is_lost KILLED 
+    suite: 8: cpp_task_holding_a_condition_variable_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0; data_race_local_task_known_to_a_static_pointer_joined_by_a_function_other_units_may_call_no_fp.c 0/0 -> 1/0; data_race_static_task_beside_the_first_place_of_a_table_handed_no_fp.c 0/0 -> 1/0; data_race_static_task_holding_an_empty_list_from_its_initializer_no_fp.c 0/0 -> 1/0; data_race_static_task_keeping_its_address_whose_thread_calls_elsewhere_no_fp.c 0/0 -> 1/0; data_race_static_task_known_to_a_static_pointer_whose_thread_calls_elsewhere_no_fp.c 0/0 -> 1/0
+r26_never_lost KILLED 
+    suite: 21: cpp_task_given_back_by_an_inline_function_handed_elsewhere_race.cpp 1/0 -> 0/0; cpp_task_handed_through_an_inline_function_to_other_units_race.cpp 1/0 -> 0/0; cpp_task_holding_a_string_whose_thread_calls_elsewhere_no_fp.cpp 1/0 -> 0/0; data_race_local_handle_address_kept_thread_calls_unknown_function_race.c 1/0 -> 0/0; data_race_static_task_copied_byte_by_byte_with_its_kept_address_race.c 1/0 -> 0/0; data_race_static_task_copied_with_its_kept_address_race.c 1/0 -> 0/0
+r30_field_from_the_pointer_on KILLED 
+    suite: 1: data_race_global_task_whose_thread_fills_its_fields_through_calls_no_fp.c 0/0 -> 1/0
+    oracle: nothing
+r39_locks_kept SURVIVED 
+r40_identifiers_kept KILLED 
+    suite: 1: data_race_local_task_known_to_a_static_pointer_joined_by_a_function_other_units_may_call_no_fp.c 0/0 -> 1/0
+r41_any_pthread_call_keeps_nothing KILLED 
+    suite: 9: data_race_locked_restart_after_join_reads_pointer_joined_thread_rewrote_race.c 1/0 -> 0/0; data_race_locked_restart_reads_pointer_an_unjoined_thread_rewrites_race.c 2/0 -> 1/0; data_race_static_task_copied_with_its_kept_address_race.c 1/0 -> 0/0; data_race_static_task_kept_for_the_thread_whose_thread_calls_elsewhere_race.c 1/0 -> 0/0; data_race_static_task_returned_by_a_thread_handed_elsewhere_race.c 1/0 -> 0/0; thread_argument_thread_stores_task_address_and_rewrites_through_it.c 0/1+1 -> 0/1
+r42_conditions_kept KILLED 
+    suite: 3: data_race_condition_signalled_through_a_call_beside_a_writer_no_fp.c 0/0 -> 1/0; data_race_local_task_whose_thread_hands_its_fields_to_library_calls_no_fp.c 0/0 -> 1/0; data_race_task_holding_a_lock_and_a_condition_whose_thread_calls_elsewhere_no_fp.c 0/0 -> 1/0
+    unit: 1: testWhatACallKeepsOfItsOperands: pthread_cond_timedwait keeps kkk of its operands
+r43_library_calls_keep KILLED 
+    suite: 2: data_race_local_task_whose_thread_hands_its_fields_to_library_calls_no_fp.c 0/0 -> 1/0; data_race_static_task_sending_its_text_beside_its_kept_address_no_fp.c 0/0 -> 1/0
+    unit: 1: testWhatACallKeepsOfItsOperands: send keeps -k-- of its operands
+r44_result_never_leads_back KILLED 
+    suite: 1: data_race_static_task_handing_what_a_copy_into_it_returns_race.c 1/0 -> 0/0
+r45_footprint_hands_on_to_library_calls KILLED 
+    suite: 1: data_race_local_task_whose_thread_hands_its_fields_to_library_calls_no_fp.c 0/0 -> 1/0
+r46_footprint_condition_is_data KILLED 
+    suite: 2: data_race_condition_signalled_through_a_call_beside_a_writer_no_fp.c 0/0 -> 1/0; data_race_local_task_whose_thread_hands_its_fields_to_library_calls_no_fp.c 0/0 -> 1/0
+r47_footprint_condition_touches_nothing SURVIVED 
+r48_library_calls_keep_in_memory KILLED 
+    suite: 5: cpp_task_holding_a_condition_variable_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0; data_race_local_task_known_to_a_static_pointer_joined_by_a_function_other_units_may_call_no_fp.c 0/0 -> 1/0; data_race_local_task_whose_thread_hands_its_fields_to_library_calls_no_fp.c 0/0 -> 1/0; data_race_static_task_sending_its_text_beside_its_kept_address_no_fp.c 0/0 -> 1/0; data_race_task_holding_a_lock_and_a_condition_whose_thread_calls_elsewhere_no_fp.c 0/0 -> 1/0
+r56_making_or_destroying_is_use KILLED 
+    suite: 1: data_race_lock_destroyed_through_a_call_while_a_writer_takes_it_race.c 1/0 -> 0/0
+r57_every_operand_is_the_runtime_s KILLED 
+    unit: 1: testWhatACallKeepsOfItsOperands: sem_getvalue keeps rr of its operands / pthread_cond_timedwait keeps rrr of its operands
+r58_lock_of_a_wait_is_the_program_s KILLED 
+    unit: 1: testWhatACallKeepsOfItsOperands: pthread_cond_timedwait keeps rnn of its operands / _ZNSt18condition_variable4waitERSt11unique_lockISt5mutexE keeps rn of its operands
+r59_any_name_as_the_semaphores KILLED 
+    unit: 1: testWhatACallKeepsOfItsOperands: sem_take keeps r of its operands
+r60_any_name_as_the_threads KILLED 
+    suite: 1: data_race_thread_calls_a_function_named_as_the_runtime_s_are_race.c 1/0 -> 0/0
+r61_waited_object_s_other_operands_kept KILLED 
+    unit: 1: testWhatACallKeepsOfItsOperands: pthread_cond_timedwait keeps rrk of its operands
+d15_write_placed_from_the_object KILLED 
+    suite: 1: data_race_local_task_whose_thread_is_handed_the_handle_it_replaces_race.c 2/1 -> 1/1
+{'KILLED': 35, 'SURVIVED': 10}
+exit=0
