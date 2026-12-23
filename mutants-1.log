@@ -1,0 +1,391 @@
+{'suite': 500, 'corpus': 1073, 'probes': 1150} inputs, 159 of the suite in a project too, 0 missing; errors in the base: 0
+55 mutants, 0 already judged
+g02_any_caller_runs_once BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+g03_any_creator_runs_once BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+g04_caller_may_return_twice BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+g05_asked_in_turn_is_yes BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+g06_first_somewhere_is_enough BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+g08_two_rounds_are_one BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+g09_only_the_entry BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+g10_named_elsewhere_too BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+g12_called_from_elsewhere_too BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+g13_called_before_too BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+g15_call_not_among_those_in_sight BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+g16_order_of_the_calls_reversed BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+g17_runs_through_any_caller BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+g14_started_by_a_thread_too BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+s01_ambiguous_on_any_cycle BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+s02_own_spawn_always_left_out BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+s03_own_spawn_never_left_out BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+s04_returned_identifier_without_runs BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+s05_brought_out_without_runs BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+s06_calls_running_any_linkage BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+s07_creation_gives_values BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+s08_runs_only_first_any_call BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+s09_runs_only_first_without_calls BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+s10_three_runs_accepted BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+s11_cycles_of_the_callee BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+s12_last_round_cuts_first_test_only BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+s13_called_only_here_in_any_project BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+s14_called_only_here_alone BUILD FAILED nal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/home/user/coretrace-concurrency-analyzer/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+k01_conversions_not_kept KILLED 
+    suite: 6: data_race_handle_replaced_from_a_loop_left_on_a_narrowed_value_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_narrowed_loop_beside_five_other_tests_race.c 3/1 -> 0/1; data_race_thread_joined_when_a_narrowed_value_holds_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_loop_left_on_a_narrowed_value_race.c in a project 3/1 -> 0/1; data_race_handle_replaced_from_a_narrowed_loop_beside_five_other_tests_race.c in a project 3/1 -> 0/1; data_race_thread_joined_when_a_narrowed_value_holds_race.c in a project 1/1 -> 0/1
+    unit: 2: testInvariantConditionsKeepTheConversionsOfTheirOperands: whole and low.byte may differ / whole and rounded may differ / low.byte and low.half may differ / low.byte and signed.byte may differ; testBlockRunsSplitOnTheConditionsBranchesTest: tests of a value and of its low byte may not: three runs / beside five others, a value and its low byte still leave three
+    oracle: c-1: FAIL f116: block  runs 1 times, bound 0; c-2: FAIL f148: key of  holds and does not in one run
+k02_conversion_type_dropped KILLED 
+    unit: 1: testInvariantConditionsKeepTheConversionsOfTheirOperands:  (exit -11)
+    oracle: loops-1: exit -11; loops-2: exit -11
+k03_conversion_opcode_dropped KILLED 
+    unit: 1: testInvariantConditionsKeepTheConversionsOfTheirOperands: whole and widened.back test one value / low.byte and low.half may differ / low.byte and signed.byte may differ
+    oracle: c-1: FAIL f116: key of  holds and does not in one run; c-3: FAIL f167: key of  holds and does not in one run
+k04_partial_read_not_kept KILLED 
+    unit: 1: testInvariantConditionsKeepTheConversionsOfTheirOperands: read.byte and read.half may differ
+    oracle: cWAYS-3: FAIL f111: key of  holds and does not in one run
+k05_conversions_not_merged KILLED 
+    unit: 1: testInvariantConditionsKeepTheConversionsOfTheirOperands: whole and widened.back test one value
+    oracle: nothing
+k06_identity_kept KILLED 
+    unit: 1: testInvariantConditionsKeepTheConversionsOfTheirOperands: whole and widened.back test one value
+    oracle: nothing
+k07_partial_read_merged_as_a_cast SURVIVED 
+    oracle: nothing
+k08_returns_twice_ignored KILLED 
+    unit: 1: testBlockRunsSplitOnTheConditionsBranchesTest: what setjmp gives may change in a run: the three rounds of the counter
+    oracle: nothing
+k09_three_conditions SURVIVED 
+    oracle: nothing
+k10_no_condition KILLED 
+    suite: 8: data_race_handle_replaced_from_a_loop_beside_five_other_tests_no_fp.c 0/1 -> 3/1; data_race_handle_replaced_from_a_loop_kept_on_the_same_byte_no_fp.c 0/1 -> 3/1; data_race_handle_replaced_from_a_loop_kept_on_the_whole_value_no_fp.c 0/1 -> 3/1; data_race_handle_replaced_from_an_inner_loop_an_argument_count_leaves_in_two_rounds_race.c 1/1 -> 3/1; data_race_handle_replaced_from_a_loop_beside_five_other_tests_no_fp.c in a project 0/1 -> 3/1; data_race_handle_replaced_from_a_loop_kept_on_the_same_byte_no_fp.c in a project 0/1 -> 3/1
+    unit: 2: testBlockRunsSplitOnAConditionOfTheRun: a break on argc > 1 makes two runs either way / past the two runs, only the inner test stays no more / a break unless argc > 1 makes two runs, past which only the inner test ends; testBlockRunsSplitOnTheConditionsBranchesTest: two tests of one value agree: one run / tests of a value and of its low byte may not: three runs / five other conditions beside leave the one run / five others tested as often, but not around the block, too / beside five others, a value and its low byte still leave three / a call's result holds thro
+    oracle: nothing
+k11_conditions_as_met KILLED 
+    suite: 2: data_race_handle_replaced_from_a_loop_beside_five_other_tests_no_fp.c 0/1 -> 3/1; data_race_handle_replaced_from_a_loop_beside_five_other_tests_no_fp.c in a project 0/1 -> 3/1
+    unit: 1: testBlockRunsSplitOnTheConditionsBranchesTest: five other conditions beside leave the one run / five others tested as often, but not around the block, too / beside five others, a value and its low byte still leave three
+    oracle: nothing
+k12_least_tested_first KILLED 
+    suite: 2: data_race_handle_replaced_from_a_loop_beside_five_other_tests_no_fp.c 0/1 -> 3/1; data_race_handle_replaced_from_a_loop_beside_five_other_tests_no_fp.c in a project 0/1 -> 3/1
+    unit: 1: testBlockRunsSplitOnTheConditionsBranchesTest: five other conditions beside leave the one run / five others tested as often, but not around the block, too / beside five others, a value and its low byte still leave three
+    oracle: nothing
+k13_every_branch_weighs KILLED 
+    unit: 1: testBlockRunsSplitOnTheConditionsBranchesTest: five others tested as often, but not around the block, too / beside five others, a value and its low byte still leave three
+    oracle: nothing
+k14_innermost_cycle_weighs SURVIVED 
+    oracle: nothing
+k15_first_case_only KILLED 
+    suite: 33: data_race_handle_replaced_from_a_branch_past_the_step_of_a_loop_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_break_two_loops_down_in_three_rounds_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_break_two_loops_down_in_two_rounds_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_call_repeated_around_the_test_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_goto_cycle_left_before_its_step_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_goto_cycle_reset_before_one_of_two_entries_race.c 3/1 -> 0/1
+    unit: 5: testBlockRunsOfLoopsLoweredFromALocalCounter: a way back to the test skipping the step bounds nothing; testBlockRunsOfCyclesNestedOrBuiltByGoto: a block no cycle passes runs once / a block entering a cycle goto builds before its test runs twice / an inner loop a break leaves before its step runs in every outer round; testBlockRunsRefuseACounterNotSetOnEveryWayIn: a counter set on one way in only bounds nothing; testBlockRunsSplitOnAConditionOfTheRun: a break when argc > 1 holds and argc > 2 does not makes three runs / a test whose stay avoids the block does not end past its last run / a break unless argc > 1 makes two runs, past which only the inner test ends; testBlockRunsSplitOnTheConditionsBranchesTest: tests of a value and of its low byte may not: three runs / beside five others, a value and its low byte still leave three
+    oracle: c-1: FAIL f100: block  runs 1 times, bound 0; c-2: FAIL f100: block  runs 1 times, bound 0
+k16_argument_of_another_type KILLED 
+    unit: 1: testConstantInCallIsOfTheTypeRead: a constant of another type decides nothing
+    oracle: nothing
+k17_slot_read_as_another_type KILLED 
+    unit: 1: testConstantInCallIsOfTheTypeRead: a part of the slot is not what was stored
+    oracle: ir-2: FAIL g155: constantInCall gives another value than t12 has
+k18_slot_read_volatile SURVIVED 
+    oracle: nothing
+k19_undefined_taken_as_constant SURVIVED 
+    oracle: nothing
+k20_unknown_argument_decided SURVIVED 
+    oracle: nothing
+k27_copy_taken_for_what_is_passed KILLED 
+    suite: 2: data_race_thread_started_by_a_helper_handed_a_copy_race.c 1/0 -> 0/0; data_race_thread_started_by_a_helper_handed_a_copy_race.c in a project 1/0 -> 0/0
+    unit: 1: testConstantInCallTakesNoCopyForTheAddressPassed: a copy does not lie where the call says
+    oracle: nothing
+k21_store_not_dominating SURVIVED 
+    oracle: nothing
+k22_two_stores KILLED 
+    suite: 29: data_race_handle_replaced_from_a_call_past_an_inner_loop_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_cycle_of_one_block_leaving_on_a_value_passed_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_cycle_of_one_block_staying_on_one_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_goto_cycle_raised_before_its_first_test_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_loop_a_goto_cycle_enters_again_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_loop_of_one_round_in_a_loop_of_two_race.c 1/1 -> 0/1
+    unit: 4: testBlockRunsOfLoopsLoweredFromALocalCounter: one block raising its counter from 0 before a test staying above 0 bounds nothing; testBlockRunsOfCyclesNestedOrBuiltByGoto: a block past a cycle runs once / an inner loop of one round in two rounds runs twice; testBlockRunsSplitOnAConditionOfTheRun: a test whose stay avoids the block does not end past its last run / a cycle entered at the block and turning past it without coming back ends none of its tests; testBlockRunsFollowACounterThroughItsConversions: a bound on the left runs its block 2 times, not unknown
+    oracle: loops-1: FAIL f0: block end runs 1 times, bound 0; loops-2: FAIL f101: constantInCall gives another value than t1 has
+k23_slot_address_stored SURVIVED 
+    oracle: nothing
+k24_slot_escaping SURVIVED 
+    oracle: nothing
+k25_computed_in_a_cycle KILLED 
+    suite: 4: data_race_handle_replaced_from_a_loop_a_flag_of_each_round_leaves_race.c 3/1 -> 1/1; data_race_handle_replaced_from_a_step_repeated_between_two_tests_race.c 3/1 -> 1/1; data_race_handle_replaced_from_a_loop_a_flag_of_each_round_leaves_race.c in a project 3/1 -> 1/1; data_race_handle_replaced_from_a_step_repeated_between_two_tests_race.c in a project 3/1 -> 1/1
+    oracle: loops-1: FAIL f0: key of body holds and does not in one run; loops-2: FAIL f101: key of cond holds and does not in one run
+k26_loaded_or_chosen_value KILLED 
+    probes: 6: w02_value_of_a_conjunction.c 1/0 -> 0/0; w03_value_of_a_choice.c 1/0 -> 0/0; w12_run_choice_value.c 3/1 -> 0/1; w02_value_of_a_conjunction.c in a project 1/0 -> 0/0; w03_value_of_a_choice.c in a project 1/0 -> 0/0; w12_run_choice_value.c in a project 3/1 -> 0/1
+    oracle: nothing
+{'BUILD FAILED': 28, 'KILLED': 18, 'SURVIVED': 9}
+exit=0
