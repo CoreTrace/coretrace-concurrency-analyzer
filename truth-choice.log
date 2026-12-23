@@ -1,0 +1,14 @@
+argument_or_global.c                         none main:invented(1) c87:invented(1) now:invented(1)
+call_choice.c                                none main:right(0) c87:invented(1) now:right(0)
+loop.c                                       none main:right(0) c87:invented(1) now:right(0)
+loop_goto.c                                  race main:missed(0) c87:right(1) now:right(1)
+nested.c                                     none main:right(0) c87:invented(1) now:right(0)
+nested_handle.c                              race main:missed(0) c87:right(1) now:right(1)
+select_count.c                               none main:right(0) c87:invented(1) now:right(0)
+select_field_of_each.c                       none main:right(0) c87:invented(1) now:right(0)
+select_handle.c                              race main:missed(0) c87:right(1) now:right(1)
+select_handle_of_one.c                       race main:missed(0) c87:right(1) now:right(1)
+select_offset_later.c                        race main:missed(0) c87:right(1) now:right(1)
+select_offset_later_apart.c                  none main:right(0) c87:invented(1) now:right(0)
+choice 14 programs main {'invented': 1, 'right': 8, 'missed': 5}; c87 {'invented': 7, 'right': 7}; now {'invented': 1, 'right': 13}
+exit=0
