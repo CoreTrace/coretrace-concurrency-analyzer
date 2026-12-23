@@ -3,12 +3,17 @@
 
 #include "facts.hpp"
 
+#include <llvm/ADT/ArrayRef.h>
+#include <llvm/IR/CycleInfo.h>
+
 #include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace llvm
@@ -21,8 +26,11 @@ namespace llvm
     class Value;
     class Module;
     class AAResults;
-    class Loop;
+    class BasicBlock;
     class DominatorTree;
+    class BranchInst;
+    class Constant;
+    class CallBase;
 } // namespace llvm
 
 namespace ctrace::concurrency::internal::analysis
@@ -258,11 +266,78 @@ namespace ctrace::concurrency::internal::analysis
     resolveSourceLocations(const llvm::Instruction& instruction);
     [[nodiscard]] SourceLocation makeSourceLocation(const llvm::Instruction& instruction);
 
-    /// How many rounds `loop` runs at most, as -O0 lowers a counted loop: its header leaves it
-    /// on a comparison of a local counter with a constant; the counter is stored a constant on
-    /// the way into the loop, and its sum with a positive constant in the loop's one latch; and
-    /// nothing else writes it nor takes its address. A round may end the loop early, none can add
-    /// a round. Nothing otherwise, or past a few dozen rounds.
-    [[nodiscard]] std::optional<unsigned> countedRounds(const llvm::Loop& loop,
-                                                        const llvm::DominatorTree& dominators);
+    /// The runs a block makes at most in one run of its function, and the tests of the cycles
+    /// repeating it, each with its cycle: once the block has made all its runs, none of those
+    /// tests stays in its cycle any more.
+    struct BlockRuns
+    {
+        unsigned runs = 1;
+        /// None when no cycle passes through the block.
+        std::vector<std::pair<const llvm::BasicBlock*, const llvm::Cycle*>> tests;
+    };
+
+    /// An operand of an `invariantCondition`: a value, and the conversions it goes through, the
+    /// last one first, each with its opcode and the type it gives; a load of another type than the
+    /// one stored reads the value's bytes, and counts as one. A conversion may change the value:
+    /// operands hold the same one when they are equal, conversions included.
+    struct InvariantOperand
+    {
+        const llvm::Value* value = nullptr;
+        std::vector<std::pair<unsigned, llvm::Type*>> conversions;
+
+        bool operator==(const InvariantOperand&) const = default;
+    };
+
+    /// The predicate and operands of a branch's condition, as `invariantCondition` keys it.
+    using InvariantCondition = std::tuple<unsigned, InvariantOperand, InvariantOperand>;
+
+    /// A branch condition every evaluation of which in one call of the function gives the
+    /// same value: a comparison of invariant operands, or an invariant value tested as it is,
+    /// such as a `bool` kept in a local. An operand is invariant when it is a constant, a
+    /// parameter, or an instruction outside every cycle, `goto`-built ones included, read
+    /// back through -O0 spills, or a conversion of one: a local slot stored once, by a store
+    /// dominating the load, reads back what was stored. Conditions of equal keys hold the same
+    /// value throughout a call; two that always agree may get different ones. Where the function
+    /// calls one that returns twice, as `setjmp` does, all this holds between two returns of it
+    /// only: coming back there runs what lies past it again, on no edge.
+    [[nodiscard]] std::optional<InvariantCondition>
+    invariantCondition(const llvm::BranchInst& branch, const llvm::DominatorTree& dominators,
+                       const llvm::CycleInfo& cycles);
+
+    /// The constant `value`, in the function `call` runs, stands for in that call, when what
+    /// the call passes alone decides it: a constant, a parameter the call gives a constant of its
+    /// type, unless `byval` makes it the address of a copy, a local slot stored once, by a store
+    /// dominating the load, read back whole, and the casts and comparisons of those, folded as the
+    /// program computes them. Null otherwise, and for an undefined value, which each use may see
+    /// differently. No parameter is decided when `call` is null, for a run whose call is not known.
+    [[nodiscard]] const llvm::Constant* constantInCall(const llvm::Value& value,
+                                                       const llvm::CallBase* call,
+                                                       const llvm::DominatorTree& dominators,
+                                                       const llvm::DataLayout& layout,
+                                                       unsigned depth = 0);
+
+    /// `BlockRuns` of `block`: one run when no cycle, `goto`-built ones included, passes through
+    /// it. In a cycle, a loop or one of several entries, the stays of a test every cycle through
+    /// the block passes, the block making one run more when an entry reaches it before that test.
+    /// As -O0 lowers a counted loop, the test leaves on a comparison of a local counter, which it
+    /// reads or raises itself, with a value the run fixes; the counter is stored constants outside
+    /// the cycle, one of them in a block dominating its entries, and in one block of the cycle its
+    /// sum with a positive constant, read in that block, integer conversions standing anywhere
+    /// between; nothing else writes it nor takes its address. A way out early takes runs away, none
+    /// adds one. A cycle nested in another counts its enterings and the stores of its counter's
+    /// constants by the runs of the blocks making them. Nothing otherwise, or past a few dozen
+    /// stays. Where the function calls one that returns twice, as `setjmp` does, the runs are those
+    /// made between two returns of it: coming back there is on no edge.
+    ///
+    /// A branch on an `invariantCondition` goes one way throughout a run, unless the function calls
+    /// one that returns twice: each branch then goes either way. When `calls` lists every call that
+    /// may run the function, a null one for a run whose values none tells, a run takes the values
+    /// of one of them, and a branch whose condition `constantInCall` decides goes that way; any
+    /// other invariant condition holds throughout the run or not, or, past a few of them, may hold
+    /// at one branch and not at the next. The most runs over all those runs, each counted on the
+    /// ways it may take; the tests are those every run making that many ends.
+    [[nodiscard]] std::optional<BlockRuns>
+    blockRuns(const llvm::BasicBlock& block, const llvm::CycleInfo& cycles,
+              const llvm::DominatorTree& dominators,
+              llvm::ArrayRef<const llvm::CallBase*> calls = {});
 } // namespace ctrace::concurrency::internal::analysis

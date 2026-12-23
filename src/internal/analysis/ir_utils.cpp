@@ -4,9 +4,12 @@
 #include <llvm/Analysis/ValueTracking.h>
 #include <llvm/Demangle/Demangle.h>
 
+#include <llvm/ADT/PostOrderIterator.h>
 #include <llvm/Analysis/AliasAnalysis.h>
-#include <llvm/Analysis/LoopInfo.h>
+#include <llvm/Analysis/CFG.h>
+#include <llvm/Analysis/ConstantFolding.h>
 #include <llvm/Analysis/MemoryLocation.h>
+#include <llvm/IR/CFG.h>
 #include <llvm/IR/DebugInfoMetadata.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DataLayout.h>
@@ -20,11 +23,13 @@
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Operator.h>
 #include <llvm/IR/Value.h>
+#include <llvm/ADT/DenseMap.h>
 #include <llvm/ADT/MapVector.h>
 #include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/Support/MathExtras.h>
 #include <llvm/Support/raw_ostream.h>
 
+#include <array>
 #include <charconv>
 #include <cstdlib>
 #include <filesystem>
@@ -1640,72 +1645,747 @@ namespace ctrace::concurrency::internal::analysis
         return resolveSourceLocations(instruction).loweredLocation;
     }
 
-    std::optional<unsigned> countedRounds(const llvm::Loop& loop,
-                                          const llvm::DominatorTree& dominators)
+    namespace
     {
-        constexpr unsigned kMaxCountedRounds = 64;
-        const llvm::BasicBlock* header = loop.getHeader();
-        const llvm::BasicBlock* latch = loop.getLoopLatch();
-        const auto* branch = llvm::dyn_cast<llvm::BranchInst>(header->getTerminator());
-        if (latch == nullptr || branch == nullptr || !branch->isConditional())
-            return std::nullopt;
-        // Which way the header's test goes to stay in the loop.
-        const bool staysWhenTrue = loop.contains(branch->getSuccessor(0));
-        if (staysWhenTrue == loop.contains(branch->getSuccessor(1)))
-            return std::nullopt;
-        const auto* compare = llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition());
-        const auto* read =
-            compare != nullptr ? llvm::dyn_cast<llvm::LoadInst>(compare->getOperand(0)) : nullptr;
-        const auto* bound = compare != nullptr
-                                ? llvm::dyn_cast<llvm::ConstantInt>(compare->getOperand(1))
-                                : nullptr;
-        const auto* counter =
-            read != nullptr ? llvm::dyn_cast<llvm::AllocaInst>(read->getPointerOperand()) : nullptr;
-        if (counter == nullptr || bound == nullptr || !read->isSimple())
-            return std::nullopt;
-        const llvm::ConstantInt* initial = nullptr;
-        const llvm::ConstantInt* step = nullptr;
-        for (const llvm::User* user : counter->users())
+        /// The one store a local slot `load` reads receives, when it dominates the load and the
+        /// slot is otherwise only read: the load gives back what was stored, as -O0 spills do, or
+        /// its bytes when it reads another type. Null otherwise.
+        const llvm::StoreInst* soleStoreBefore(const llvm::LoadInst& load,
+                                               const llvm::DominatorTree& dominators)
         {
-            if (llvm::isa<llvm::LoadInst>(user) || llvm::isa<llvm::DbgInfoIntrinsic>(user))
-                continue;
-            const auto* store = llvm::dyn_cast<llvm::StoreInst>(user);
-            if (store == nullptr || store->getPointerOperand() != counter || !store->isSimple())
-                return std::nullopt;
-            if (!loop.contains(store))
+            const auto* slot = llvm::dyn_cast<llvm::AllocaInst>(load.getPointerOperand());
+            if (slot == nullptr)
+                return nullptr;
+            const llvm::StoreInst* only = nullptr;
+            for (const llvm::User* user : slot->users())
             {
-                if (initial != nullptr || !dominators.dominates(store->getParent(), header))
-                    return std::nullopt;
-                initial = llvm::dyn_cast<llvm::ConstantInt>(store->getValueOperand());
-                if (initial == nullptr)
-                    return std::nullopt;
-                continue;
+                if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(user))
+                {
+                    if (store->getPointerOperand() != slot || only != nullptr)
+                        return nullptr;
+                    only = store;
+                }
+                else if (!llvm::isa<llvm::LoadInst>(user) &&
+                         !llvm::isa<llvm::DbgInfoIntrinsic>(user))
+                    return nullptr;
             }
-            const auto* sum = llvm::dyn_cast<llvm::BinaryOperator>(store->getValueOperand());
-            if (step != nullptr || store->getParent() != latch || sum == nullptr ||
-                sum->getOpcode() != llvm::Instruction::Add)
-                return std::nullopt;
-            const auto* previous = llvm::dyn_cast<llvm::LoadInst>(sum->getOperand(0));
-            step = llvm::dyn_cast<llvm::ConstantInt>(sum->getOperand(1));
-            if (previous == nullptr || previous->getPointerOperand() != counter ||
-                step == nullptr || !step->getValue().isStrictlyPositive())
-                return std::nullopt;
+            if (only == nullptr || !dominators.dominates(only, &load))
+                return nullptr;
+            return only;
         }
-        if (initial == nullptr || step == nullptr || initial->getType() != bound->getType() ||
-            step->getType() != bound->getType())
-            return std::nullopt;
-        llvm::APInt value = initial->getValue();
-        for (unsigned rounds = 0; rounds <= kMaxCountedRounds; ++rounds)
+
+        /// Adds `cast` below the conversions of `operand`, as one with those above it that a single
+        /// conversion replaces: a value widened then narrowed back goes through none.
+        void convert(InvariantOperand& operand, const llvm::CastInst& cast)
         {
-            if (llvm::ICmpInst::compare(value, bound->getValue(), compare->getPredicate()) !=
-                staysWhenTrue)
-                return rounds;
-            bool overflow = false;
-            value = compare->isSigned() ? value.sadd_ov(step->getValue(), overflow)
-                                        : value.uadd_ov(step->getValue(), overflow);
-            if (overflow)
-                return std::nullopt;
+            unsigned opcode = cast.getOpcode();
+            llvm::Type* type = cast.getType();
+            while (!operand.conversions.empty() &&
+                   llvm::Instruction::isCast(operand.conversions.back().first))
+            {
+                const auto [next, given] = operand.conversions.back();
+                const unsigned both = llvm::CastInst::isEliminableCastPair(
+                    static_cast<llvm::Instruction::CastOps>(opcode),
+                    static_cast<llvm::Instruction::CastOps>(next), cast.getSrcTy(), type, given,
+                    nullptr, nullptr, nullptr);
+                if (both == 0)
+                    break;
+                opcode = both;
+                type = given;
+                operand.conversions.pop_back();
+            }
+            if (opcode != llvm::Instruction::BitCast || type != cast.getSrcTy())
+                operand.conversions.emplace_back(opcode, type);
         }
-        return std::nullopt;
+
+        /// What a condition operand stands for through -O0 spills, as `soleStoreBefore` reads
+        /// them back, and conversions. Nothing when that value may differ between two evaluations:
+        /// an instruction inside a cycle, `goto`-built ones included.
+        std::optional<InvariantOperand> invariantOperand(const llvm::Value* value,
+                                                         const llvm::DominatorTree& dominators,
+                                                         const llvm::CycleInfo& cycles)
+        {
+            InvariantOperand operand;
+            for (unsigned steps = 0; steps < 8; ++steps)
+            {
+                if (const auto* cast = llvm::dyn_cast<llvm::CastInst>(value))
+                {
+                    convert(operand, *cast);
+                    value = cast->getOperand(0);
+                    continue;
+                }
+                const auto* load = llvm::dyn_cast<llvm::LoadInst>(value);
+                if (load == nullptr)
+                    break;
+                const llvm::StoreInst* only = soleStoreBefore(*load, dominators);
+                if (only == nullptr)
+                    return std::nullopt;
+                value = only->getValueOperand();
+                if (value->getType() != load->getType())
+                    operand.conversions.emplace_back(llvm::Instruction::Load, load->getType());
+            }
+            operand.value = value;
+            if (llvm::isa<llvm::Constant>(value) || llvm::isa<llvm::Argument>(value))
+                return operand;
+            const auto* instruction = llvm::dyn_cast<llvm::Instruction>(value);
+            if (instruction == nullptr || cycles.getCycle(instruction->getParent()) != nullptr ||
+                llvm::isa<llvm::LoadInst>(instruction) || llvm::isa<llvm::PHINode>(instruction))
+                return std::nullopt;
+            return operand;
+        }
+    } // namespace
+
+    std::optional<InvariantCondition> invariantCondition(const llvm::BranchInst& branch,
+                                                         const llvm::DominatorTree& dominators,
+                                                         const llvm::CycleInfo& cycles)
+    {
+        if (!branch.isConditional())
+            return std::nullopt;
+        const auto* compare = llvm::dyn_cast<llvm::ICmpInst>(branch.getCondition());
+        if (compare == nullptr)
+        {
+            std::optional<InvariantOperand> tested =
+                invariantOperand(branch.getCondition(), dominators, cycles);
+            if (!tested.has_value())
+                return std::nullopt;
+            return InvariantCondition{llvm::CmpInst::BAD_ICMP_PREDICATE, std::move(*tested), {}};
+        }
+        std::optional<InvariantOperand> lhs =
+            invariantOperand(compare->getOperand(0), dominators, cycles);
+        std::optional<InvariantOperand> rhs =
+            invariantOperand(compare->getOperand(1), dominators, cycles);
+        if (!lhs.has_value() || !rhs.has_value())
+            return std::nullopt;
+        return InvariantCondition{compare->getPredicate(), std::move(*lhs), std::move(*rhs)};
+    }
+
+    const llvm::Constant* constantInCall(const llvm::Value& value, const llvm::CallBase* call,
+                                         const llvm::DominatorTree& dominators,
+                                         const llvm::DataLayout& layout, unsigned depth)
+    {
+        constexpr unsigned kMaxSteps = 8;
+        if (depth > kMaxSteps || llvm::isa<llvm::UndefValue>(value))
+            return nullptr;
+        if (const auto* constant = llvm::dyn_cast<llvm::Constant>(&value))
+            return constant;
+        if (const auto* parameter = llvm::dyn_cast<llvm::Argument>(&value))
+        {
+            const llvm::Value* passed = call != nullptr && parameter->getArgNo() < call->arg_size()
+                                            ? call->getArgOperand(parameter->getArgNo())
+                                            : nullptr;
+            // A `byval` parameter is the address of a copy, not the one passed.
+            return passed != nullptr && passed->getType() == parameter->getType() &&
+                           !parameter->hasByValAttr() && !llvm::isa<llvm::UndefValue>(passed)
+                       ? llvm::dyn_cast<llvm::Constant>(passed)
+                       : nullptr;
+        }
+        if (const auto* load = llvm::dyn_cast<llvm::LoadInst>(&value))
+        {
+            const llvm::StoreInst* only =
+                load->isSimple() ? soleStoreBefore(*load, dominators) : nullptr;
+            if (only == nullptr || only->getValueOperand()->getType() != load->getType())
+                return nullptr;
+            return constantInCall(*only->getValueOperand(), call, dominators, layout, depth + 1);
+        }
+        if (const auto* cast = llvm::dyn_cast<llvm::CastInst>(&value))
+        {
+            const llvm::Constant* operand =
+                constantInCall(*cast->getOperand(0), call, dominators, layout, depth + 1);
+            return operand != nullptr
+                       ? llvm::ConstantFoldCastOperand(cast->getOpcode(),
+                                                       const_cast<llvm::Constant*>(operand),
+                                                       cast->getType(), layout)
+                       : nullptr;
+        }
+        if (const auto* compare = llvm::dyn_cast<llvm::ICmpInst>(&value))
+        {
+            const llvm::Constant* lhs =
+                constantInCall(*compare->getOperand(0), call, dominators, layout, depth + 1);
+            const llvm::Constant* rhs =
+                lhs != nullptr
+                    ? constantInCall(*compare->getOperand(1), call, dominators, layout, depth + 1)
+                    : nullptr;
+            return rhs != nullptr ? llvm::ConstantFoldCompareInstOperands(
+                                        compare->getPredicate(), const_cast<llvm::Constant*>(lhs),
+                                        const_cast<llvm::Constant*>(rhs), layout)
+                                  : nullptr;
+        }
+        return nullptr;
+    }
+
+    namespace
+    {
+        /// A run of a function, as far as the ways its branches take go: a branch whose condition
+        /// what `call` passes decides goes that way, one whose invariant condition the run is
+        /// assumed to hold or not the way that takes, any other either way. `reached` holds the
+        /// blocks a way from the entry reaches.
+        struct RunCase
+        {
+            /// The call whose values the run takes, or none when they are not known.
+            const llvm::CallBase* call = nullptr;
+            const llvm::DominatorTree* dominators = nullptr;
+            llvm::DenseMap<const llvm::BasicBlock*, const llvm::BasicBlock*> taken;
+            llvm::SmallPtrSet<const llvm::BasicBlock*, 32> reached;
+
+            /// Whether the run may go from `from` to `to`, one of its successors.
+            [[nodiscard]] bool takes(const llvm::BasicBlock* from, const llvm::BasicBlock* to) const
+            {
+                if (!reached.contains(from))
+                    return false;
+                const auto way = taken.find(from);
+                return way == taken.end() || way->second == to;
+            }
+
+            /// The value `value` has throughout the run: a constant, or what `call`, when known,
+            /// decides.
+            [[nodiscard]] std::optional<llvm::APInt> valueOf(const llvm::Value& value) const
+            {
+                if (const auto* constant = llvm::dyn_cast<llvm::ConstantInt>(&value))
+                    return constant->getValue();
+                const auto* decided = llvm::dyn_cast_or_null<llvm::ConstantInt>(constantInCall(
+                    value, call, *dominators, dominators->getRoot()->getDataLayout()));
+                return decided != nullptr ? std::optional(decided->getValue()) : std::nullopt;
+            }
+        };
+
+        /// Whether a way of `run` from `from` reaches `to` within `cycle`, passing `avoid`
+        /// nowhere.
+        bool reachesWithin(const llvm::BasicBlock* from, const llvm::BasicBlock* to,
+                           const llvm::Cycle& cycle, const llvm::BasicBlock* avoid,
+                           const RunCase& run)
+        {
+            std::vector<const llvm::BasicBlock*> pending{from};
+            llvm::SmallPtrSet<const llvm::BasicBlock*, 16> seen{from};
+            while (!pending.empty())
+            {
+                const llvm::BasicBlock* block = pending.back();
+                pending.pop_back();
+                if (block == to)
+                    return true;
+                for (const llvm::BasicBlock* next : llvm::successors(block))
+                    if (next != avoid && cycle.contains(next) && run.takes(block, next) &&
+                        seen.insert(next).second)
+                        pending.push_back(next);
+            }
+            return false;
+        }
+
+        /// Whether a way of `run` within `cycle` comes back to `block` but not through `test`,
+        /// or at all when `test` is null.
+        bool onCycleAvoiding(const llvm::BasicBlock& block, const llvm::BasicBlock* test,
+                             const llvm::Cycle& cycle, const RunCase& run)
+        {
+            return llvm::any_of(llvm::successors(&block),
+                                [&](const llvm::BasicBlock* next)
+                                {
+                                    return next != test && cycle.contains(next) &&
+                                           run.takes(&block, next) &&
+                                           reachesWithin(next, &block, cycle, test, run);
+                                });
+        }
+
+        /// The entries of `cycle` a way of `run` from outside it enters by.
+        llvm::SmallVector<const llvm::BasicBlock*, 4> enteredBy(const llvm::Cycle& cycle,
+                                                                const RunCase& run)
+        {
+            llvm::SmallVector<const llvm::BasicBlock*, 4> entries;
+            for (const llvm::BasicBlock* entry : cycle.getEntries())
+                if (llvm::any_of(llvm::predecessors(entry), [&](const llvm::BasicBlock* from)
+                                 { return !cycle.contains(from) && run.takes(from, entry); }))
+                    entries.push_back(entry);
+            return entries;
+        }
+
+        /// The value `value` is an integer conversion of, through any number of them.
+        const llvm::Value* unconverted(const llvm::Value* value)
+        {
+            while (llvm::isa<llvm::TruncInst, llvm::ZExtInst, llvm::SExtInst>(value))
+                value = llvm::cast<llvm::CastInst>(value)->getOperand(0);
+            return value;
+        }
+
+        /// What `value` holds when `unconverted(&value)` holds `given`.
+        llvm::APInt converted(const llvm::Value& value, const llvm::APInt& given)
+        {
+            if (unconverted(&value) == &value)
+                return given;
+            const auto& cast = llvm::cast<llvm::CastInst>(value);
+            const llvm::APInt operand = converted(*cast.getOperand(0), given);
+            const unsigned bits = cast.getType()->getIntegerBitWidth();
+            return llvm::isa<llvm::TruncInst>(cast)  ? operand.trunc(bits)
+                   : llvm::isa<llvm::ZExtInst>(cast) ? operand.zext(bits)
+                                                     : operand.sext(bits);
+        }
+
+        /// The counter the branch ending `test` compares with a value `run` fixes to stay among
+        /// the blocks `inside` tells, as -O0 lowers a counted loop: a local the test reads or
+        /// raises itself, stored constants outside those blocks, one of them in a block dominating
+        /// `entries`, where they are entered, and in one block among them its sum with a positive
+        /// constant, read in that block; nothing else writes it nor takes its address. The value
+        /// compared, the one raised and the sum stored may each be an integer conversion.
+        struct CountedTest
+        {
+            const llvm::Value* compared = nullptr;
+            llvm::CmpInst::Predicate predicate = llvm::CmpInst::BAD_ICMP_PREDICATE;
+            llvm::APInt bound;
+            bool staysWhenTrue = false;
+            /// The read of the counter compared; null when the test compares the sum it stores.
+            const llvm::LoadInst* read = nullptr;
+            const llvm::BinaryOperator* sum = nullptr;
+            const llvm::StoreInst* step = nullptr;
+            /// The stores of the counter's constants, outside the blocks.
+            std::vector<const llvm::StoreInst*> resets;
+        };
+
+        std::optional<CountedTest>
+        countedTest(const llvm::BasicBlock& test,
+                    llvm::function_ref<bool(const llvm::BasicBlock*)> inside,
+                    llvm::ArrayRef<const llvm::BasicBlock*> entries,
+                    const llvm::DominatorTree& dominators, const RunCase& run)
+        {
+            const auto* branch = llvm::dyn_cast<llvm::BranchInst>(test.getTerminator());
+            if (branch == nullptr || !branch->isConditional())
+                return std::nullopt;
+            CountedTest counted;
+            // Which way the test goes to stay.
+            counted.staysWhenTrue = inside(branch->getSuccessor(0));
+            if (counted.staysWhenTrue == inside(branch->getSuccessor(1)))
+                return std::nullopt;
+            const auto* compare = llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition());
+            if (compare == nullptr)
+                return std::nullopt;
+            // The bound stands on either side.
+            counted.compared = compare->getOperand(0);
+            counted.predicate = compare->getPredicate();
+            std::optional<llvm::APInt> bound = run.valueOf(*compare->getOperand(1));
+            if (!bound.has_value())
+            {
+                counted.compared = compare->getOperand(1);
+                counted.predicate = compare->getSwappedPredicate();
+                bound = run.valueOf(*compare->getOperand(0));
+            }
+            // `++i < n` compares the sum it stores, not a read of it.
+            const llvm::Value* compared = unconverted(counted.compared);
+            const auto* comparedSum = llvm::dyn_cast<llvm::BinaryOperator>(compared);
+            const auto* read = llvm::dyn_cast<llvm::LoadInst>(
+                comparedSum != nullptr ? unconverted(comparedSum->getOperand(0)) : compared);
+            const auto* counter = read != nullptr
+                                      ? llvm::dyn_cast<llvm::AllocaInst>(read->getPointerOperand())
+                                      : nullptr;
+            if (counter == nullptr || !bound.has_value() || !read->isSimple() ||
+                read->getParent() != &test)
+                return std::nullopt;
+            counted.bound = *bound;
+            counted.read = comparedSum == nullptr ? read : nullptr;
+            const llvm::Type* countedType = read->getType();
+            bool set = false;
+            for (const llvm::User* user : counter->users())
+            {
+                if (llvm::isa<llvm::LoadInst>(user) || llvm::isa<llvm::DbgInfoIntrinsic>(user))
+                    continue;
+                const auto* store = llvm::dyn_cast<llvm::StoreInst>(user);
+                if (store == nullptr || store->getPointerOperand() != counter || !store->isSimple())
+                    return std::nullopt;
+                if (!inside(store->getParent()))
+                {
+                    const auto* value = llvm::dyn_cast<llvm::ConstantInt>(store->getValueOperand());
+                    if (value == nullptr || value->getType() != countedType)
+                        return std::nullopt;
+                    set = set ||
+                          llvm::all_of(entries, [&](const llvm::BasicBlock* entry)
+                                       { return dominators.dominates(store->getParent(), entry); });
+                    counted.resets.push_back(store);
+                    continue;
+                }
+                const auto* sum =
+                    llvm::dyn_cast<llvm::BinaryOperator>(unconverted(store->getValueOperand()));
+                if (counted.step != nullptr || sum == nullptr ||
+                    sum->getOpcode() != llvm::Instruction::Add ||
+                    store->getValueOperand()->getType() != countedType)
+                    return std::nullopt;
+                // Read in the store's block, the value raised is the counter's at each store: no
+                // write of the counter comes between, the store being its only one in the blocks.
+                const auto* previous =
+                    llvm::dyn_cast<llvm::LoadInst>(unconverted(sum->getOperand(0)));
+                const auto* raise = llvm::dyn_cast<llvm::ConstantInt>(sum->getOperand(1));
+                if (previous == nullptr || previous->getPointerOperand() != counter ||
+                    previous->getType() != countedType ||
+                    previous->getParent() != store->getParent() || raise == nullptr ||
+                    !raise->getValue().isStrictlyPositive())
+                    return std::nullopt;
+                counted.step = store;
+                counted.sum = sum;
+            }
+            if (!set || counted.step == nullptr ||
+                (comparedSum != nullptr && comparedSum != counted.sum))
+                return std::nullopt;
+            return counted;
+        }
+
+        /// How many times in a row the test of `counted` stays at most when its first test finds
+        /// one of the counter's constants raised `raisedBefore` times, once at least when it
+        /// compares the sum, each later test finding it raised once more. The counter wraps as the
+        /// addition does. Nothing past a few dozen stays.
+        std::optional<unsigned> staysFrom(const CountedTest& counted, unsigned raisedBefore)
+        {
+            constexpr unsigned kMaxCountedRounds = 64;
+            const llvm::APInt& raise =
+                llvm::cast<llvm::ConstantInt>(counted.sum->getOperand(1))->getValue();
+            unsigned most = 0;
+            for (const llvm::StoreInst* reset : counted.resets)
+            {
+                llvm::APInt value =
+                    llvm::cast<llvm::ConstantInt>(reset->getValueOperand())->getValue();
+                llvm::APInt sum = value;
+                const auto raiseOnce = [&]
+                {
+                    sum = converted(*counted.sum->getOperand(0), value) + raise;
+                    value = converted(*counted.step->getValueOperand(), sum);
+                };
+                for (unsigned raised = 0; raised < raisedBefore; ++raised)
+                    raiseOnce();
+                unsigned stays = 0;
+                while (llvm::ICmpInst::compare(
+                           converted(*counted.compared, counted.read != nullptr ? value : sum),
+                           counted.bound, counted.predicate) == counted.staysWhenTrue)
+                {
+                    if (++stays > kMaxCountedRounds)
+                        return std::nullopt;
+                    raiseOnce();
+                }
+                most = std::max(most, stays);
+            }
+            return most;
+        }
+
+        /// The runs a block makes at most each time `cycle`, the innermost cycle holding it, is
+        /// entered, with the test bounding them and the stores of the counter's constants.
+        /// `leftAsRead`, the counter rises only past a stay: it never passes the first value the
+        /// test leaves on, so an entering stays no more than past the constant last stored, and
+        /// one through the test leaves the counter with that value. `stays` bounds the stays past
+        /// each constant stored, and `first` tells whether the block may run before the first
+        /// test of an entering.
+        struct Repeat
+        {
+            unsigned runs = 0;
+            const llvm::BasicBlock* test = nullptr;
+            std::vector<const llvm::StoreInst*> resets;
+            bool leftAsRead = false;
+            unsigned stays = 0;
+            bool first = false;
+        };
+
+        std::optional<Repeat> runsPerEntering(const llvm::BasicBlock& block,
+                                              const llvm::Cycle& cycle,
+                                              const llvm::DominatorTree& dominators,
+                                              const RunCase& run)
+        {
+            // A loop, entered at its header, or a cycle `goto` builds with several entries. A test
+            // every cycle through the block passes bounds its runs: each run past the first
+            // follows a stay, and the first precedes every stay when the entry reaches the block
+            // before the test. The counter rises once between two tests, and at most once before
+            // the first, as the entry decides. Only ways the run may take count.
+            const llvm::SmallVector<const llvm::BasicBlock*, 4> entries = enteredBy(cycle, run);
+            std::optional<Repeat> fewest;
+            for (const llvm::BasicBlock* test : cycle.blocks())
+            {
+                if (onCycleAvoiding(block, test, cycle, run))
+                    continue;
+                const std::optional<CountedTest> counted = countedTest(
+                    *test, [&](const llvm::BasicBlock* inner) { return cycle.contains(inner); },
+                    entries, dominators, run);
+                if (!counted.has_value())
+                    continue;
+                const llvm::BasicBlock* step = counted->step->getParent();
+                // The counter rises in the test, before or past its read, or once on every way
+                // from the test back to it.
+                const unsigned raisedInTest =
+                    step == test &&
+                            (counted->read == nullptr || counted->step->comesBefore(counted->read))
+                        ? 1U
+                        : 0U;
+                if (step != test && (onCycleAvoiding(*step, test, cycle, run) ||
+                                     llvm::any_of(llvm::successors(test),
+                                                  [&](const llvm::BasicBlock* next)
+                                                  {
+                                                      return next != step && cycle.contains(next) &&
+                                                             run.takes(test, next) &&
+                                                             reachesWithin(next, test, cycle, step,
+                                                                           run);
+                                                  })))
+                    continue;
+                std::optional<unsigned> most = 0;
+                bool raisedFirst = false;
+                bool anyFirst = false;
+                for (const llvm::BasicBlock* entry : entries)
+                {
+                    const bool atTest = entry == test;
+                    const bool raised =
+                        !atTest && step != test && reachesWithin(entry, step, cycle, test, run);
+                    const bool unraised =
+                        atTest || step == test ||
+                        (entry != step && reachesWithin(entry, test, cycle, step, run));
+                    const bool first = &block == test ||
+                                       (!atTest && reachesWithin(entry, &block, cycle, test, run));
+                    raisedFirst = raisedFirst || raised;
+                    anyFirst = anyFirst || first;
+                    const auto consider = [&](bool possible, unsigned raisedBefore)
+                    {
+                        if (!possible || !most.has_value())
+                            return;
+                        const std::optional<unsigned> stays = staysFrom(*counted, raisedBefore);
+                        most = stays.has_value()
+                                   ? std::optional(std::max(*most, *stays + (first ? 1U : 0U)))
+                                   : std::nullopt;
+                    };
+                    consider(unraised, raisedInTest);
+                    consider(raised, 1);
+                }
+                const bool leftAsRead = step != test && !raisedFirst;
+                const std::optional<unsigned> stays =
+                    leftAsRead ? staysFrom(*counted, 0) : std::optional(0U);
+                if (most.has_value() && stays.has_value() &&
+                    (!fewest.has_value() || *most < fewest->runs))
+                    fewest = Repeat{.runs = *most,
+                                    .test = test,
+                                    .resets = counted->resets,
+                                    .leftAsRead = leftAsRead,
+                                    .stays = *stays,
+                                    .first = anyFirst};
+            }
+            return fewest;
+        }
+
+        /// `BlockRuns` of `block` in `run`, as `blockRuns` counts them.
+        std::optional<BlockRuns> runsIn(const llvm::BasicBlock& block,
+                                        const llvm::CycleInfo& cycles,
+                                        const llvm::DominatorTree& dominators, const RunCase& run)
+        {
+            // Past this many runs, only "many" matters.
+            constexpr unsigned kManyRuns = 1024;
+            if (!run.reached.contains(&block))
+                return BlockRuns{.runs = 0, .tests = {}};
+            // The innermost cycle within which a way of the run comes back to the block. Within
+            // one it passes the block in once, a test whose only stay is the block stays no more
+            // past the block's last run.
+            const llvm::Cycle* cycle = cycles.getCycle(&block);
+            std::vector<std::pair<const llvm::BasicBlock*, const llvm::Cycle*>> once;
+            while (cycle != nullptr && !onCycleAvoiding(block, nullptr, *cycle, run))
+            {
+                for (const llvm::BasicBlock* test : cycle->blocks())
+                {
+                    bool stays = false;
+                    bool onlyToBlock = true;
+                    for (const llvm::BasicBlock* next : llvm::successors(test))
+                        if (cycle->contains(next) && run.takes(test, next))
+                        {
+                            stays = true;
+                            onlyToBlock = onlyToBlock && next == &block;
+                        }
+                    if (stays && onlyToBlock)
+                        once.emplace_back(test, cycle);
+                }
+                cycle = cycle->getParentCycle();
+            }
+            if (cycle == nullptr)
+                return BlockRuns{.runs = 1, .tests = once};
+            const std::optional<Repeat> repeat = runsPerEntering(block, *cycle, dominators, run);
+            if (!repeat.has_value())
+                return std::nullopt;
+            BlockRuns runs{.runs = repeat->runs, .tests = {{repeat->test, cycle}}};
+            runs.tests.insert(runs.tests.end(), once.begin(), once.end());
+            if (cycle->getParentCycle() == nullptr)
+                // Nested in no other cycle, the cycle is entered once in a run of the function.
+                return runs;
+            // Nested in another, the runs follow those of blocks in cycles holding it. When no way
+            // out of the cycle comes back in but through a block storing one of the counter's
+            // constants, each entering follows such a store: the runs of an entering, times theirs.
+            // When the counter rises only past a stay, an entering after none stays no more than
+            // past the last: the runs of an entering, times the blocks entering it. When besides
+            // no way out comes back in with none stored but through the test, which leaves on a
+            // value that stays no more, a value stays once past each store: the stays past each
+            // store, times the stores, and a first run per entering, times those blocks. A way out
+            // elsewhere, as a `break` takes, may leave a value that stays again. The fewest is
+            // kept, and the tests of the blocks it counts end too once the block made all its runs.
+            const llvm::Cycle* top = cycle->getParentCycle();
+            while (top->getParentCycle() != nullptr)
+                top = top->getParentCycle();
+            std::vector<const llvm::BasicBlock*> resetting;
+            for (const llvm::StoreInst* reset : repeat->resets)
+                resetting.push_back(reset->getParent());
+            const auto passesReset = [&](const llvm::BasicBlock* from, const llvm::BasicBlock* to)
+            {
+                // Whether every way from `from` to `to` within `top` passes a resetting block.
+                if (llvm::is_contained(resetting, from))
+                    return true;
+                std::vector<const llvm::BasicBlock*> pending{from};
+                llvm::SmallPtrSet<const llvm::BasicBlock*, 16> seen{from};
+                while (!pending.empty())
+                {
+                    const llvm::BasicBlock* at = pending.back();
+                    pending.pop_back();
+                    if (at == to)
+                        return false;
+                    for (const llvm::BasicBlock* next : llvm::successors(at))
+                        if (top->contains(next) && run.takes(at, next) &&
+                            !llvm::is_contained(resetting, next) && seen.insert(next).second)
+                            pending.push_back(next);
+                }
+                return true;
+            };
+            bool resetEachTime = true;
+            bool leftThroughTest = true;
+            const llvm::SmallVector<const llvm::BasicBlock*, 4> entries = enteredBy(*cycle, run);
+            std::vector<const llvm::BasicBlock*> entering;
+            for (const llvm::BasicBlock* inner : cycle->blocks())
+                for (const llvm::BasicBlock* next : llvm::successors(inner))
+                {
+                    if (cycle->contains(next) || !run.takes(inner, next))
+                        continue;
+                    bool reset = true;
+                    for (const llvm::BasicBlock* entry : entries)
+                        reset = reset && passesReset(next, entry);
+                    resetEachTime = resetEachTime && reset;
+                    leftThroughTest = leftThroughTest && (reset || inner == repeat->test);
+                }
+            for (const llvm::BasicBlock* entry : entries)
+                for (const llvm::BasicBlock* from : llvm::predecessors(entry))
+                    if (!cycle->contains(from) && run.takes(from, entry) &&
+                        !llvm::is_contained(entering, from))
+                        entering.push_back(from);
+            const auto runsOf =
+                [&](const std::vector<const llvm::BasicBlock*>& blocks) -> std::optional<BlockRuns>
+            {
+                BlockRuns total{.runs = 0, .tests = {}};
+                for (const llvm::BasicBlock* each : blocks)
+                {
+                    if (cycles.getCycleDepth(each) >= cycle->getDepth())
+                        return std::nullopt;
+                    const std::optional<BlockRuns> some = runsIn(*each, cycles, dominators, run);
+                    if (!some.has_value())
+                        return std::nullopt;
+                    total.runs = std::min(total.runs + some->runs, kManyRuns);
+                    total.tests.insert(total.tests.end(), some->tests.begin(), some->tests.end());
+                }
+                return total;
+            };
+            std::optional<BlockRuns> fewest;
+            const auto keep = [&](unsigned bound, const std::vector<const BlockRuns*>& ending)
+            {
+                if (fewest.has_value() && fewest->runs <= bound)
+                    return;
+                fewest = BlockRuns{.runs = std::min(bound, kManyRuns), .tests = runs.tests};
+                for (const BlockRuns* each : ending)
+                    fewest->tests.insert(fewest->tests.end(), each->tests.begin(),
+                                         each->tests.end());
+            };
+            const std::optional<BlockRuns> resets = runsOf(resetting);
+            if (resetEachTime && resets.has_value())
+                keep(repeat->runs * resets->runs, {&*resets});
+            if (const std::optional<BlockRuns> enterings = runsOf(entering);
+                repeat->leftAsRead && leftThroughTest && resets.has_value() &&
+                enterings.has_value())
+            {
+                std::vector<const BlockRuns*> ending;
+                if (repeat->stays > 0)
+                    ending.push_back(&*resets);
+                if (repeat->first)
+                    ending.push_back(&*enterings);
+                keep(repeat->stays * resets->runs + (repeat->first ? enterings->runs : 0U), ending);
+            }
+            if (const std::optional<BlockRuns> enterings = runsOf(entering);
+                repeat->leftAsRead && enterings.has_value())
+                keep(repeat->runs * enterings->runs, {&*enterings});
+            return fewest;
+        }
+    } // namespace
+
+    std::optional<BlockRuns> blockRuns(const llvm::BasicBlock& block, const llvm::CycleInfo& cycles,
+                                       const llvm::DominatorTree& dominators,
+                                       llvm::ArrayRef<const llvm::CallBase*> calls)
+    {
+        // A run is split on no more than this many of the conditions the call leaves open, those
+        // most branches repeated with the block test first: a branch on another goes either way.
+        constexpr std::size_t kMostAssumed = 4;
+        const llvm::Function& function = *block.getParent();
+        // Coming back to a call that returns twice runs what gave a condition its value again:
+        // no branch is taken as fixed then.
+        const bool fixed = !function.callsFunctionThatReturnsTwice();
+        std::vector<std::pair<const llvm::BranchInst*, InvariantCondition>> invariant;
+        for (const llvm::BasicBlock& each : function)
+            if (const auto* branch = llvm::dyn_cast<llvm::BranchInst>(each.getTerminator());
+                fixed && branch != nullptr)
+                if (std::optional<InvariantCondition> condition =
+                        invariantCondition(*branch, dominators, cycles))
+                    invariant.emplace_back(branch, *condition);
+        const llvm::Cycle* around = cycles.getCycle(&block);
+        while (around != nullptr && around->getParentCycle() != nullptr)
+            around = around->getParentCycle();
+        // A run takes the values one of the calls gives, and each invariant condition these leave
+        // open holds throughout it or not: the most runs over every such run, and the tests each
+        // run making that many ends.
+        const llvm::CallBase* unknown = nullptr;
+        std::optional<BlockRuns> most;
+        for (const llvm::CallBase* call :
+             calls.empty() ? llvm::ArrayRef<const llvm::CallBase*>(unknown) : calls)
+        {
+            RunCase run;
+            run.call = call;
+            run.dominators = &dominators;
+            std::vector<std::pair<InvariantCondition, unsigned>> open;
+            const auto findOpen = [&](const InvariantCondition& condition)
+            {
+                return llvm::find_if(open,
+                                     [&](const auto& each) { return each.first == condition; });
+            };
+            for (const auto& [branch, condition] : invariant)
+            {
+                if (const std::optional<llvm::APInt> holds = run.valueOf(*branch->getCondition()))
+                {
+                    run.taken[branch->getParent()] = branch->getSuccessor(holds->isZero() ? 1 : 0);
+                    continue;
+                }
+                auto known = findOpen(condition);
+                if (known == open.end())
+                    known = open.insert(open.end(), {condition, 0U});
+                if (around != nullptr && around->contains(branch->getParent()))
+                    ++known->second;
+            }
+            llvm::stable_sort(open, [](const auto& first, const auto& second)
+                              { return first.second > second.second; });
+            open.resize(std::min(open.size(), kMostAssumed));
+            for (unsigned assumption = 0; assumption < (1U << open.size()); ++assumption)
+            {
+                RunCase assuming = run;
+                for (const auto& [branch, condition] : invariant)
+                {
+                    const auto at = static_cast<unsigned>(findOpen(condition) - open.begin());
+                    if (!run.taken.contains(branch->getParent()) && at < open.size())
+                        assuming.taken[branch->getParent()] =
+                            branch->getSuccessor(((assumption >> at) & 1U) != 0U ? 0 : 1);
+                }
+                std::vector<const llvm::BasicBlock*> pending{&function.getEntryBlock()};
+                assuming.reached.insert(&function.getEntryBlock());
+                while (!pending.empty())
+                {
+                    const llvm::BasicBlock* at = pending.back();
+                    pending.pop_back();
+                    for (const llvm::BasicBlock* next : llvm::successors(at))
+                        if (assuming.takes(at, next) && assuming.reached.insert(next).second)
+                            pending.push_back(next);
+                }
+                const std::optional<BlockRuns> runs = runsIn(block, cycles, dominators, assuming);
+                if (!runs.has_value())
+                    return std::nullopt;
+                if (!most.has_value() || runs->runs > most->runs)
+                    most = runs;
+                else if (runs->runs == most->runs)
+                    llvm::erase_if(
+                        most->tests,
+                        [&](const std::pair<const llvm::BasicBlock*, const llvm::Cycle*>& test)
+                        { return !llvm::is_contained(runs->tests, test); });
+            }
+        }
+        return most;
     }
 } // namespace ctrace::concurrency::internal::analysis
