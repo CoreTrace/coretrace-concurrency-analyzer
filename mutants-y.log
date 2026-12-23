@@ -1,0 +1,56 @@
+{'suite': 646, 'corpus': 1073, 'probes': 2708, 'truth': 1617} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 1
+50 mutants, 0 already judged
+y01_library_is_unknown KILLED 
+    suite: 8: cpp_pool_whose_thread_prints_and_names_its_workers_no_fp.cpp 0/0 -> 1/0; cpp_task_holding_a_string_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0; cpp_task_keeping_its_own_address_whose_thread_prints_its_text_no_fp.cpp 0/0 -> 1/0; cpp_task_started_by_a_function_whose_thread_prints_its_text_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_handle_a_wait_condition_replaces_race.cpp 1/1 -> 0/1; cpp_tasks_whose_threads_print_and_fill_them_no_fp.cpp 0/0 -> 2/0
+    unit: 4: testWhatACallWritesThroughItsOperands: call 9 only reads ww; testTheStandardLibraryIsToldByItsNames: _ZN9__gnu_cxx17__normal_iteratorIPiSt6vectorIiSaIiEEEppEv is the C++ library's / _ZNKRSt8optionalIiE5valueEv is the C++ library's / _ZNKSt3mapIiiE4sizeEv is the C++ library's / _ZNOSt8optionalIiEdeEv is the C++ library's / _ZNSolsEi is the C++ library's / _ZNSt3__16vectorIiNS_9allocatorIiEEE5clearB8; testCodeInTheLibraryNamespaceIsToldByItsFile: _ZNSt6vectorIiSaIiEE5clearEv is the C++ library's / _ZNSt3__16vectorIiNS_9allocatorIiEEE5clearEv is the C++ library's; testTheFunctionsHandedToTheStandardLibraryAreTold: each call hands the library the functions expected
+y02_threads_are_the_library_s KILLED 
+    unit: 1: testTheStandardLibraryIsToldByItsNames: _ZNSt3__16threadD1Ev is not the C++ library's / _ZNSt6thread4joinEv is not the C++ library's / _ZNSt7jthreadC1Ev is not the C++ library's
+y03_specializations_are_the_library_s KILLED 
+    suite: 1: cpp_task_whose_handle_a_specialization_replaces_race.cpp 1/1 -> 0/1
+    unit: 1: testCodeInTheLibraryNamespaceIsToldByItsFile: _ZNKSt4hashI3KeyEclERKS0_ is not the C++ library's / _ZNKSt4hashI4NameEclERKS0_ is not the C++ library's
+y04_local_names_are_the_program_s KILLED 
+    unit: 1: testTheStandardLibraryIsToldByItsNames: _ZZN9__gnu_cxx6__stoaIlicJiEEET0_PFT_PKT1_PPS3_DpT2_EPKcS5_PmS9_EN11_Save_errnoD2Ev is the C++ library's
+y05_terminate_is_the_program_s KILLED 
+    unit: 1: testTheStandardLibraryIsToldByItsNames: __clang_call_terminate is the C++ library's
+y06_no_const KILLED 
+    suite: 1: cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0
+    unit: 1: testWhatACallWritesThroughItsOperands: call 9 only reads wW
+y07_every_parameter_const KILLED 
+    suite: 1: cpp_task_whose_handle_the_library_swaps_race.cpp 1/1 -> 0/1
+    unit: 1: testWhatACallWritesThroughItsOperands: call 9 only reads rR
+y08_object_counted_as_a_parameter KILLED 
+    suite: 15: cpp_pool_whose_thread_prints_and_names_its_workers_no_fp.cpp 0/0 -> ERR ; cpp_task_holding_a_condition_variable_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> ERR ; cpp_task_holding_a_string_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> ERR ; cpp_task_whose_handle_a_destructor_the_library_calls_replaces_race.cpp 1/1 -> ERR ; cpp_task_whose_handle_a_stream_buffer_replaces_race.cpp 1/1 -> ERR ; cpp_task_whose_handle_a_wait_condition_replaces_race.cpp 1/1 -> ERR 
+    unit: 2: testWhatACallWritesThroughItsOperands:  (exit -11); testTheFunctionsHandedToTheStandardLibraryAreTold:  (exit -11)
+y09_streams_give_the_operand_back KILLED 
+    unit: 1: testWhatACallWritesThroughItsOperands: call 9 only reads wr
+y10_results_of_the_library_apart KILLED 
+    unit: 1: testWhatACallWritesThroughItsOperands: call 12 only reads wR
+y11_parts_always_apart KILLED 
+    probes: 2: x23_atomic_kept.cpp 1/1 -> 0/1; x23_atomic_kept.cpp in a project 1/1 -> 0/1
+y12_parts_never_apart KILLED 
+    suite: 7: cpp_pool_whose_thread_prints_and_names_its_workers_no_fp.cpp 0/0 -> 1/0; cpp_task_holding_a_condition_variable_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0; cpp_task_holding_a_string_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0; cpp_task_keeping_its_own_address_whose_thread_prints_its_text_no_fp.cpp 0/0 -> 1/0; cpp_task_started_by_a_function_whose_thread_prints_its_text_no_fp.cpp 0/0 -> 1/0; cpp_tasks_whose_threads_print_and_fill_them_no_fp.cpp 0/0 -> 2/0
+y13_part_as_the_indexing_names_it KILLED 
+    corpus: 2: cpp_race_std_async.cpp 0/0 -> 2/0; cpp_future_mutex_deadlock.cpp 0/0 -> 1/0
+    oracle: nothing
+Traceback (most recent call last):
+  File "/tmp/cta/campaign/run_mutants.py", line 125, in <module>
+    for got in pool.map(one, entries):
+               ~~~~~~~~^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 625, in result_iterator
+    yield _result_or_cancel(fs.pop())
+          ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 318, in _result_or_cancel
+    return fut.result(timeout)
+           ~~~~~~~~~~^^^^^^^^^
+  File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 460, in result
+    return self.__get_result()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+    raise self._exception
+  File "/usr/local/lib/python3.13/concurrent/futures/thread.py", line 59, in run
+    result = self.fn(*self.args, **self.kwargs)
+  File "/tmp/cta/campaign/run_mutants.py", line 98, in one
+    first = job[0] if isinstance(job[0], str) else job[0][0]
+                                                   ~~~~~~^^^
+IndexError: list index out of range
+exit=1

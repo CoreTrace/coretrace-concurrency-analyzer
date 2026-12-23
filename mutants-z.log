@@ -1,0 +1,59 @@
+{'suite': 646, 'corpus': 1073, 'probes': 2708, 'truth': 1617} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 1
+51 mutants, 0 already judged
+z01_no_function_handed KILLED 
+    suite: 1: cpp_visible_task_whose_thread_sorts_by_another_unit_race.cpp 1/0 -> 0/0
+    unit: 1: testTheFunctionsHandedToTheStandardLibraryAreTold: each call hands the library the functions expected
+z02_every_operand_a_function KILLED 
+    suite: 3: cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0; cpp_visible_kept_task_whose_thread_fills_containers_no_fp.cpp 0/0 -> 1/0; cpp_visible_task_whose_thread_prints_its_text_no_fp.cpp 0/0 -> 1/0
+    unit: 1: testTheFunctionsHandedToTheStandardLibraryAreTold: each call hands the library the functions expected
+z03_place_not_told_no_function KILLED 
+    unit: 1: testTheFunctionsHandedToTheStandardLibraryAreTold: each call hands the library the functions expected
+z04_no_class_of_the_program KILLED 
+    suite: 1: cpp_task_whose_handle_a_destructor_the_library_calls_replaces_race.cpp 1/1 -> 0/1
+    unit: 1: testTheStandardLibraryIsToldByItsNames: _ZNKSt14default_deleteI4StepEclEPS0_ does not name the library alone / _ZNKSt3__114default_deleteIN12_GLOBAL__N_14StepEEclB8ne200100EPS2_ does not name the library alone / _ZSt8for_eachIPiZ4mainEUlRiE_ET0_T_S4_S3_ does not name the library alone
+z05_always_a_class_of_the_program KILLED 
+    suite: 1: cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0
+    unit: 1: testTheStandardLibraryIsToldByItsNames: _ZNKSt3__15ctypeIcE5widenB8ne200100Ec names the library alone / _ZNKSt5ctypeIcE5widenEc names the library alone / _ZNKSt8functionIFvvEEclEv names the library alone / _ZNSt16_Sp_counted_baseILN9__gnu_cxx12_Lock_policyE2EE10_M_releaseEv names the library alone
+z06_only_const_members KILLED 
+    unit: 1: testTheStandardLibraryIsToldByItsNames: _ZNKRSt8optionalIiE5valueEv is the C++ library's / _ZNOSt8optionalIiEdeEv is the C++ library's
+z07_any_folder_named_as_the_library_s KILLED 
+    unit: 1: testCodeInTheLibraryNamespaceIsToldByItsFile: _ZNKSt4hashI4NameEclERKS0_ is not the C++ library's
+z08_no_count_stored KILLED 
+    suite: 1: data_race_count_a_print_stores_race.c 1/0 -> 0/0
+    unit: 1: testWhatACallWritesThroughItsOperands: call 1 only reads rr
+z09_terminate_takes_a_function KILLED 
+    suite: 1: cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0
+z10_pointers_caught_as_exceptions KILLED 
+    suite: 1: cpp_task_whose_handle_a_thrown_address_leads_to_race.cpp 1/1 -> 0/1
+z11_exceptions_of_the_program_as_the_library_s KILLED 
+    suite: 1: cpp_task_whose_handle_a_caught_exception_replaces_race.cpp 1/1 -> 0/1
+z12_calls_on_an_exception_unknown KILLED 
+    suite: 1: cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0
+z13_exceptions_any_object KILLED 
+    suite: 1: cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0
+z14_functions_always_named KILLED 
+    suite: 1: cpp_visible_task_whose_thread_sorts_by_another_unit_race.cpp 1/0 -> 0/0
+z15_functions_never_named KILLED 
+    suite: 1: cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0
+Traceback (most recent call last):
+  File "/tmp/cta/campaign/run_mutants.py", line 125, in <module>
+    for got in pool.map(one, entries):
+               ~~~~~~~~^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 625, in result_iterator
+    yield _result_or_cancel(fs.pop())
+          ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 318, in _result_or_cancel
+    return fut.result(timeout)
+           ~~~~~~~~~~^^^^^^^^^
+  File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 460, in result
+    return self.__get_result()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+    raise self._exception
+  File "/usr/local/lib/python3.13/concurrent/futures/thread.py", line 59, in run
+    result = self.fn(*self.args, **self.kwargs)
+  File "/tmp/cta/campaign/run_mutants.py", line 98, in one
+    first = job[0] if isinstance(job[0], str) else job[0][0]
+                                                   ~~~~~~^^^
+IndexError: list index out of range
+exit=1
