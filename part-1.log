@@ -1,0 +1,13 @@
+21:37:24 ci-gcc
+cp: cannot stat '/tmp/cta/build-gcc/cta-ctest.log': No such file or directory
+21:37:33 ci-clang
+cp: cannot stat '/tmp/cta/build-clang/cta-ctest.log': No such file or directory
+21:37:43 format
+21:37:46 inputs
+21:37:48 build-main
+21:38:55 build-c87
+21:40:07 corpus-c87
+21:40:09 corpus-main
+21:40:10 probes-c87
+21:40:10 probes-main
+21:40:10 twins

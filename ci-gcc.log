@@ -1,0 +1,43 @@
+-- The CXX compiler identification is GNU 13.3.0
+FAILED build: /tmp/cta/build-gcc/cta-build.log
+FAILED: CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/concurrency_symbol_classifier.cpp.o 
+/usr/bin/c++  -I/tmp/cta/build-gcc.src/include -I/tmp/cta/build-gcc.src/src -isystem /usr/lib/llvm-20/include -isystem /tmp/cta/build-gcc/_deps/cc-src/include -std=c++20   -D_GNU_SOURCE -D__STDC_CONSTANT_MACROS -D__STDC_FORMAT_MACROS -D__STDC_LIMIT_MACROS -MD -MT CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/concurrency_symbol_classifier.cpp.o -MF CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/concurrency_symbol_classifier.cpp.o.d -o CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/concurrency_symbol_classifier.cpp.o -c /tmp/cta/build-gcc.src/src/internal/analysis/concurrency_symbol_classifier.cpp
+In file included from /tmp/cta/build-gcc.src/src/internal/analysis/concurrency_symbol_classifier.cpp:2:
+/tmp/cta/build-gcc.src/src/internal/analysis/concurrency_symbol_classifier.hpp:196:49: error: 'uint64_t' is not a member of 'std'; did you mean 'wint_t'?
+  196 |         [[nodiscard]] static std::optional<std::uint64_t> bytesViewed(const llvm::CallBase& call,
+      |                                                 ^~~~~~~~
+      |                                                 wint_t
+/tmp/cta/build-gcc.src/src/internal/analysis/concurrency_symbol_classifier.hpp:196:57: error: template argument 1 is invalid
+  196 |         [[nodiscard]] static std::optional<std::uint64_t> bytesViewed(const llvm::CallBase& call,
+      |                                                         ^
+/tmp/cta/build-gcc.src/src/internal/analysis/concurrency_symbol_classifier.hpp:196:35: error: '<expression error>' in namespace 'std' does not name a type
+  196 |         [[nodiscard]] static std::optional<std::uint64_t> bytesViewed(const llvm::CallBase& call,
+      |                                   ^~~~~~~~~~~~~~~~~~~~~~~
+/tmp/cta/build-gcc.src/src/internal/analysis/concurrency_symbol_classifier.cpp:807:5: error: no declaration matches 'std::optional<long unsigned int> ctrace::concurrency::internal::analysis::ConcurrencySymbolClassifier::bytesViewed(const llvm::CallBase&, unsigned int)'
+  807 |     ConcurrencySymbolClassifier::bytesViewed(const llvm::CallBase& call, unsigned operand)
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+/tmp/cta/build-gcc.src/src/internal/analysis/concurrency_symbol_classifier.cpp:807:5: note: no functions named 'std::optional<long unsigned int> ctrace::concurrency::internal::analysis::ConcurrencySymbolClassifier::bytesViewed(const llvm::CallBase&, unsigned int)'
+/tmp/cta/build-gcc.src/src/internal/analysis/concurrency_symbol_classifier.hpp:96:11: note: 'class ctrace::concurrency::internal::analysis::ConcurrencySymbolClassifier' defined here
+   96 |     class ConcurrencySymbolClassifier
+      |           ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+[4/111] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/condition_wait_collector.cpp.o
+FAILED: CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/condition_wait_collector.cpp.o 
+/usr/bin/c++  -I/tmp/cta/build-gcc.src/include -I/tmp/cta/build-gcc.src/src -isystem /usr/lib/llvm-20/include -isystem /tmp/cta/build-gcc/_deps/cc-src/include -std=c++20   -D_GNU_SOURCE -D__STDC_CONSTANT_MACROS -D__STDC_FORMAT_MACROS -D__STDC_LIMIT_MACROS -MD -MT CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/condition_wait_collector.cpp.o -MF CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/condition_wait_collector.cpp.o.d -o CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/condition_wait_collector.cpp.o -c /tmp/cta/build-gcc.src/src/internal/analysis/condition_wait_collector.cpp
+In file included from /tmp/cta/build-gcc.src/src/internal/analysis/thread_completion_analysis.hpp:4,
+                 from /tmp/cta/build-gcc.src/src/internal/analysis/facts.hpp:5,
+                 from /tmp/cta/build-gcc.src/src/internal/analysis/condition_wait_collector.hpp:4,
+                 from /tmp/cta/build-gcc.src/src/internal/analysis/condition_wait_collector.cpp:2:
+/tmp/cta/build-gcc.src/src/internal/analysis/concurrency_symbol_classifier.hpp:196:49: error: 'uint64_t' is not a member of 'std'; did you mean 'wint_t'?
+  196 |         [[nodiscard]] static std::optional<std::uint64_t> bytesViewed(const llvm::CallBase& call,
+      |                                                 ^~~~~~~~
+      |                                                 wint_t
+/tmp/cta/build-gcc.src/src/internal/analysis/concurrency_symbol_classifier.hpp:196:57: error: template argument 1 is invalid
+  196 |         [[nodiscard]] static std::optional<std::uint64_t> bytesViewed(const llvm::CallBase& call,
+      |                                                         ^
+/tmp/cta/build-gcc.src/src/internal/analysis/concurrency_symbol_classifier.hpp:196:35: error: '<expression error>' in namespace 'std' does not name a type
+  196 |         [[nodiscard]] static std::optional<std::uint64_t> bytesViewed(const llvm::CallBase& call,
+      |                                   ^~~~~~~~~~~~~~~~~~~~~~~
+[5/111] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/coretrace_concurrency_analysis.cpp.o
+[6/111] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/cross_tu/inter_tu_coordinator.cpp.o
+ninja: build stopped: subcommand failed.
+exit=1
