@@ -1,0 +1,19 @@
+{"name": "v01_locks_of_cxx_are_any_function", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_holding_a_condition_variable_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0"], "unit": ["testWhatACallKeepsOfItsOperands: _ZNSt18condition_variable4waitERSt11unique_lockISt5mutexE keeps kk of its operands"], "seconds": 38}
+{"name": "v19_a_guard_hands_the_task_on", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_thread_taking_the_lock_of_its_task_with_a_guard_no_fp.cpp 0/0 -> 2/0"], "seconds": 39}
+{"name": "v02_any_function_of_std_waits", "verdict": "KILLED", "stage": "unit", "unit": ["testWhatACallKeepsOfItsOperands: _ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEED1Ev keeps r of its operands / _ZNKSt17basic_string_viewIcSt11char_traitsIcEE4dataEv keeps r of its operands / _ZNSt8__detail15_List_node_base7_M_hookEPS0_ keeps rn of its operands"], "seconds": 38}
+{"name": "v03_strings_are_any_function", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_holding_a_string_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0"], "unit": ["testWhatACallKeepsOfItsOperands: _ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEED1Ev keeps k of its operands"], "seconds": 37}
+{"name": "v04_any_function_of_std_is_on_strings", "verdict": "KILLED", "stage": "unit", "unit": ["testWhatACallKeepsOfItsOperands: _ZNKSt17basic_string_viewIcSt11char_traitsIcEE4dataEv keeps n of its operands / _ZNSt8__detail15_List_node_base7_M_hookEPS0_ keeps nn of its operands"], "seconds": 39}
+{"name": "v20_members_defined_here_are_any_function", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_holding_a_string_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0"], "seconds": 39}
+{"name": "v21_views_are_strings", "verdict": "SURVIVED", "seconds": 370}
+{"name": "v05_destructor_registration_not_followed", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_holding_a_condition_variable_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0"], "seconds": 53}
+{"name": "v07_returned_object_kept", "verdict": "SURVIVED", "seconds": 377}
+{"name": "v08_result_of_a_constructor_not_followed", "verdict": "SURVIVED", "seconds": 378}
+{"name": "v09_inline_functions_called_from_anywhere", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_holding_a_condition_variable_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0", "cpp_task_holding_a_string_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0"], "seconds": 54}
+{"name": "v10_result_of_a_function_not_followed", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_given_back_by_an_inline_function_handed_elsewhere_race.cpp 1/0 -> 0/0"], "seconds": 53}
+{"name": "v11_what_a_thread_returns_stays", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_static_task_returned_by_a_thread_handed_elsewhere_race.c 1/0 -> 0/0"], "seconds": 55}
+{"name": "v12_unseen_callers_find_nothing", "verdict": "KILLED", "stage": "probes", "probes": ["q15_returned.c 1/0 -> 0/0", "u11_returned_from_a_getter.c 1/0 -> 0/0", "u12_object_returned_by_value.c 1/0 -> 0/0", "q15_returned.c in a project 1/0 -> 0/0", "u11_returned_from_a_getter.c in a project 1/0 -> 0/0", "u12_object_returned_by_value.c in a project 1/0 -> 0/0"], "seconds": 366}
+{"name": "v13_destructor_not_among_the_calls", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_holding_a_condition_variable_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0"], "seconds": 45}
+{"name": "v14_destructor_handed_its_own_operand", "verdict": "SURVIVED", "seconds": 357}
+{"name": "v15_a_stream_gives_the_string_back", "verdict": "SURVIVED", "seconds": 357}
+{"name": "v16_a_string_s_calls_read_its_places", "verdict": "SURVIVED", "seconds": 359}
+{"name": "v17_a_followed_argument_is_read_whole", "verdict": "SURVIVED", "seconds": 354}
