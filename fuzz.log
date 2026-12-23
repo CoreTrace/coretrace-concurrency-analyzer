@@ -1,0 +1,8 @@
+c-ways: seeds 60000..60159 of 300 functions: cyclic-bounded=75548 failures=0 folded=213828 keys=193334 merged=0 runs=11288209 tests=19709 tight=65979 unbounded=1351558
+loops: seeds 60000..60391 of 400 functions: cyclic-bounded=418950 failures=0 folded=47004 keys=0 merged=0 runs=9408000 tests=483271 tight=393100 unbounded=150703
+c: seeds 60000..60141 of 300 functions: cyclic-bounded=113080 failures=0 folded=151248 keys=143159 merged=0 runs=12059406 tests=72879 tight=87994 unbounded=930583
+c-hot: seeds 60000..60170 of 300 functions: cyclic-bounded=220882 failures=0 folded=130226 keys=288769 merged=0 runs=7069791 tests=120521 tight=178742 unbounded=732781
+c-narrow: seeds 60000..60104 of 300 functions: cyclic-bounded=70585 failures=0 folded=181573 keys=105901 merged=0 runs=9871351 tests=38949 tight=55601 unbounded=695517
+ir: seeds 60000..60154 of 300 functions: cyclic-bounded=5485 failures=0 folded=47324 keys=91817 merged=0 runs=28504383 tests=2269 tight=4130 unbounded=56391
+ir-narrow: seeds 60000..60149 of 300 functions: cyclic-bounded=5963 failures=0 folded=129152 keys=94376 merged=0 runs=22774849 tests=3246 tight=4308 unbounded=53900
+exit=0
