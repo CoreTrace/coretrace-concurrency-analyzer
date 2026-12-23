@@ -1,0 +1,24 @@
+{'suite': 657, 'corpus': 1073, 'probes': 2708, 'truth': 1617} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 6023
+Traceback (most recent call last):
+  File "/tmp/cta/campaign/run_mutants.py", line 55, in <module>
+    oracle_object = b.driver(here / 'oracle/oracle.cpp', out / 'oracle.o')
+  File "/tmp/cta/campaign/builder.py", line 36, in driver
+    return self.compiled('test_concurrency_analysis.cpp', source, obj,
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         f'src/internal/analysis -iquote {self.tree}/tests/unit -iquote {os.path.dirname(source)}', headers)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/cta/campaign/builder.py", line 30, in compiled
+    self.shell(command + f' -iquote {self.tree}/{beside}')
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/cta/campaign/builder.py", line 20, in shell
+    raise RuntimeError((done.stdout + done.stderr)[-3000:])
+RuntimeError: In file included from /tmp/cta/campaign/oracle/oracle.cpp:9:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/ir_utils.hpp:4:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/facts.hpp:5:
+In file included from /tmp/cta/build-clang.src/src/internal/analysis/thread_completion_analysis.hpp:4:
+/tmp/cta/build-clang.src/src/internal/analysis/concurrency_symbol_classifier.hpp:196:49: error: no member named 'uint64_t' in namespace 'std'
+  196 |         [[nodiscard]] static std::optional<std::uint64_t> bytesViewed(const llvm::CallBase& call,
+      |                                            ~~~~~^
+1 error generated.
+
+exit=1
