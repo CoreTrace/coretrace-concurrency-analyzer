@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "concurrency_symbol_classifier.hpp"
 
+#include "ir_utils.hpp"
+#include "synchronization_effects.hpp"
+
+#include <llvm/ADT/STLExtras.h>
+#include <llvm/Analysis/ValueTracking.h>
+#include <llvm/IR/Constants.h>
+#include <llvm/IR/DebugInfoMetadata.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/InstrTypes.h>
-#include <llvm/IR/Constants.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Value.h>
 
@@ -11,6 +17,9 @@
 #include <cctype>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
 
 namespace ctrace::concurrency::internal::analysis
 {
@@ -295,6 +304,410 @@ namespace ctrace::concurrency::internal::analysis
     {
         const llvm::Function* callee = directCallee(call);
         return callee != nullptr && matchesPlainSymbol(canonicalName(*callee), "pthread_equal");
+    }
+
+    namespace
+    {
+        /// What is known of a function of the C or POSIX library: how many parameters it takes and,
+        /// a bit each, the operands leading to memory of the program's it writes, by position, and
+        /// what follows. A stream is the library's own.
+        struct LibraryFunction
+        {
+            unsigned parameters;
+            unsigned effects;
+        };
+
+        /// It writes through the operands past its parameters.
+        constexpr unsigned kVariadic = 1U << 31;
+        /// It leaves, where it writes, a pointer into what it reads.
+        constexpr unsigned kKept = 1U << 30;
+        /// Its result leads nowhere an operand does.
+        constexpr unsigned kApart = 1U << 29;
+
+        template <typename... Position> constexpr unsigned at(Position... operand)
+        {
+            return ((1U << operand) | ...);
+        }
+
+        /// What is known of `function`, null for a call naming none, when it is a listed one the
+        /// unit only declares.
+        const LibraryFunction* libraryFunctionListedAs(const llvm::Function* function)
+        {
+            if (function == nullptr || !function->isDeclaration())
+                return nullptr;
+            // ponytail: those threads call most; one missing here is taken for another unit's when
+            // LLVM does not know it either, to keep what it is handed and to write through it.
+            static const std::unordered_map<std::string_view, LibraryFunction> kFunctions{
+                {"__assert_fail", {4, 0}},
+                {"__assert_rtn", {4, 0}},
+                {"__errno_location", {0, kApart}},
+                {"__error", {0, kApart}},
+                {"__fprintf_chk", {3, 0}},
+                {"__isoc23_sscanf", {2, kVariadic}},
+                {"__isoc99_sscanf", {2, kVariadic}},
+                {"__memcpy_chk", {4, at(0)}},
+                {"__memmove_chk", {4, at(0)}},
+                {"__memset_chk", {4, at(0)}},
+                {"__printf_chk", {2, 0}},
+                {"__snprintf_chk", {5, at(0)}},
+                {"__sprintf_chk", {4, at(0)}},
+                {"__strcat_chk", {3, at(0)}},
+                {"__strcpy_chk", {3, at(0)}},
+                {"__strncpy_chk", {4, at(0)}},
+                {"__vsnprintf_chk", {6, at(0, 5)}},
+                {"_exit", {1, 0}},
+                {"accept", {3, at(1, 2)}},
+                {"access", {2, 0}},
+                {"arc4random", {0, 0}},
+                {"atof", {1, 0}},
+                {"atoi", {1, 0}},
+                {"atol", {1, 0}},
+                {"atoll", {1, 0}},
+                {"bind", {3, 0}},
+                {"clock", {0, 0}},
+                {"clock_gettime", {2, at(1)}},
+                {"clock_nanosleep", {4, at(3)}},
+                {"close", {1, 0}},
+                {"closedir", {1, 0}},
+                {"connect", {3, 0}},
+                {"epoll_ctl", {4, 0}},
+                {"epoll_wait", {4, at(1)}},
+                {"fclose", {1, 0}},
+                {"fcntl", {2, kVariadic}},
+                {"feof", {1, 0}},
+                {"ferror", {1, 0}},
+                {"fflush", {1, 0}},
+                {"fgetc", {1, 0}},
+                {"fgets", {3, at(0)}},
+                {"fileno", {1, 0}},
+                {"fopen", {2, kApart}},
+                {"fprintf", {2, 0}},
+                {"fputc", {2, 0}},
+                {"fputs", {2, 0}},
+                {"fread", {4, at(0)}},
+                {"freeaddrinfo", {1, at(0)}},
+                {"fseek", {3, 0}},
+                {"fstat", {2, at(1)}},
+                {"fsync", {1, 0}},
+                {"ftell", {1, 0}},
+                {"fwrite", {4, 0}},
+                {"getaddrinfo", {4, at(3)}},
+                {"getc", {1, 0}},
+                {"getcwd", {2, at(0)}},
+                {"getenv", {1, kApart}},
+                {"gethostname", {2, at(0)}},
+                {"getline", {3, at(0, 1)}},
+                {"getpid", {0, 0}},
+                {"getrandom", {3, at(0)}},
+                {"gettid", {0, 0}},
+                {"gettimeofday", {2, at(0, 1)}},
+                {"gmtime", {1, kApart}},
+                {"gmtime_r", {2, at(1)}},
+                {"inet_ntop", {4, at(2)}},
+                {"inet_pton", {3, at(2)}},
+                {"kevent", {6, at(3)}},
+                {"listen", {2, 0}},
+                {"localtime", {1, kApart}},
+                {"localtime_r", {2, at(1)}},
+                {"lseek", {3, 0}},
+                {"lstat", {2, at(1)}},
+                {"memchr", {3, 0}},
+                {"memcmp", {3, 0}},
+                {"memcpy", {3, at(0)}},
+                {"memmove", {3, at(0)}},
+                {"memset", {3, at(0)}},
+                {"mkdir", {2, 0}},
+                {"mktime", {1, at(0)}},
+                {"mmap", {6, at(0)}},
+                {"munmap", {2, at(0)}},
+                {"nanosleep", {2, at(1)}},
+                {"open", {2, 0}},
+                {"opendir", {1, kApart}},
+                {"perror", {1, 0}},
+                {"pipe", {1, at(0)}},
+                {"poll", {3, at(0)}},
+                {"pread", {4, at(1)}},
+                {"printf", {1, 0}},
+                {"pthread_getname_np", {3, at(1)}},
+                {"pthread_setname_np", {2, 0}},
+                {"putc", {2, 0}},
+                {"putchar", {1, 0}},
+                {"puts", {1, 0}},
+                {"pwrite", {4, 0}},
+                {"rand", {0, 0}},
+                {"rand_r", {1, at(0)}},
+                {"random", {0, 0}},
+                {"read", {3, at(1)}},
+                {"readdir", {1, kApart}},
+                {"readlink", {3, at(1)}},
+                {"recv", {4, at(1)}},
+                {"recvfrom", {6, at(1, 4, 5)}},
+                {"remove", {1, 0}},
+                {"rename", {2, 0}},
+                {"rewind", {1, 0}},
+                {"rmdir", {1, 0}},
+                {"sched_get_priority_max", {1, 0}},
+                {"sched_get_priority_min", {1, 0}},
+                {"sched_getaffinity", {3, at(2)}},
+                {"sched_getcpu", {0, 0}},
+                {"sched_getparam", {2, at(1)}},
+                {"sched_getscheduler", {1, 0}},
+                {"sched_rr_get_interval", {2, at(1)}},
+                {"sched_setaffinity", {3, 0}},
+                {"sched_setparam", {2, 0}},
+                {"sched_setscheduler", {3, 0}},
+                {"sched_yield", {0, 0}},
+                {"select", {5, at(1, 2, 3, 4)}},
+                {"sem_clockwait", {3, at(0)}},
+                {"sem_close", {1, at(0)}},
+                {"sem_destroy", {1, at(0)}},
+                {"sem_getvalue", {2, at(0, 1)}},
+                {"sem_init", {3, at(0)}},
+                {"sem_open", {2, kApart}},
+                {"sem_post", {1, at(0)}},
+                {"sem_timedwait", {2, at(0)}},
+                {"sem_trywait", {1, at(0)}},
+                {"sem_unlink", {1, 0}},
+                {"sem_wait", {1, at(0)}},
+                {"send", {4, 0}},
+                {"sendto", {6, 0}},
+                {"setsockopt", {5, 0}},
+                {"shutdown", {2, 0}},
+                {"sleep", {1, 0}},
+                {"snprintf", {3, at(0)}},
+                {"socket", {3, 0}},
+                {"sprintf", {2, at(0)}},
+                {"srand", {1, 0}},
+                {"srandom", {1, 0}},
+                {"sscanf", {2, kVariadic}},
+                {"stat", {2, at(1)}},
+                {"stpcpy", {2, at(0)}},
+                {"strcasecmp", {2, 0}},
+                {"strcat", {2, at(0)}},
+                {"strchr", {2, 0}},
+                {"strcmp", {2, 0}},
+                {"strcpy", {2, at(0)}},
+                {"strcspn", {2, 0}},
+                {"strdup", {1, kApart}},
+                {"strerror", {1, kApart}},
+                {"strerror_r", {3, at(1)}},
+                {"strftime", {4, at(0)}},
+                {"strlen", {1, 0}},
+                {"strncasecmp", {3, 0}},
+                {"strncat", {3, at(0)}},
+                {"strncmp", {3, 0}},
+                {"strncpy", {3, at(0)}},
+                {"strndup", {2, kApart}},
+                {"strnlen", {2, 0}},
+                {"strpbrk", {2, 0}},
+                {"strrchr", {2, 0}},
+                {"strspn", {2, 0}},
+                {"strstr", {2, 0}},
+                {"strtod", {2, at(1) | kKept}},
+                {"strtof", {2, at(1) | kKept}},
+                {"strtol", {3, at(1) | kKept}},
+                {"strtoll", {3, at(1) | kKept}},
+                {"strtoul", {3, at(1) | kKept}},
+                {"strtoull", {3, at(1) | kKept}},
+                {"sysconf", {1, 0}},
+                {"syslog", {2, 0}},
+                {"system", {1, 0}},
+                {"time", {1, at(0)}},
+                {"tolower", {1, 0}},
+                {"toupper", {1, 0}},
+                {"unlink", {1, 0}},
+                {"usleep", {1, 0}},
+                {"vfprintf", {3, at(2)}},
+                {"vprintf", {2, at(1)}},
+                {"vsnprintf", {4, at(0, 3)}},
+                {"vsprintf", {3, at(0, 2)}},
+                {"write", {3, 0}}};
+            const std::string canonical = canonicalName(*function);
+            std::string_view name = canonical;
+            auto listed = kFunctions.find(name);
+            if (listed == kFunctions.end() && name.starts_with('_'))
+                listed = kFunctions.find(name.substr(1));
+            return listed != kFunctions.end() && listed->second.parameters == function->arg_size()
+                       ? &listed->second
+                       : nullptr;
+        }
+
+        /// Whether printing by `format` may store how much was printed (%n): unless it is a known
+        /// text without that conversion.
+        bool mayStoreCount(const llvm::Value& format)
+        {
+            llvm::StringRef text;
+            if (!format.getType()->isPointerTy() || !llvm::getConstantStringInfo(&format, text))
+                return true;
+            for (std::size_t at = text.find('%'); at != llvm::StringRef::npos;
+                 at = text.find('%', at + 1))
+            {
+                at = text.find_first_of("diouxXeEfFgGaAcCsSpnm%", at + 1);
+                if (at == llvm::StringRef::npos)
+                    return false;
+                if (text[at] == 'n')
+                    return true;
+            }
+            return false;
+        }
+    } // namespace
+
+    bool ConcurrencySymbolClassifier::isListedLibraryFunction(const llvm::Function& function)
+    {
+        const LibraryFunction* listed = libraryFunctionListedAs(&function);
+        return listed != nullptr && (listed->effects & kKept) == 0;
+    }
+
+    bool ConcurrencySymbolClassifier::returnsApart(const llvm::CallBase& call,
+                                                   unsigned operand) const
+    {
+        const llvm::Function* callee = directCallee(call);
+        if (operand != 0 && callee != nullptr && isStandardLibrary(*callee))
+        {
+            const std::optional<DemangledName> name = demangleFunction(callee->getName());
+            return name.has_value() && (name->base == "operator<<" || name->base == "operator>>");
+        }
+        const LibraryFunction* listed = libraryFunctionListedAs(callee);
+        return listed != nullptr && (listed->effects & kApart) != 0;
+    }
+
+    namespace
+    {
+        /// Whether `call` hands `callee`, a function of the C++ library, a const as `operand`: the
+        /// object of a const member function, or what a pointer or a reference to a const leads to.
+        bool takesConst(const llvm::CallBase& call, const llvm::Function& callee, unsigned operand)
+        {
+            // Where the result goes in memory comes first, then the object of a member function.
+            const unsigned result = call.hasStructRetAttr() ? 1U : 0U;
+            const std::string canonical = canonicalName(callee);
+            const llvm::StringRef name = canonical;
+            if (operand < result)
+                return false;
+            if (operand == result && name.starts_with("_ZN"))
+                return name.starts_with("_ZNK");
+            // The names are long, and asked about again and again.
+            thread_local std::unordered_map<std::string, std::vector<std::string>> known;
+            const auto [types, first] = known.try_emplace(callee.getName().str());
+            if (first)
+                if (std::optional<DemangledName> read = demangleFunction(callee.getName()))
+                    types->second = std::move(read->parameters);
+            // Fewer types than operands: the object of a member function. Anything else, as a
+            // record handed in several registers, is not told.
+            const std::size_t handed = call.arg_size() - result;
+            const std::size_t object = handed - std::min(handed, types->second.size());
+            if (object > 1 || operand - result < object || handed != types->second.size() + object)
+                return false;
+            const std::string& type = types->second[operand - result - object];
+            return type.ends_with(" const*") || type.ends_with(" const&");
+        }
+    } // namespace
+
+    bool ConcurrencySymbolClassifier::onlyReads(const llvm::CallBase& call, unsigned operand) const
+    {
+        if (call.onlyReadsMemory(operand))
+            return true;
+        const llvm::Function* callee = directCallee(call);
+        if (callee != nullptr && isStandardLibrary(*callee))
+            return takesConst(call, *callee, operand);
+        const LibraryFunction* listed = libraryFunctionListedAs(callee);
+        if (listed == nullptr)
+            return false;
+        if (operand < listed->parameters)
+            return (listed->effects & at(operand)) == 0;
+        // The format a call prints by is its last parameter.
+        return (listed->effects & kVariadic) == 0 &&
+               !mayStoreCount(*call.getArgOperand(listed->parameters - 1));
+    }
+
+    namespace
+    {
+        /// Whether `function`, which the unit only declares, is one of the runtime's or of the C++
+        /// library's that work on what threads wait on, a mutex, a condition, a read-write lock, a
+        /// spin lock, a barrier or a semaphore, which it takes first.
+        bool worksOnWaitedObject(const llvm::Function& function)
+        {
+            static constexpr std::string_view kPrefixes[] = {"pthread_mutex_", "pthread_cond_",
+                                                             "pthread_rwlock_", "pthread_spin_",
+                                                             "pthread_barrier_"};
+            const std::string canonical = canonicalName(function);
+            llvm::StringRef name = canonical;
+            if (isStdNamespaceSymbol(name))
+                return name.contains("mutex") || name.contains("condition_variable");
+            name.consume_front("_");
+            // A program may start the names of its own functions as those on semaphores do.
+            return std::any_of(std::begin(kPrefixes), std::end(kPrefixes),
+                               [&name](std::string_view prefix)
+                               { return name.starts_with(prefix); }) ||
+                   (name.starts_with("sem_") && name != "sem_open" && name != "sem_unlink" &&
+                    ConcurrencySymbolClassifier::isListedLibraryFunction(function));
+        }
+    } // namespace
+
+    bool ConcurrencySymbolClassifier::usedByRuntimeOnly(const llvm::CallBase& call,
+                                                        unsigned operand) const
+    {
+        const CallKind kind = classify(call);
+        if (isThreadHandleValue(kind, operand) ||
+            (plainLockEffect(kind).has_value() && operand == kLockOperandIndex))
+            return true;
+        const llvm::Function* callee = directCallee(call);
+        if (callee == nullptr || !callee->isDeclaration() || !worksOnWaitedObject(*callee))
+            return false;
+        // A wait on a condition takes its lock next, or what holds it. What else a call is handed
+        // is the program's: attributes, a deadline, a place to fill.
+        const llvm::StringRef name = callee->getName();
+        return operand == 0 || (operand == 1 && name.contains("cond") && name.contains("wait"));
+    }
+
+    bool ConcurrencySymbolClassifier::waitsOnOrWakes(const llvm::CallBase& call,
+                                                     unsigned operand) const
+    {
+        static constexpr std::string_view kMakingOrDestroying[] = {"_init", "_destroy", "C1Ev",
+                                                                   "C2Ev",  "D1Ev",     "D2Ev"};
+        const llvm::Function* callee = directCallee(call);
+        return callee != nullptr && classify(call) == CallKind::Unknown &&
+               usedByRuntimeOnly(call, operand) &&
+               llvm::none_of(kMakingOrDestroying, [&](std::string_view ending)
+                             { return callee->getName().ends_with(ending); });
+    }
+
+    bool ConcurrencySymbolClassifier::inStandardLibrary(std::string_view mangled)
+    {
+        llvm::StringRef name = mangled;
+        if (name.consume_front("N"))
+            name.consume_front("K");
+        // Its names are shortened: St for its namespace, the others for some of its classes.
+        return name.starts_with("9__gnu_cxx") ||
+               (name.size() > 1 && name[0] == 'S' && llvm::StringRef("tabsiod").contains(name[1]));
+    }
+
+    bool ConcurrencySymbolClassifier::isStandardLibrary(const llvm::Function& function)
+    {
+        const std::string canonical = canonicalName(function);
+        llvm::StringRef name = canonical;
+        // The compiler calls the library's terminate through a function of its own.
+        if (name == "__clang_call_terminate")
+            return true;
+        // The threads it starts, moves and joins are followed instead. What a function of its own
+        // declares inside bears the name of that function.
+        if (!name.consume_front("_Z") || name.contains("6thread") || name.contains("7jthread"))
+            return false;
+        while (name.consume_front("Z"))
+            continue;
+        // What a program writes in its namespace, as to specialise a template, is the program's.
+        const llvm::DISubprogram* definition = function.getSubprogram();
+        return inStandardLibrary(name) &&
+               (definition == nullptr || definition->getFilename().contains("c++/"));
+    }
+
+    bool ConcurrencySymbolClassifier::keepsNoPointer(const llvm::CallBase& call,
+                                                     unsigned operand) const
+    {
+        if (usedByRuntimeOnly(call, operand) || releasesMemory(call))
+            return true;
+        const llvm::Function* callee = directCallee(call);
+        return callee != nullptr && callee->isDeclaration() &&
+               (worksOnWaitedObject(*callee) || isListedLibraryFunction(*callee));
     }
 
     bool ConcurrencySymbolClassifier::isAsyncSignalUnsafe(const llvm::CallBase& call) const
