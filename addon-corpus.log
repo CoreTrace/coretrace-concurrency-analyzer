@@ -1,0 +1,9 @@
+DIFF tests/fixtures/concurrency/data-race/data_race_handle_replaced_from_a_loop_bounded_by_a_static_no_fp.c: A=4 ['DataRaceGlobal@run:45', 'DataRaceGlobal@writer:32', 'DataRaceGlobal@writer:33', 'MissingJoin@main:54'] B=1 ['MissingJoin@main:54']
+DIFF tests/fixtures/concurrency/data-race/data_race_handle_replaced_from_a_loop_kept_on_neither_of_two_tests_race.c: A=4 ['DataRaceGlobal@run:47', 'DataRaceGlobal@writer:34', 'DataRaceGlobal@writer:35', 'MissingJoin@main:54'] B=2 ['DataRaceGlobal@run:47', 'MissingJoin@main:54']
+DIFF tests/fixtures/concurrency/data-race/data_race_handle_replaced_from_a_loop_left_on_a_condition_or_its_count_race.c: A=4 ['DataRaceGlobal@run:46', 'DataRaceGlobal@writer:33', 'DataRaceGlobal@writer:34', 'MissingJoin@main:53'] B=2 ['DataRaceGlobal@run:46', 'MissingJoin@main:53']
+DIFF tests/fixtures/concurrency/data-race/data_race_handle_replaced_from_a_loop_left_on_a_flag_no_fp.c: A=4 ['DataRaceGlobal@run:45', 'DataRaceGlobal@writer:32', 'DataRaceGlobal@writer:33', 'MissingJoin@main:52'] B=1 ['MissingJoin@main:52']
+DIFF tests/fixtures/concurrency/data-race/data_race_handle_replaced_from_a_loop_left_on_its_count_or_a_condition_race.c: A=4 ['DataRaceGlobal@run:46', 'DataRaceGlobal@writer:33', 'DataRaceGlobal@writer:34', 'MissingJoin@main:53'] B=2 ['DataRaceGlobal@run:46', 'MissingJoin@main:53']
+DIFF tests/fixtures/concurrency/data-race/data_race_handle_replaced_from_a_loop_opening_a_scope_no_fp.c: A=4 ['DataRaceGlobal@run:45', 'DataRaceGlobal@writer:32', 'DataRaceGlobal@writer:33', 'MissingJoin@main:52'] B=1 ['MissingJoin@main:52']
+DIFF tests/fixtures/concurrency/data-race/data_race_handle_replaced_from_a_loop_raising_its_count_in_its_condition_race.c: A=4 ['DataRaceGlobal@run:46', 'DataRaceGlobal@writer:33', 'DataRaceGlobal@writer:34', 'MissingJoin@main:53'] B=2 ['DataRaceGlobal@run:46', 'MissingJoin@main:53']
+files=1422 same=1415 differ=7 errors=0
+exit=0
