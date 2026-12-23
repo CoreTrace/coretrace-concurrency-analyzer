@@ -1,0 +1,9 @@
+ELSEWHERE 15007 DataRaceG@run:44~work:31~work:32 DataRaceG@run:45~work:33 DataRaceG@run:48~work:31~work:32 DataRaceG@run:53~run:56~work:35 | store=extern order=last arg=count write=locked extra=pointer where=run unknown=none two=no local_id=False read=shared attr=True check=False loop=flag library=memset cond=False current=True
+ELSEWHERE 15159 DataRaceG@work:28~work:28 | store=local order=last arg=null write=inner extra=none where=main unknown=none two=second_handle local_id=True read=shared attr=True check=True loop=do library=format cond=False current=False
+ELSEWHERE 15272 DataRaceG@work:35~work:35 | store=static order=middle arg=task write=locked extra=mutex where=run unknown=none two=no local_id=False read=both attr=False check=True loop=for library=format cond=False current=True
+ELSEWHERE 15416 DataRaceG@work:29~work:29 | store=extern order=first arg=task write=inner extra=name where=run unknown=none two=other_entry local_id=False read=both attr=False check=True loop=for library=memset cond=False current=False
+ELSEWHERE 15537 DataRaceG@work:32~work:32 | store=local order=first arg=task write=locked extra=name where=run unknown=printf two=same_entry local_id=True read=shared attr=False check=True loop=for library=format cond=False current=False
+ELSEWHERE 15722 DataRaceG@work:34~work:34 | store=extern order=last arg=task write=locked extra=mutex where=run unknown=none two=other_entry local_id=False read=field attr=True check=True loop=flag library=format cond=False current=False
+NEW 15848 DataRaceG@main:86~work:41 | store=extern order=middle arg=null write=none extra=pointer where=extern_helpers unknown=none two=same_entry local_id=True read=both attr=True check=False loop=no library=strings cond=True current=True
+1000 programs; with a false alert: {'main': 682, 'c87': 794, 'now': 591} ; now has one main has not on 7, 1 of them without any on main; only fewer on 130; errors 0
+exit=0

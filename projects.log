@@ -1,0 +1,10 @@
+NEW 15114 DataRaceG@main:52~work:42 | store=extern order=first arg=null work=a start=main stop=main step=locked extra=current read=shared init=b
+ELSEWHERE 15188 DataRaceG@main:55~main:56~work:37 | store=static order=last arg=other work=a start=a stop=main step=field extra=current read=field init=b
+NEW 15272 DataRaceG@main:52~work:42 | store=extern order=middle arg=null work=a start=main stop=main step=reads extra=current read=shared init=b
+NEW 15322 DataRaceG@main:59~work:43 | store=extern order=middle arg=task work=a start=a stop=main step=locked extra=current read=shared init=main
+ELSEWHERE 15356 DataRaceG@main:52~work:42 | store=extern order=middle arg=other work=a start=main stop=main step=given extra=current read=shared init=b
+NEW 15529 DataRaceG@main:52~work:41 | store=static order=middle arg=null work=a start=main stop=main step=locked extra=current read=shared init=main
+NEW 15650 DataRaceG@main:52~work:41 | store=static order=middle arg=other work=a start=main stop=main step=own extra=current read=shared init=main
+NEW 15903 DataRaceG@main:56~work:41 | store=static order=last arg=null work=a start=a stop=main step=locked extra=current read=shared init=b
+1000 projects; with a false alert: {'main': 260, 'c87': 271, 'now': 264} ; now has one main has not on 8, 6 of them without any on main; only fewer on 2; errors 0
+exit=0
