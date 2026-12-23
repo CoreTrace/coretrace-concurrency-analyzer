@@ -1,0 +1,174 @@
+{'suite': 529, 'corpus': 1073, 'probes': 1150} inputs, 173 of the suite in a project too, 0 missing; errors in the base: 0
+44 mutants, 0 already judged
+a01_static_other_units_name KILLED 
+    suite: 1: main.c in a project 3/1 -> 0/1
+    unit: 1: testConstantInCallReadsAGlobalNothingWrites: the global named_elsewhere decides nothing
+    oracle: nothing
+a02_static_written KILLED 
+    suite: 2: data_race_handle_replaced_from_a_loop_bounded_by_a_static_raised_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_loop_bounded_by_a_static_raised_race.c in a project 3/1 -> 0/1
+    unit: 1: testConstantInCallReadsAGlobalNothingWrites: the global written decides nothing / the global handed decides nothing
+    oracle: cWAYS-1: FAIL f104: constantInCall gives another value than  has; cWAYS-2: FAIL f120: constantInCall gives another value than  has
+a03_global_never_known KILLED 
+    suite: 2: data_race_handle_replaced_from_a_loop_bounded_by_a_static_no_fp.c 0/1 -> 3/1; data_race_handle_replaced_from_a_loop_bounded_by_a_static_no_fp.c in a project 0/1 -> 3/1
+    unit: 1: testConstantInCallReadsAGlobalNothingWrites: the global kept holds its first value / the global kept_constant holds its first value
+    oracle: nothing
+a04_merge_doing_more KILLED 
+    unit: 1: testPastMergeFollowsTheConstantASideGives: the edge from busy.entry to busy leads to busy
+    oracle: nothing
+a05_merge_branching_on_another_merge KILLED 
+    unit: 1: testPastMergeFollowsTheConstantASideGives:  (exit -11)
+    oracle: nothing
+a06_merge_taken_backwards KILLED 
+    suite: 6: data_race_handle_replaced_from_a_loop_kept_on_either_of_two_tests_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_loop_kept_on_neither_of_two_tests_race.c 1/1 -> 3/1; data_race_handle_replaced_from_a_loop_left_on_its_count_or_a_condition_race.c 1/1 -> 3/1; data_race_handle_replaced_from_a_loop_kept_on_either_of_two_tests_race.c in a project 3/1 -> 0/1; data_race_handle_replaced_from_a_loop_kept_on_neither_of_two_tests_race.c in a project 1/1 -> 3/1; data_race_handle_replaced_from_a_loop_left_on_its_count_or_a_condition_race.c in a project 1/1 -> 3/1
+    unit: 2: testPastMergeFollowsTheConstantASideGives: the edge from entry to and leads to left / the edge from or.entry to or leads to not.entry / the edge from not.entry to not leads to left; testBlockRunsOfLoopsLeftOnAFlagOrSeveralConditions: a loop on i < 2 && x runs its block 2 times / the count of a loop on i < 2 && x ends its test / a loop on x && i < 2 && y runs its block 2 times / the count of a loop on x && i < 2 && y ends its test / a loop on !(i >= 2 || x) runs its block 2 times / the count of a loop on !(i >= 2 || x) ends its t
+    oracle: c-1: FAIL f109: past  comes  and not ; c-2: FAIL f103: past  comes  and not 
+a29_global_given_elsewhere KILLED 
+    unit: 1: testConstantInCallReadsAGlobalNothingWrites: the global given_elsewhere decides nothing
+    oracle: nothing
+a30_constant_not_known KILLED 
+    unit: 1: testConstantInCallReadsAGlobalNothingWrites: the global kept_constant holds its first value
+    oracle: nothing
+a31_merge_negation_ignored KILLED 
+    suite: 2: data_race_handle_replaced_from_a_loop_kept_on_neither_of_two_tests_race.c 1/1 -> 3/1; data_race_handle_replaced_from_a_loop_kept_on_neither_of_two_tests_race.c in a project 1/1 -> 3/1
+    unit: 2: testPastMergeFollowsTheConstantASideGives: the edge from not.entry to not leads to left; testBlockRunsOfLoopsLeftOnAFlagOrSeveralConditions: a loop on !(i >= 2 || x) runs its block 2 times / the count of a loop on !(i >= 2 || x) ends its test
+    oracle: cWAYS-1: FAIL f136: past  comes  and not ; cWAYS-2: FAIL f150: past  comes  and not 
+a32_side_negation_unknown KILLED 
+    unit: 1: testBlockRunsOfLoopsLeftOnAFlagOrSeveralConditions: a loop on !(x || !(i < 2)) runs its block 2 times / the count of a loop on !(x || !(i < 2)) ends its test
+    oracle: nothing
+a07_merge_looked_for_passed SURVIVED 
+    oracle: cHOT-1: FAIL f2: block  runs 10 times, bound 1; cHOT-3: FAIL f61: block  runs 2 times, bound 1
+a08_ways_to_the_block_avoided KILLED 
+    probes: 4: w11_call_right_2.c 1/1 -> 3/1; w14_call_right_1.c 0/1 -> 3/1; w11_call_right_2.c in a project 1/1 -> 3/1; w14_call_right_1.c in a project 0/1 -> 3/1
+    oracle: nothing
+a09_ways_out_of_the_cycle SURVIVED 
+    oracle: nothing
+a11_ways_ending_at_merges KILLED 
+    unit: 1: testBlockRunsOfLoopsLeftOnAFlagOrSeveralConditions: a loop on x && i < 2 && y runs its block 2 times / the count of a loop on x && i < 2 && y ends its test
+    oracle: nothing
+a12_test_ways_ending_at_merges KILLED 
+    suite: 4: data_race_handle_replaced_from_a_loop_kept_on_neither_of_two_tests_race.c 1/1 -> 3/1; data_race_handle_replaced_from_a_loop_left_on_its_count_or_a_condition_race.c 1/1 -> 3/1; data_race_handle_replaced_from_a_loop_kept_on_neither_of_two_tests_race.c in a project 1/1 -> 3/1; data_race_handle_replaced_from_a_loop_left_on_its_count_or_a_condition_race.c in a project 1/1 -> 3/1
+    unit: 1: testBlockRunsOfLoopsLeftOnAFlagOrSeveralConditions: a loop on i < 2 && x runs its block 2 times / the count of a loop on i < 2 && x ends its test / a loop on x && i < 2 && y runs its block 2 times / the count of a loop on x && i < 2 && y ends its test / a loop on !(i >= 2 || x) runs its block 2 times / the count of a loop on !(i >= 2 || x) ends its t
+    oracle: nothing
+a13_side_that_stays KILLED 
+    suite: 2: data_race_handle_replaced_from_a_loop_kept_on_either_of_two_tests_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_loop_kept_on_either_of_two_tests_race.c in a project 3/1 -> 0/1
+    unit: 1: testBlockRunsOfLoopsLeftOnAFlagOrSeveralConditions: a loop on x || i < 2 runs its block an unknown number of times
+    oracle: nothing
+a14_two_sides_compared KILLED 
+    unit: 1: testBlockRunsOfLoopsLeftOnAFlagOrSeveralConditions: a loop on x ? i < 2 : i < 5 runs its block an unknown number of times
+    oracle: nothing
+a16_side_going_elsewhere_too SURVIVED 
+    oracle: nothing
+a17_negation_ignored KILLED 
+    suite: 2: data_race_handle_replaced_from_a_loop_kept_on_neither_of_two_tests_race.c 1/1 -> 3/1; data_race_handle_replaced_from_a_loop_kept_on_neither_of_two_tests_race.c in a project 1/1 -> 3/1
+    unit: 2: testPastMergeFollowsTheConstantASideGives: the edge from not.entry to not leads to left; testBlockRunsOfLoopsLeftOnAFlagOrSeveralConditions: a loop on left on a bool runs its block 1 times / a loop on !(i >= 2) runs its block 2 times / a loop on !(i >= 2 || x) runs its block 2 times / the count of a loop on !(i >= 2 || x) ends its test / a loop on !(x || !(i < 2)) runs its block 2 times / the count of a loop on !(x || !(i < 2)) ends its 
+    oracle: cWAYS-1: FAIL f136: past  comes  and not ; cWAYS-2: FAIL f121: block  runs 1 times, bound 0
+a18_bool_compared_with_true KILLED 
+    unit: 1: testBlockRunsOfLoopsLeftOnAFlagOrSeveralConditions: a loop on kept on a bool runs its block 1 times / a loop on left on a bool runs its block 1 times
+    oracle: nothing
+a19_step_in_the_merge KILLED 
+    unit: 1: testBlockRunsOfLoopsLeftOnAFlagOrSeveralConditions: a loop on x && i < 2, raised where they merge runs its block an unknown number of times
+    oracle: nothing
+a20_flag_never_set KILLED 
+    suite: 4: data_race_handle_replaced_from_a_loop_left_on_a_flag_no_fp.c 0/1 -> 3/1; data_race_handle_replaced_from_a_loop_opening_a_scope_no_fp.c 0/1 -> 3/1; data_race_handle_replaced_from_a_loop_left_on_a_flag_no_fp.c in a project 0/1 -> 3/1; data_race_handle_replaced_from_a_loop_opening_a_scope_no_fp.c in a project 0/1 -> 3/1
+    unit: 1: testBlockRunsOfLoopsLeftOnAFlagOrSeveralConditions: a loop on left on a flag runs its block 1 times / the count of a loop on left on a flag ends its test / a loop on kept on a bool runs its block 1 times / the count of a loop on kept on a bool ends its test / a loop on left on a bool runs its block 1 times / the count of a loop on left on a bool ends
+    oracle: nothing
+a21_raise_beside_the_comparison_missed KILLED 
+    suite: 2: data_race_handle_replaced_from_a_loop_raising_its_count_in_its_condition_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_loop_raising_its_count_in_its_condition_race.c in a project 1/1 -> 0/1
+    unit: 1: testBlockRunsOfLoopsLeftOnAFlagOrSeveralConditions: a loop on x && i++ < 2 runs its block 2 times
+    oracle: nothing
+a22_merge_runs_as_the_test_stays KILLED 
+    unit: 1: testBlockRunsOfLoopsLeftOnAFlagOrSeveralConditions: a count that leaves by the merge does not bound it
+    oracle: cWAYS-1: FAIL f126: block  runs 1 times, bound 0; cWAYS-2: FAIL f116: block  runs 1 times, bound 0
+a23_raise_there_counted_again SURVIVED 
+    oracle: nothing
+a24_flag_not_followed KILLED 
+    suite: 4: data_race_handle_replaced_from_a_loop_left_on_a_flag_no_fp.c 0/1 -> 3/1; data_race_handle_replaced_from_a_loop_opening_a_scope_no_fp.c 0/1 -> 3/1; data_race_handle_replaced_from_a_loop_left_on_a_flag_no_fp.c in a project 0/1 -> 3/1; data_race_handle_replaced_from_a_loop_opening_a_scope_no_fp.c in a project 0/1 -> 3/1
+    unit: 1: testBlockRunsOfLoopsLeftOnAFlagOrSeveralConditions: a loop on left on a flag runs its block 1 times / the count of a loop on left on a flag ends its test / a loop on kept on a bool runs its block 1 times / the count of a loop on kept on a bool ends its test / a loop on left on a bool runs its block 1 times / the count of a loop on left on a bool ends
+    oracle: nothing
+a25_last_round_closes_the_merge BUILD FAILED addon/src/internal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-addon-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-addon-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/tmp/cta/addon/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+a26_flood_stops_at_merges BUILD FAILED addon/src/internal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-addon-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-addon-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/tmp/cta/addon/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+a27_flood_way_into_the_merge_open BUILD FAILED addon/src/internal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-addon-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-addon-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/tmp/cta/addon/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+a28_flood_way_out_of_the_merge_open BUILD FAILED addon/src/internal/analysis/cross_tu/program_symbol_index.hpp:4:
+In file included from /tmp/cta/build-addon-clang.src/src/internal/analysis/facts.hpp:5:
+/tmp/cta/build-addon-clang.src/src/internal/analysis/thread_completion_analysis.hpp:326:12: error: redefinition of 'OwnHandleRewrite'
+  326 |     struct OwnHandleRewrite
+      |            ^
+/tmp/cta/addon/src/internal/analysis/thread_completion_analysis.hpp:326:12: note: previous definition is here
+  326 |     struct OwnHandleRewrite
+      |            ^
+fatal error: too many errors emitted, stopping now [-ferror-limit=]
+20 errors generated.
+
+k17_slot_read_as_another_type KILLED 
+    unit: 2: testConstantInCallIsOfTheTypeRead: a part of the slot is not what was stored; testConstantInCallReadsAGlobalNothingWrites: the global part decides nothing
+    oracle: ir-2: FAIL g155: constantInCall gives another value than t12 has
+k18_slot_read_volatile KILLED 
+    unit: 1: testConstantInCallReadsAGlobalNothingWrites: the global volatile decides nothing
+    oracle: nothing
+c04_stored_type_unchecked KILLED 
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: a step writing one byte of the counter runs its block an unknown number of times, not 2
+    oracle: nothing
+c13_other_operation SURVIVED 
+    oracle: nothing
+c17_read_in_another_block KILLED 
+    unit: 1: testBlockRunsOfCyclesNestedOrBuiltByGoto: a test comparing a value read before the cycle bounds nothing
+    oracle: nothing
+c20_second_step KILLED 
+    unit: 1: testBlockRunsOfLoopsLoweredFromALocalCounter: a counter the body writes bounds nothing
+    oracle: c-1: FAIL f110: block  runs 10 times, bound 4; c-2: FAIL f135: block  runs 10 times, bound 2
+c22_test_never_raising_first KILLED 
+    suite: 10: data_race_handle_replaced_from_a_cycle_of_one_block_leaving_on_a_value_passed_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_cycle_of_one_block_raising_before_its_read_race.c 1/1 -> 3/1; data_race_handle_replaced_from_a_cycle_of_one_block_staying_on_one_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_goto_cycle_raising_its_counter_before_testing_it_race.c 1/1 -> 3/1; data_race_handle_replaced_from_a_loop_testing_its_raise_no_fp.c 0/1 -> 1/1; data_race_handle_replaced_from_a_cycle_of_one_block_leaving_on_a_value_passed_race.c in a project 3/1 -> 0/1
+    unit: 2: testBlockRunsOfLoopsLoweredFromALocalCounter: one block raising its counter from 0 before a test staying above 0 bounds nothing / one block raising its counter before the test reads it runs twice; testBlockRunsFollowACounterThroughItsConversions: the raise compared as stored runs its block 2 times, not 3
+    oracle: loops-1: FAIL f256: block body runs 1 times, bound 0; loops-2: FAIL f101: block body runs 1 times, bound 0
+c24_value_raised_unconverted KILLED 
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: an int raised from its low byte, never 257 runs its block an unknown number of times, not 2
+    oracle: loops-2: FAIL f107: block body runs 4 times, bound 3; loops-3: FAIL f213: block body runs 3 times, bound 2
+c25_value_stored_unconverted SURVIVED 
+    oracle: loops-1: FAIL f282: block body runs 1 times, bound 0; loops-3: FAIL f297: block body runs 1 times, bound 0
+b12_test_avoided_by_a_cycle_through_the_block KILLED 
+    suite: 2: data_race_handle_replaced_from_a_call_repeated_around_the_test_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_call_repeated_around_the_test_race.c in a project 3/1 -> 0/1
+    oracle: c-1: FAIL f27: block  runs 10 times, bound 3; cWAYS-2: FAIL f108: block  runs 10 times, bound 4
+b13_step_on_a_cycle_avoiding_the_test KILLED 
+    suite: 2: data_race_handle_replaced_from_a_step_repeated_between_two_tests_race.c 3/1 -> 1/1; data_race_handle_replaced_from_a_step_repeated_between_two_tests_race.c in a project 3/1 -> 1/1
+    oracle: nothing
+b14_step_off_some_way_back KILLED 
+    suite: 4: data_race_handle_replaced_from_a_goto_cycle_raising_its_counter_on_one_branch_race.c 3/1 -> 1/1; data_race_handle_replaced_from_a_loop_left_on_a_flag_set_late_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_goto_cycle_raising_its_counter_on_one_branch_race.c in a project 3/1 -> 1/1; data_race_handle_replaced_from_a_loop_left_on_a_flag_set_late_race.c in a project 3/1 -> 0/1
+    unit: 1: testBlockRunsOfLoopsLoweredFromALocalCounter: a way back to the test skipping the step bounds nothing
+    oracle: c-2: FAIL f169: block  runs 10 times, bound 2; cNARROW-3: FAIL f98: block  runs 10 times, bound 1
+b24_raised_entry_left_as_read SURVIVED 
+    oracle: loops-1: FAIL f195: block body runs 3 times, bound 2; loops-2: FAIL f107: block body runs 4 times, bound 3
+b25_test_step_left_as_read KILLED 
+    suite: 4: data_race_handle_replaced_from_a_cycle_of_one_block_raised_past_its_exit_race.c 3/1 -> 1/1; data_race_handle_replaced_from_a_do_while_loop_entered_again_race.c 3/1 -> 1/1; data_race_handle_replaced_from_a_cycle_of_one_block_raised_past_its_exit_race.c in a project 3/1 -> 1/1; data_race_handle_replaced_from_a_do_while_loop_entered_again_race.c in a project 3/1 -> 1/1
+    oracle: loops-1: FAIL f134: block body runs 10 times, bound 2; loops-2: FAIL f164: block body runs 10 times, bound 3
+{'KILLED': 33, 'SURVIVED': 7, 'BUILD FAILED': 4}
+exit=0
