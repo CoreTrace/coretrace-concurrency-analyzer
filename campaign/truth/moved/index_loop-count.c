@@ -1,0 +1,25 @@
+// Truth: 0
+#include <pthread.h>
+#include <stddef.h>
+#include <stdlib.h>
+struct Task { int count; char text[8]; pthread_t thread; struct Task* next; };
+static pthread_mutex_t guard = PTHREAD_MUTEX_INITIALIZER;
+static int shared;
+static pthread_t spare;
+static void* idle(void* argument) { return argument; }
+static struct Task tasks[3];
+static void* work(void* argument)
+{
+    struct Task* mine = argument;
+    mine->count += 1;
+    pthread_mutex_lock(&guard);
+    shared += 1;
+    pthread_mutex_unlock(&guard);
+    return NULL;
+}
+int main(void)
+{
+    for (int i = 0; i < 3; ++i) pthread_create(&tasks[i].thread, NULL, work, &tasks[i]);
+    for (int i = 0; i < 3; ++i) pthread_join(tasks[i].thread, NULL);
+    return shared;
+}
