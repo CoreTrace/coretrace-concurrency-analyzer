@@ -130,6 +130,25 @@ namespace ctrace::concurrency::internal::analysis
         /// the call writes nothing through it and keeps nothing of it, as a join of a handle by
         /// value does not.
         [[nodiscard]] bool comparesThreadIdentifiers(const llvm::CallBase& call) const;
+        /// True when operand `operand` is handed to the runtime alone: a thread identifier by
+        /// value, or what threads wait on, a lock, a condition, a barrier or a semaphore, whose
+        /// bytes the runtime alone changes and whose address no call gives back.
+        [[nodiscard]] bool usedByRuntimeOnly(const llvm::CallBase& call, unsigned operand) const;
+        /// True when `function`, which the unit only declares, is a function of the C or POSIX
+        /// library listed here, by its name and how many parameters it takes: a program may give
+        /// one of its own the name. It keeps no pointer it is handed and writes, of the program's
+        /// memory, only where one leads: through none it finds there, as recvmsg does, but the
+        /// buffer getline grows.
+        [[nodiscard]] static bool isListedLibraryFunction(const llvm::Function& function);
+        /// True for a call of the C++ library working on a `std::string` it is handed, defined in
+        /// the unit or not: it keeps no pointer, and copies none out of the string but the one it
+        /// may return, into the string.
+        [[nodiscard]] bool worksOnString(const llvm::CallBase& call) const;
+        /// True when the call does not keep the pointer it is handed as operand `operand`, which
+        /// it may give back as its result: one `usedByRuntimeOnly`, any other operand of a call
+        /// working on what threads wait on or on a string, or what an `isListedLibraryFunction`
+        /// reads or fills while it runs.
+        [[nodiscard]] bool keepsNoPointer(const llvm::CallBase& call, unsigned operand) const;
         /// True when the call hands child termination to the system, which reaps the children
         /// itself. A program that does this leaves no zombie behind and owes no wait.
         [[nodiscard]] bool ignoresChildTermination(const llvm::CallBase& call) const;

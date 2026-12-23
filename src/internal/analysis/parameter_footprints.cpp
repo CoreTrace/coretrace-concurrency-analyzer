@@ -5,6 +5,7 @@
 #include "ir_utils.hpp"
 #include "synchronization_effects.hpp"
 
+#include <llvm/ADT/STLExtras.h>
 #include <llvm/IR/DataLayout.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/InstrTypes.h>
@@ -15,6 +16,7 @@
 #include <algorithm>
 #include <deque>
 #include <optional>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -200,10 +202,13 @@ namespace ctrace::concurrency::internal::analysis
             }
 
             /// A function without a body, or one called through a pointer, may keep the address it
-            /// is handed for anything to write through, unless the call says it does not.
-            void handToUnknown(const llvm::CallBase& call, unsigned argumentNumber)
+            /// is handed for anything to write through, unless the call says it does not or the
+            /// function is known not to.
+            void handToUnknown(const llvm::CallBase& call, unsigned argumentNumber,
+                               const ConcurrencySymbolClassifier& classifier)
             {
-                if (!call.doesNotCapture(argumentNumber))
+                if (!call.doesNotCapture(argumentNumber) &&
+                    !classifier.keepsNoPointer(call, argumentNumber))
                     footprint_.handedOn = true;
             }
 
@@ -568,8 +573,9 @@ namespace ctrace::concurrency::internal::analysis
     }
 
     ParameterFootprints::ParameterFootprints(const ConcurrencySymbolClassifier& classifier,
-                                             const llvm::DataLayout& layout)
-        : classifier_(classifier), layout_(layout)
+                                             const llvm::DataLayout& layout,
+                                             std::function<bool(const llvm::StoreInst&)> leftOut)
+        : classifier_(classifier), layout_(layout), leftOut_(std::move(leftOut))
     {
     }
 
@@ -645,6 +651,8 @@ namespace ctrace::concurrency::internal::analysis
             {
                 if (store->getPointerOperand() == &value)
                 {
+                    if (leftOut_ && leftOut_(*store))
+                        continue;
                     builder.touchOwnAccess(
                         value, reach, AccessKind::Write,
                         storeSizeOf(layout_, store->getValueOperand()->getType()),
@@ -718,13 +726,17 @@ namespace ctrace::concurrency::internal::analysis
                 // object when the object holds its thread, and taking, trying or releasing a lock
                 // writes the lock's bytes; no access of the function's own shows either write. The
                 // attributes a thread is started with are only read, and reach no thread; a handle
-                // joined or detached by value names a thread, and nothing of the object.
+                // joined or detached by value names a thread, and nothing of the object. A guard
+                // takes the locks it is handed after itself, and gives their address to no one.
                 if (const CallKind kind = classifier_.classify(*call); kind != CallKind::Unknown)
                 {
+                    const bool guards = kind == CallKind::StdLockGuardCtor ||
+                                        kind == CallKind::StdLockGuardDeferredCtor;
                     if (writesThreadHandle(kind) && argumentNumber == 0)
                         builder.touchThreadHandle(value, reach);
-                    else if (plainLockEffect(kind).has_value() &&
-                             argumentNumber == kLockOperandIndex)
+                    else if ((plainLockEffect(kind).has_value() &&
+                              argumentNumber == kLockOperandIndex) ||
+                             (guards && argumentNumber > 0))
                         builder.touchLock(value, reach);
                     else if (!isThreadAttributes(kind, argumentNumber) &&
                              !isThreadHandleValue(kind, argumentNumber))
@@ -735,8 +747,19 @@ namespace ctrace::concurrency::internal::analysis
                 // nothing of the object.
                 if (classifier_.comparesThreadIdentifiers(*call))
                     continue;
-
                 const llvm::Function* callee = classifier_.directCallee(*call);
+                // The runtime alone changes a condition or a semaphore in use, as it does a lock.
+                // Making or destroying one stays an effect of the function on the object.
+                static constexpr std::string_view kMakingOrDestroying[] = {
+                    "_init", "_destroy", "C1Ev", "C2Ev", "D1Ev", "D2Ev"};
+                if (callee != nullptr && classifier_.usedByRuntimeOnly(*call, argumentNumber) &&
+                    llvm::none_of(kMakingOrDestroying, [&](std::string_view ending)
+                                  { return callee->getName().ends_with(ending); }))
+                {
+                    builder.touchLock(value, reach);
+                    continue;
+                }
+
                 if (callee != nullptr && !callee->isDeclaration() &&
                     argumentNumber < callee->arg_size())
                 {
@@ -755,7 +778,7 @@ namespace ctrace::concurrency::internal::analysis
                                                             ? AccessKind::Read
                                                             : AccessKind::Write);
                     }
-                    builder.handToUnknown(*call, argumentNumber);
+                    builder.handToUnknown(*call, argumentNumber, classifier_);
                 }
 
                 // A pointer returned by a call handed the object may lead anywhere it does.

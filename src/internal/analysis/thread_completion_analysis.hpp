@@ -6,7 +6,9 @@
 #include <llvm/ADT/STLFunctionalExtras.h>
 
 #include <cstdint>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -269,20 +271,24 @@ namespace ctrace::concurrency::internal::analysis
         bool byUnknownCode = false;
     };
 
-    /// What a function writes by other ways than the pointers it is handed, for the units that
-    /// call it without its body: the globals it writes, by program symbol; the functions it calls
-    /// or starts a thread on that may write further, by program symbol; and whether it may write
-    /// anything else, through a pointer read from memory or by code no call names (#241).
+    /// What a function writes, for the units that call it without its body. By other ways than the
+    /// pointers it is handed: the globals it writes, by program symbol, with the bytes written in
+    /// each, from the first to past the last, or anywhere in it when none are given; the functions
+    /// it calls or starts a thread on that may write further, by program symbol; and whether it may
+    /// write anything else, through a pointer read from memory or by code no call names. Past each
+    /// pointer it is handed, by parameter: the bytes it writes, from that pointer; past one not
+    /// given, it may write anywhere, or hand it on (#241).
     struct WritesAside
     {
-        std::unordered_set<std::string> globals;
+        using Bytes = std::optional<std::pair<std::int64_t, std::int64_t>>;
+        std::set<std::pair<std::string, Bytes>> globals;
         std::unordered_set<std::string> calls;
         bool anywhere = false;
+        std::map<unsigned, std::set<std::pair<std::int64_t, std::int64_t>>> past;
     };
 
-    /// What `function` itself writes by other ways than the pointers its parameters reach,
-    /// outside its locals and the objects it allocates, and the functions it calls or starts a
-    /// thread on that are not the library's (#241).
+    /// What `function` itself writes, outside its locals and the objects it allocates, and the
+    /// functions it calls or starts a thread on that are not the library's (#241).
     [[nodiscard]] WritesAside ownWritesAside(const llvm::Function& function,
                                              ParameterFootprints& footprints);
 
@@ -392,6 +398,8 @@ namespace ctrace::concurrency::internal::analysis
     {
         const llvm::CallBase* call = nullptr;
         bool startsThread = false;
+        /// Or the registration of a destructor, run on the second operand once the program exits.
+        bool destroysAtExit = false;
     };
 
     /// The calls that may run a function. Nothing when some may not show.
@@ -403,6 +411,10 @@ namespace ctrace::concurrency::internal::analysis
     /// unit, or a pointer to it, may call it with anything.
     [[nodiscard]] std::optional<std::vector<CallInto>>
     callsIntoLocal(const llvm::Function& function, const ConcurrencySymbolClassifier& classifier);
+
+    /// The same of the calls this unit makes, whether or not another one may call `function` too.
+    [[nodiscard]] std::optional<std::vector<CallInto>>
+    callsHere(const llvm::Function& function, const ConcurrencySymbolClassifier& classifier);
 
     /// The rooted places `pointer`, `offset` bytes further, may lie at: followed through the
     /// constant offsets and the locals unoptimized code keeps pointers in, a parameter up to what
