@@ -1531,6 +1531,24 @@ namespace
         return ok;
     }
 
+    /// A global main.c only reads bounds the loop running run, and another unit raises it to three
+    /// before main: its first value, one, bounds nothing. run runs three times: its read of shared
+    /// races with a writer, and the writers race on the handle they write and on shared. idle,
+    /// never joined, is reported (#267).
+    bool testALoopBoundAnotherUnitWritesKeepsNoFirstValue()
+    {
+        const std::string_view fixture = "cross-tu-loop-bound-another-unit-writes";
+        const std::optional<DiagnosticReport> report =
+            analyzeProject(fixture, {"main.c", "limit.c"});
+        if (!assertTrue(report.has_value(), "the units of " + std::string(fixture) + " compile"))
+            return false;
+        return assertTrue(report->diagnostics.size() == 4 && countMissingJoins(*report) == 1 &&
+                              racesOn(*report, "shared") ==
+                                  std::vector<std::string>{"main.c:run:47 ~ main.c:writer:35",
+                                                           "main.c:writer:35 ~ main.c:writer:35"},
+                          "run three times, run's writers race with it and with each other");
+    }
+
     /// Whether a helper calling a pointer-to-member joins its thread depends on the member each
     /// caller hands it: that conclusion stays in the helper's unit, and a caller of another unit
     /// handing it detach still races.
@@ -2416,6 +2434,7 @@ int main()
     ok = testInlineHelperHandedOneObjectByTheOtherUnitOutlivesItsJoin() && ok;
     ok = testFunctionAnotherUnitsInitialThreadCallsRunsOnThatThread() && ok;
     ok = testRunsOfAFunctionNoOtherUnitNamesAreThoseOfItsCalls() && ok;
+    ok = testALoopBoundAnotherUnitWritesKeepsNoFirstValue() && ok;
     ok = testRunsThroughAHelperAreThoseOfEveryUnitCallingIt() && ok;
     ok = testThreadingUnitAloneCannotSeeTheHelperJoin() && ok;
     ok = testMemberPointerHelperOfAnotherUnitIsNoJoin() && ok;

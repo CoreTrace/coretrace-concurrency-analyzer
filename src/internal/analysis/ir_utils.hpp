@@ -268,7 +268,8 @@ namespace ctrace::concurrency::internal::analysis
 
     /// The runs a block makes at most in one run of its function, and the tests of the cycles
     /// repeating it, each with its cycle: once the block has made all its runs, none of those
-    /// tests stays in its cycle any more.
+    /// tests stays in its cycle any more: it only goes where the edge taken leads out of the
+    /// cycle, past a merge if need be (`pastMerge`).
     struct BlockRuns
     {
         unsigned runs = 1;
@@ -304,12 +305,19 @@ namespace ctrace::concurrency::internal::analysis
     invariantCondition(const llvm::BranchInst& branch, const llvm::DominatorTree& dominators,
                        const llvm::CycleInfo& cycles);
 
-    /// The constant `value`, in the function `call` runs, stands for in that call, when what
-    /// the call passes alone decides it: a constant, a parameter the call gives a constant of its
-    /// type, unless `byval` makes it the address of a copy, a local slot stored once, by a store
-    /// dominating the load, read back whole, and the casts and comparisons of those, folded as the
-    /// program computes them. Null otherwise, and for an undefined value, which each use may see
-    /// differently. No parameter is decided when `call` is null, for a run whose call is not known.
+    /// Where the edge from `from` to `next` leads: past a block that only merges what the sides of
+    /// an `&&` or an `||` give and branches on it, negated or not, as -O0 lowers a loop's
+    /// condition, when `from` gives it a constant; `next` otherwise.
+    [[nodiscard]] const llvm::BasicBlock* pastMerge(const llvm::BasicBlock& from,
+                                                    const llvm::BasicBlock& next);
+
+    /// The constant `value`, in the function `call` runs, stands for in that call, when what the
+    /// call passes alone decides it: a constant, a parameter the call gives a constant of its type,
+    /// unless `byval` makes it the address of a copy, a local slot stored once, by a store
+    /// dominating the load, or a `const` or a `static` nothing writes nor takes the address of,
+    /// each read whole, and the casts and comparisons of those, folded as the program computes
+    /// them. Null otherwise, and for an undefined value, which each use may see differently. No
+    /// parameter is decided when `call` is null, for a run whose call is not known.
     [[nodiscard]] const llvm::Constant* constantInCall(const llvm::Value& value,
                                                        const llvm::CallBase* call,
                                                        const llvm::DominatorTree& dominators,
@@ -320,14 +328,15 @@ namespace ctrace::concurrency::internal::analysis
     /// it. In a cycle, a loop or one of several entries, the stays of a test every cycle through
     /// the block passes, the block making one run more when an entry reaches it before that test.
     /// As -O0 lowers a counted loop, the test leaves on a comparison of a local counter, which it
-    /// reads or raises itself, with a value the run fixes; the counter is stored constants outside
-    /// the cycle, one of them in a block dominating its entries, and in one block of the cycle its
-    /// sum with a positive constant, read in that block, integer conversions standing anywhere
-    /// between; nothing else writes it nor takes its address. A way out early takes runs away, none
-    /// adds one. A cycle nested in another counts its enterings and the stores of its counter's
-    /// constants by the runs of the blocks making them. Nothing otherwise, or past a few dozen
-    /// stays. Where the function calls one that returns twice, as `setjmp` does, the runs are those
-    /// made between two returns of it: coming back there is on no edge.
+    /// reads or raises itself, with a value the run fixes, negated or not, alone or beside other
+    /// conditions, as in `i < n && x` or `x && i < n`. The counter is stored constants outside the
+    /// cycle, one of them in a block dominating its entries, and in one block of the cycle its sum
+    /// with a positive constant, read in that block, integer conversions standing anywhere between,
+    /// or, for a flag, a constant again; nothing else writes it nor takes its address. A way out
+    /// early takes runs away, none adds one. A cycle nested in another counts its enterings and the
+    /// stores of its counter's constants by the runs of the blocks making them. Nothing otherwise,
+    /// or past a few dozen stays. Where the function calls one that returns twice, as `setjmp`
+    /// does, the runs are those made between two returns of it: coming back there is on no edge.
     ///
     /// A branch on an `invariantCondition` goes one way throughout a run, unless the function calls
     /// one that returns twice: each branch then goes either way. When `calls` lists every call that

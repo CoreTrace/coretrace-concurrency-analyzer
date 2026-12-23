@@ -22,6 +22,7 @@
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Operator.h>
+#include <llvm/IR/PatternMatch.h>
 #include <llvm/IR/Value.h>
 #include <llvm/ADT/DenseMap.h>
 #include <llvm/ADT/MapVector.h>
@@ -1674,6 +1675,26 @@ namespace ctrace::concurrency::internal::analysis
             return only;
         }
 
+        /// Whether `global` holds its first value throughout the program: a `const`, or a `static`
+        /// nothing but reads names.
+        bool keepsFirstValue(const llvm::GlobalVariable& global)
+        {
+            return global.hasDefinitiveInitializer() &&
+                   (global.isConstant() ||
+                    (global.hasLocalLinkage() &&
+                     llvm::all_of(global.users(), llvm::IsaPred<llvm::LoadInst>)));
+        }
+
+        /// `condition` without the negations it is under, each turning `holds` around.
+        const llvm::Value* unnegated(const llvm::Value* condition, bool& holds)
+        {
+            using namespace llvm::PatternMatch;
+            for (const llvm::Value* negated = nullptr; match(condition, m_Not(m_Value(negated)));
+                 condition = negated)
+                holds = !holds;
+            return condition;
+        }
+
         /// Adds `cast` below the conversions of `operand`, as one with those above it that a single
         /// conversion replaces: a value widened then narrowed back goes through none.
         void convert(InvariantOperand& operand, const llvm::CastInst& cast)
@@ -1759,6 +1780,26 @@ namespace ctrace::concurrency::internal::analysis
         return InvariantCondition{compare->getPredicate(), std::move(*lhs), std::move(*rhs)};
     }
 
+    const llvm::BasicBlock* pastMerge(const llvm::BasicBlock& from, const llvm::BasicBlock& next)
+    {
+        const auto* branch = llvm::dyn_cast<llvm::BranchInst>(next.getTerminator());
+        if (branch == nullptr || !branch->isConditional())
+            return &next;
+        bool holds = true;
+        const auto* merged =
+            llvm::dyn_cast<llvm::PHINode>(unnegated(branch->getCondition(), holds));
+        const auto onlyMerges = [&](const llvm::Instruction& each)
+        {
+            return llvm::isa<llvm::PHINode>(each) || &each == branch ||
+                   match(&each, llvm::PatternMatch::m_Not(llvm::PatternMatch::m_Value()));
+        };
+        if (merged == nullptr || merged->getParent() != &next || !llvm::all_of(next, onlyMerges))
+            return &next;
+        const auto* given =
+            llvm::dyn_cast<llvm::ConstantInt>(merged->getIncomingValueForBlock(&from));
+        return given == nullptr ? &next : branch->getSuccessor(given->isOne() == holds ? 0 : 1);
+    }
+
     const llvm::Constant* constantInCall(const llvm::Value& value, const llvm::CallBase* call,
                                          const llvm::DominatorTree& dominators,
                                          const llvm::DataLayout& layout, unsigned depth)
@@ -1781,11 +1822,17 @@ namespace ctrace::concurrency::internal::analysis
         }
         if (const auto* load = llvm::dyn_cast<llvm::LoadInst>(&value))
         {
-            const llvm::StoreInst* only =
-                load->isSimple() ? soleStoreBefore(*load, dominators) : nullptr;
-            if (only == nullptr || only->getValueOperand()->getType() != load->getType())
+            if (!load->isSimple())
                 return nullptr;
-            return constantInCall(*only->getValueOperand(), call, dominators, layout, depth + 1);
+            const llvm::Value* read = nullptr;
+            if (const auto* global =
+                    llvm::dyn_cast<llvm::GlobalVariable>(load->getPointerOperand()))
+                read = keepsFirstValue(*global) ? global->getInitializer() : nullptr;
+            else if (const llvm::StoreInst* only = soleStoreBefore(*load, dominators))
+                read = only->getValueOperand();
+            return read != nullptr && read->getType() == load->getType()
+                       ? constantInCall(*read, call, dominators, layout, depth + 1)
+                       : nullptr;
         }
         if (const auto* cast = llvm::dyn_cast<llvm::CastInst>(&value))
         {
@@ -1848,6 +1895,24 @@ namespace ctrace::concurrency::internal::analysis
             }
         };
 
+        /// Where the ways of `run` go from `block` within `cycle`, looking for `to` and passing
+        /// `avoid` nowhere: past a merge it decides, where nothing runs, but for `to`.
+        llvm::SmallVector<const llvm::BasicBlock*, 2>
+        waysWithin(const llvm::BasicBlock* block, const llvm::BasicBlock* to,
+                   const llvm::Cycle& cycle, const llvm::BasicBlock* avoid, const RunCase& run)
+        {
+            llvm::SmallVector<const llvm::BasicBlock*, 2> ways;
+            for (const llvm::BasicBlock* next : llvm::successors(block))
+            {
+                if (next == avoid || !cycle.contains(next) || !run.takes(block, next))
+                    continue;
+                const llvm::BasicBlock* past = next == to ? next : pastMerge(*block, *next);
+                if (past != avoid && cycle.contains(past))
+                    ways.push_back(past);
+            }
+            return ways;
+        }
+
         /// Whether a way of `run` from `from` reaches `to` within `cycle`, passing `avoid`
         /// nowhere.
         bool reachesWithin(const llvm::BasicBlock* from, const llvm::BasicBlock* to,
@@ -1862,9 +1927,8 @@ namespace ctrace::concurrency::internal::analysis
                 pending.pop_back();
                 if (block == to)
                     return true;
-                for (const llvm::BasicBlock* next : llvm::successors(block))
-                    if (next != avoid && cycle.contains(next) && run.takes(block, next) &&
-                        seen.insert(next).second)
+                for (const llvm::BasicBlock* next : waysWithin(block, to, cycle, avoid, run))
+                    if (seen.insert(next).second)
                         pending.push_back(next);
             }
             return false;
@@ -1875,13 +1939,9 @@ namespace ctrace::concurrency::internal::analysis
         bool onCycleAvoiding(const llvm::BasicBlock& block, const llvm::BasicBlock* test,
                              const llvm::Cycle& cycle, const RunCase& run)
         {
-            return llvm::any_of(llvm::successors(&block),
+            return llvm::any_of(waysWithin(&block, &block, cycle, test, run),
                                 [&](const llvm::BasicBlock* next)
-                                {
-                                    return next != test && cycle.contains(next) &&
-                                           run.takes(&block, next) &&
-                                           reachesWithin(next, &block, cycle, test, run);
-                                });
+                                { return reachesWithin(next, &block, cycle, test, run); });
         }
 
         /// The entries of `cycle` a way of `run` from outside it enters by.
@@ -1921,16 +1981,21 @@ namespace ctrace::concurrency::internal::analysis
         /// the blocks `inside` tells, as -O0 lowers a counted loop: a local the test reads or
         /// raises itself, stored constants outside those blocks, one of them in a block dominating
         /// `entries`, where they are entered, and in one block among them its sum with a positive
-        /// constant, read in that block; nothing else writes it nor takes its address. The value
-        /// compared, the one raised and the sum stored may each be an integer conversion.
+        /// constant, read in that block, or, for a flag, a constant again; nothing else writes it
+        /// nor takes its address. The value compared, the one raised and the sum stored may each be
+        /// an integer conversion. A `test` merging the sides of `x && i < n` stays only when the
+        /// comparison holds, made in the block before it, which goes nowhere else.
         struct CountedTest
         {
             const llvm::Value* compared = nullptr;
             llvm::CmpInst::Predicate predicate = llvm::CmpInst::BAD_ICMP_PREDICATE;
             llvm::APInt bound;
             bool staysWhenTrue = false;
-            /// The read of the counter compared; null when the test compares the sum it stores.
+            /// The block making the comparison: the test, or the one before a merge.
+            const llvm::BasicBlock* comparing = nullptr;
+            /// The read of the counter compared; null when it compares the sum it stores.
             const llvm::LoadInst* read = nullptr;
+            /// The sum the step stores; null when it stores a constant.
             const llvm::BinaryOperator* sum = nullptr;
             const llvm::StoreInst* step = nullptr;
             /// The stores of the counter's constants, outside the blocks.
@@ -1948,21 +2013,48 @@ namespace ctrace::concurrency::internal::analysis
                 return std::nullopt;
             CountedTest counted;
             // Which way the test goes to stay.
-            counted.staysWhenTrue = inside(branch->getSuccessor(0));
-            if (counted.staysWhenTrue == inside(branch->getSuccessor(1)))
+            counted.staysWhenTrue = inside(pastMerge(test, *branch->getSuccessor(0)));
+            if (counted.staysWhenTrue == inside(pastMerge(test, *branch->getSuccessor(1))))
                 return std::nullopt;
-            const auto* compare = llvm::dyn_cast<llvm::ICmpInst>(branch->getCondition());
-            if (compare == nullptr)
-                return std::nullopt;
-            // The bound stands on either side.
-            counted.compared = compare->getOperand(0);
-            counted.predicate = compare->getPredicate();
-            std::optional<llvm::APInt> bound = run.valueOf(*compare->getOperand(1));
-            if (!bound.has_value())
+            // `!done` holds when `done` does not.
+            const llvm::Value* condition = unnegated(branch->getCondition(), counted.staysWhenTrue);
+            counted.comparing = &test;
+            if (const auto* merged = llvm::dyn_cast<llvm::PHINode>(condition);
+                merged != nullptr && merged->getParent() == &test)
             {
-                counted.compared = compare->getOperand(1);
-                counted.predicate = compare->getSwappedPredicate();
-                bound = run.valueOf(*compare->getOperand(0));
+                // Every side but one leaves.
+                condition = nullptr;
+                for (const llvm::BasicBlock* side : merged->blocks())
+                {
+                    const llvm::Value* given = merged->getIncomingValueForBlock(side);
+                    if (const auto* fixed = llvm::dyn_cast<llvm::ConstantInt>(given);
+                        fixed != nullptr && fixed->isZero() == counted.staysWhenTrue)
+                        continue;
+                    if (condition != nullptr || side->getSingleSuccessor() != &test)
+                        return std::nullopt;
+                    condition = given;
+                    counted.comparing = side;
+                }
+                if (condition == nullptr)
+                    return std::nullopt;
+                condition = unnegated(condition, counted.staysWhenTrue);
+            }
+            // A `bool` tested as it is, is compared with false.
+            counted.compared = condition;
+            counted.predicate = llvm::CmpInst::ICMP_NE;
+            std::optional<llvm::APInt> bound = llvm::APInt(1, 0);
+            if (const auto* compare = llvm::dyn_cast<llvm::ICmpInst>(condition))
+            {
+                // The bound stands on either side.
+                counted.compared = compare->getOperand(0);
+                counted.predicate = compare->getPredicate();
+                bound = run.valueOf(*compare->getOperand(1));
+                if (!bound.has_value())
+                {
+                    counted.compared = compare->getOperand(1);
+                    counted.predicate = compare->getSwappedPredicate();
+                    bound = run.valueOf(*compare->getOperand(0));
+                }
             }
             // `++i < n` compares the sum it stores, not a read of it.
             const llvm::Value* compared = unconverted(counted.compared);
@@ -1973,7 +2065,7 @@ namespace ctrace::concurrency::internal::analysis
                                       ? llvm::dyn_cast<llvm::AllocaInst>(read->getPointerOperand())
                                       : nullptr;
             if (counter == nullptr || !bound.has_value() || !read->isSimple() ||
-                read->getParent() != &test)
+                read->getParent() != counted.comparing)
                 return std::nullopt;
             counted.bound = *bound;
             counted.read = comparedSum == nullptr ? read : nullptr;
@@ -1997,11 +2089,15 @@ namespace ctrace::concurrency::internal::analysis
                     counted.resets.push_back(store);
                     continue;
                 }
+                if (counted.step != nullptr || store->getValueOperand()->getType() != countedType ||
+                    (store->getParent() == &test && counted.comparing != &test))
+                    return std::nullopt;
+                counted.step = store;
+                if (llvm::isa<llvm::ConstantInt>(store->getValueOperand()))
+                    continue;
                 const auto* sum =
                     llvm::dyn_cast<llvm::BinaryOperator>(unconverted(store->getValueOperand()));
-                if (counted.step != nullptr || sum == nullptr ||
-                    sum->getOpcode() != llvm::Instruction::Add ||
-                    store->getValueOperand()->getType() != countedType)
+                if (sum == nullptr || sum->getOpcode() != llvm::Instruction::Add)
                     return std::nullopt;
                 // Read in the store's block, the value raised is the counter's at each store: no
                 // write of the counter comes between, the store being its only one in the blocks.
@@ -2013,7 +2109,6 @@ namespace ctrace::concurrency::internal::analysis
                     previous->getParent() != store->getParent() || raise == nullptr ||
                     !raise->getValue().isStrictlyPositive())
                     return std::nullopt;
-                counted.step = store;
                 counted.sum = sum;
             }
             if (!set || counted.step == nullptr ||
@@ -2029,8 +2124,6 @@ namespace ctrace::concurrency::internal::analysis
         std::optional<unsigned> staysFrom(const CountedTest& counted, unsigned raisedBefore)
         {
             constexpr unsigned kMaxCountedRounds = 64;
-            const llvm::APInt& raise =
-                llvm::cast<llvm::ConstantInt>(counted.sum->getOperand(1))->getValue();
             unsigned most = 0;
             for (const llvm::StoreInst* reset : counted.resets)
             {
@@ -2039,8 +2132,15 @@ namespace ctrace::concurrency::internal::analysis
                 llvm::APInt sum = value;
                 const auto raiseOnce = [&]
                 {
-                    sum = converted(*counted.sum->getOperand(0), value) + raise;
-                    value = converted(*counted.step->getValueOperand(), sum);
+                    const llvm::Value& stored = *counted.step->getValueOperand();
+                    if (counted.sum == nullptr)
+                    {
+                        value = llvm::cast<llvm::ConstantInt>(stored).getValue();
+                        return;
+                    }
+                    sum = converted(*counted.sum->getOperand(0), value) +
+                          llvm::cast<llvm::ConstantInt>(counted.sum->getOperand(1))->getValue();
+                    value = converted(stored, sum);
                 };
                 for (unsigned raised = 0; raised < raisedBefore; ++raised)
                     raiseOnce();
@@ -2061,10 +2161,10 @@ namespace ctrace::concurrency::internal::analysis
         /// The runs a block makes at most each time `cycle`, the innermost cycle holding it, is
         /// entered, with the test bounding them and the stores of the counter's constants.
         /// `leftAsRead`, the counter rises only past a stay: it never passes the first value the
-        /// test leaves on, so an entering stays no more than past the constant last stored, and
-        /// one through the test leaves the counter with that value. `stays` bounds the stays past
-        /// each constant stored, and `first` tells whether the block may run before the first
-        /// test of an entering.
+        /// comparison leaves on, so an entering stays no more than past the constant last stored,
+        /// and one left through the test has raised the counter since its last stay. `stays` bounds
+        /// the stays past each constant stored, and `first` tells whether the block may run before
+        /// the first test of an entering.
         struct Repeat
         {
             unsigned runs = 0;
@@ -2089,7 +2189,10 @@ namespace ctrace::concurrency::internal::analysis
             std::optional<Repeat> fewest;
             for (const llvm::BasicBlock* test : cycle.blocks())
             {
-                if (onCycleAvoiding(block, test, cycle, run))
+                // The block where the test's `&&` merges runs once more, as the test leaves.
+                const bool merging = llvm::is_contained(llvm::successors(test), &block) &&
+                                     pastMerge(*test, block) != &block;
+                if (merging || onCycleAvoiding(block, test, cycle, run))
                     continue;
                 const std::optional<CountedTest> counted = countedTest(
                     *test, [&](const llvm::BasicBlock* inner) { return cycle.contains(inner); },
@@ -2097,22 +2200,16 @@ namespace ctrace::concurrency::internal::analysis
                 if (!counted.has_value())
                     continue;
                 const llvm::BasicBlock* step = counted->step->getParent();
-                // The counter rises in the test, before or past its read, or once on every way
-                // from the test back to it.
+                // The counter rises where the comparison is made, before or past its read, or once
+                // on every way from the test back to it.
+                const bool raisedThere = step == counted->comparing;
                 const unsigned raisedInTest =
-                    step == test &&
+                    raisedThere &&
                             (counted->read == nullptr || counted->step->comesBefore(counted->read))
                         ? 1U
                         : 0U;
-                if (step != test && (onCycleAvoiding(*step, test, cycle, run) ||
-                                     llvm::any_of(llvm::successors(test),
-                                                  [&](const llvm::BasicBlock* next)
-                                                  {
-                                                      return next != step && cycle.contains(next) &&
-                                                             run.takes(test, next) &&
-                                                             reachesWithin(next, test, cycle, step,
-                                                                           run);
-                                                  })))
+                if (!raisedThere && (onCycleAvoiding(*step, test, cycle, run) ||
+                                     onCycleAvoiding(*test, step, cycle, run)))
                     continue;
                 std::optional<unsigned> most = 0;
                 bool raisedFirst = false;
@@ -2121,9 +2218,9 @@ namespace ctrace::concurrency::internal::analysis
                 {
                     const bool atTest = entry == test;
                     const bool raised =
-                        !atTest && step != test && reachesWithin(entry, step, cycle, test, run);
+                        !atTest && !raisedThere && reachesWithin(entry, step, cycle, test, run);
                     const bool unraised =
-                        atTest || step == test ||
+                        atTest || raisedThere ||
                         (entry != step && reachesWithin(entry, test, cycle, step, run));
                     const bool first = &block == test ||
                                        (!atTest && reachesWithin(entry, &block, cycle, test, run));
@@ -2141,7 +2238,7 @@ namespace ctrace::concurrency::internal::analysis
                     consider(unraised, raisedInTest);
                     consider(raised, 1);
                 }
-                const bool leftAsRead = step != test && !raisedFirst;
+                const bool leftAsRead = !raisedThere && !raisedFirst;
                 const std::optional<unsigned> stays =
                     leftAsRead ? staysFrom(*counted, 0) : std::optional(0U);
                 if (most.has_value() && stays.has_value() &&
@@ -2202,9 +2299,9 @@ namespace ctrace::concurrency::internal::analysis
             // constants, each entering follows such a store: the runs of an entering, times theirs.
             // When the counter rises only past a stay, an entering after none stays no more than
             // past the last: the runs of an entering, times the blocks entering it. When besides
-            // no way out comes back in with none stored but through the test, which leaves on a
-            // value that stays no more, a value stays once past each store: the stays past each
-            // store, times the stores, and a first run per entering, times those blocks. A way out
+            // no way out comes back in with none stored but through the test, the counter raised
+            // since its last stay, a value stays once past each store: the stays past each store,
+            // times the stores, and a first run per entering, times those blocks. A way out
             // elsewhere, as a `break` takes, may leave a value that stays again. The fewest is
             // kept, and the tests of the blocks it counts end too once the block made all its runs.
             const llvm::Cycle* top = cycle->getParentCycle();
