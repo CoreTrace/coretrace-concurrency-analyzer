@@ -1,0 +1,142 @@
+2 programs written to /tmp/cta/twins/concurrency/atomic-ordering
+5 programs written to /tmp/cta/twins/concurrency/condition-variable
+807 programs written to /tmp/cta/twins/concurrency/data-race
+110 programs written to /tmp/cta/twins/concurrency/deadlock
+1 programs written to /tmp/cta/twins/concurrency/memory-barrier
+65 programs written to /tmp/cta/twins/concurrency/missing-join
+4 programs written to /tmp/cta/twins/concurrency/once-init
+5 programs written to /tmp/cta/twins/concurrency/process
+4 programs written to /tmp/cta/twins/concurrency/signal
+6 programs written to /tmp/cta/twins/concurrency/signal-handler
+24 programs written to /tmp/cta/twins/concurrency/thread-escape
+9 programs written to /tmp/cta/twins/concurrency/thread-local
+12 programs written to /tmp/cta/twins/concurrency/use-after-free
+publish_fences_no_fp.c                                                                        0 -> 1  +DataRace:17  --
+publish_relaxed_load.c                                                                        1 -> 0  +-  -WeakPubl:25
+data_race_callee_exit_path_helper_joining_other_handle_overwriting_handle_race.c              3 -> 3  +DataRace:22  -DataRace:45
+data_race_callee_exit_path_helper_joining_other_handle_then_joining_this_one_race.c           3 -> 3  +DataRace:23  -DataRace:38
+data_race_callee_exit_path_helper_overwriting_handle_through_outer_helper_race.c              3 -> 3  +DataRace:20  -DataRace:38
+data_race_callee_exit_path_helper_overwriting_then_joining_handle_race.c                      3 -> 3  +DataRace:20  -DataRace:38
+data_race_callee_exit_path_overwriting_handle_joined_by_helper_race.c                         3 -> 3  +DataRace:20  -DataRace:35
+data_race_callee_exit_path_overwriting_handle_past_join_of_other_handle_race.c                3 -> 3  +DataRace:22  -DataRace:37
+data_race_callee_exit_path_overwriting_handle_past_join_of_other_object_race.c                3 -> 3  +DataRace:28  -DataRace:43
+data_race_callee_exit_path_overwriting_handle_read_past_helper_join_race.c                    3 -> 3  +DataRace:23  -DataRace:38
+data_race_callee_exit_path_publishing_handle_overwritten_by_thread_race.c                     3 -> 3  +DataRace:24  -DataRace:49
+data_race_creator_swapping_handle_through_pointer_its_thread_published_race.c                 1 -> 2  +DataRace:64  --
+data_race_handle_filled_by_two_calls_joined_each_time_no_fp.c                                 0 -> 2  +Compiler:36 Compiler:44  --
+data_race_handle_filled_by_two_calls_joined_once_race.c                                       1 -> 2  +Compiler:39 Compiler:49  -DataRace:21
+data_race_handle_joined_on_one_way_past_the_call_race.c                                       1 -> 4  +Compiler:36 Compiler:48 Compiler:48 Compiler:48  -DataRace:41
+data_race_handle_replaced_from_a_call_two_helpers_deep_no_fp.c                                1 -> 1  +Compiler:59  -MissingJ:61
+data_race_handle_replaced_from_a_helper_called_in_turn_race.c                                 1 -> 1  +Compiler:54  -MissingJ:56
+data_race_handle_replaced_from_a_helper_calling_back_race.c                                   1 -> 2  +Compiler:65 Compiler:72  -MissingJ:67
+data_race_handle_replaced_from_a_loop_bounded_by_a_parameter_no_fp.c                          1 -> 2  +Compiler:57 Compiler:64  -MissingJ:59
+data_race_handle_replaced_from_a_loop_bounded_by_a_parameter_race.c                           1 -> 2  +Compiler:57 Compiler:64  -MissingJ:59
+data_race_handle_replaced_from_a_loop_in_a_helper_race.c                                      1 -> 1  +Compiler:57  -MissingJ:59
+data_race_handle_replaced_from_a_loop_over_a_helper_race.c                                    1 -> 1  +Compiler:54  -MissingJ:56
+data_race_handle_swapped_and_joined_on_path_that_never_returns_race.c                         2 -> 2  +DataRace:20  -DataRace:36
+data_race_helper_index_parameter_unknown_at_calls.c                                           1 -> 0  +-  -DataRace:13
+data_race_helper_replacing_handle_through_self_field_in_its_second_run_race.c                 3 -> 4  +Compiler:51 Compiler:65 Compiler:65 Compiler:65  -DataRace:61 MissingJ:48 MissingJ:56
+data_race_helper_sets_element_after_spawn_race.c                                              1 -> 1  +DataRace:21  -DataRace:7
+data_race_helper_sets_element_before_spawn_no_fp.c                                            0 -> 1  +DataRace:8  --
+data_race_helper_sets_previous_element_race.c                                                 1 -> 1  +DataRace:22  -DataRace:8
+data_race_helper_writes_before_its_element_race.c                                             1 -> 1  +DataRace:8  -DataRace:10
+data_race_helper_writing_through_self_field_before_its_only_start_no_fp.c                     2 -> 2  +Compiler:48 Compiler:58  -DataRace:54 MissingJ:51
+data_race_join_loop_reads_joined_thread_element_no_fp.c                                       0 -> 1  +DataRace:22  --
+data_race_join_loop_writes_across_joined_thread_element_race.c                                1 -> 2  +DataRace:18  --
+data_race_locked_recursive_helper_handing_its_other_task_on_no_fp.c                           1 -> 2  +Compiler:62 Compiler:78  -DataRace:72
+data_race_locked_recursive_helper_handing_its_task_for_both_race.c                            1 -> 2  +Compiler:64 Compiler:80  -DataRace:74
+data_race_locked_writer_identifier_returned_beside_a_join_no_fp.c                             1 -> 2  +Compiler:53 Compiler:61  -MissingJ:38
+data_race_locked_writer_left_unnamed_beside_a_join_of_another_task_race.c                     0 -> 2  +Compiler:62 Compiler:79  --
+data_race_locked_writer_left_unnamed_beside_a_join_race.c                                     0 -> 2  +Compiler:67 Compiler:82  --
+data_race_locked_writer_restarted_past_a_join_of_its_handle_race.c                            0 -> 2  +Compiler:62 Compiler:78  --
+data_race_locked_writer_started_past_a_join_race.c                                            0 -> 2  +Compiler:62 Compiler:79  --
+data_race_locked_writer_started_two_calls_down_beside_a_join_race.c                           0 -> 2  +Compiler:64 Compiler:79  --
+data_race_locked_writers_of_two_tasks_beside_a_join_of_one_race.c                             2 -> 2  +Compiler:73 Compiler:88  -DataRace:36 DataRace:80
+data_race_main_indexes_with_its_argument.c                                                    1 -> 1  +DataRace:13  -DataRace:22
+data_race_object_read_from_each_handed_element_race.c                                         4 -> 5  +DataRace:28  --
+data_race_one_task_handed_for_both_starts_two_threads_race.c                                  2 -> 2  +Compiler:31 Compiler:40  -DataRace:21 MissingJ:27
+data_race_per_thread_element_global_array_no_fp.c                                             0 -> 1  +DataRace:10  --
+data_race_per_thread_element_ids_with_total_race.c                                            1 -> 2  +DataRace:19  --
+data_race_per_thread_element_local_array_no_fp.c                                              0 -> 1  +DataRace:9  --
+data_race_per_thread_element_main_called_again_race.c                                         1 -> 1  +Compiler:19  -DataRace:10
+data_race_per_thread_element_read_modify_write_no_fp.c                                        0 -> 1  +DataRace:11  --
+data_race_per_thread_element_shared_round_race.c                                              1 -> 2  +DataRace:11  --
+data_race_per_thread_element_struct_fields_no_fp.c                                            0 -> 2  +DataRace:14 DataRace:23  --
+data_race_per_thread_element_while_loop_no_fp.c                                               0 -> 1  +DataRace:10  --
+data_race_per_thread_element_written_by_helper_no_fp.c                                        0 -> 1  +DataRace:9  --
+data_race_stats_counter.c                                                                     3 -> 4  +DataRace:33  --
+data_race_thread_publishing_pointer_peer_started_by_helper_swaps_handles_race.c               1 -> 2  +DataRace:61  --
+data_race_thread_publishing_pointer_within_its_object_peer_swaps_handles_race.c               1 -> 2  +DataRace:62  --
+data_race_thread_storing_its_object_in_itself_through_condition_peer_swaps_handles_race.c     1 -> 2  +DataRace:60  --
+data_race_thread_storing_pointer_read_from_its_object_in_global_peer_swaps_handles_race.c     1 -> 2  +DataRace:35  --
+data_race_two_tasks_handed_for_both_starts_joined_race.c                                      1 -> 2  +Compiler:29 Compiler:40  -DataRace:19
+deadlock_relayed_helper_locks_before_and_after_starting_worker.c                              1 -> 1  +Compiler:69  -Deadlock:36
+deadlock_transfer_helper_ten_levels_down.c                                                    1 -> 1  +Compiler:63  -Deadlock:40
+missing_join_overwritten_handle.c                                                             2 -> 3  +DataRace:21  --
+thread_argument_join_loop_no_fp.c                                                             0 -> 1  +DataRace:24  --
+/tmp/cta/build-main/coretrace_concurrency_analyzer: 1054 programs, 991 the same, 63 differ
+publish_fences_no_fp.c                                                                        0 -> 1  +DataRace:17  --
+publish_relaxed_load.c                                                                        1 -> 0  +-  -WeakPubl:25
+data_race_callee_exit_path_helper_joining_other_handle_overwriting_handle_race.c              3 -> 3  +DataRace:22  -DataRace:45
+data_race_callee_exit_path_helper_joining_other_handle_then_joining_this_one_race.c           3 -> 3  +DataRace:23  -DataRace:38
+data_race_callee_exit_path_helper_overwriting_handle_through_outer_helper_race.c              3 -> 3  +DataRace:20  -DataRace:38
+data_race_callee_exit_path_helper_overwriting_then_joining_handle_race.c                      3 -> 3  +DataRace:20  -DataRace:38
+data_race_callee_exit_path_overwriting_handle_joined_by_helper_race.c                         3 -> 3  +DataRace:20  -DataRace:35
+data_race_callee_exit_path_overwriting_handle_past_join_of_other_handle_race.c                3 -> 3  +DataRace:22  -DataRace:37
+data_race_callee_exit_path_overwriting_handle_past_join_of_other_object_race.c                3 -> 3  +DataRace:28  -DataRace:43
+data_race_callee_exit_path_overwriting_handle_read_past_helper_join_race.c                    3 -> 3  +DataRace:23  -DataRace:38
+data_race_callee_exit_path_publishing_handle_overwritten_by_thread_race.c                     3 -> 3  +DataRace:24  -DataRace:49
+data_race_creator_swapping_handle_through_pointer_its_thread_published_race.c                 1 -> 2  +DataRace:64  --
+data_race_handle_filled_by_two_calls_joined_each_time_no_fp.c                                 0 -> 2  +Compiler:36 Compiler:44  --
+data_race_handle_filled_by_two_calls_joined_once_race.c                                       2 -> 2  +Compiler:39 Compiler:49  -DataRace:21 DataRace:43
+data_race_handle_joined_on_one_way_past_the_call_race.c                                       1 -> 4  +Compiler:36 Compiler:48 Compiler:48 Compiler:48  -DataRace:41
+data_race_handle_replaced_from_a_call_two_helpers_deep_no_fp.c                                1 -> 1  +Compiler:59  -MissingJ:61
+data_race_handle_replaced_from_a_helper_called_in_turn_race.c                                 4 -> 1  +Compiler:54  -DataRace:33 DataRace:34 DataRace:46 MissingJ:56
+data_race_handle_replaced_from_a_helper_calling_back_race.c                                   4 -> 2  +Compiler:65 Compiler:72  -DataRace:34 DataRace:35 DataRace:47 MissingJ:67
+data_race_handle_replaced_from_a_loop_bounded_by_a_parameter_no_fp.c                          1 -> 2  +Compiler:57 Compiler:64  -MissingJ:59
+data_race_handle_replaced_from_a_loop_bounded_by_a_parameter_race.c                           2 -> 2  +Compiler:57 Compiler:64  -DataRace:46 MissingJ:59
+data_race_handle_replaced_from_a_loop_in_a_helper_race.c                                      2 -> 1  +Compiler:57  -DataRace:46 MissingJ:59
+data_race_handle_replaced_from_a_loop_over_a_helper_race.c                                    4 -> 1  +Compiler:54  -DataRace:33 DataRace:34 DataRace:46 MissingJ:56
+data_race_handle_swapped_and_joined_on_path_that_never_returns_race.c                         2 -> 2  +DataRace:20  -DataRace:36
+data_race_helper_index_parameter_unknown_at_calls.c                                           1 -> 0  +-  -DataRace:13
+data_race_helper_replacing_handle_through_self_field_in_its_second_run_race.c                 3 -> 4  +Compiler:51 Compiler:65 Compiler:65 Compiler:65  -DataRace:61 MissingJ:48 MissingJ:56
+data_race_helper_sets_element_after_spawn_race.c                                              1 -> 1  +DataRace:21  -DataRace:7
+data_race_helper_sets_element_before_spawn_no_fp.c                                            0 -> 1  +DataRace:8  --
+data_race_helper_sets_previous_element_race.c                                                 1 -> 1  +DataRace:22  -DataRace:8
+data_race_helper_writes_before_its_element_race.c                                             1 -> 1  +DataRace:8  -DataRace:10
+data_race_helper_writing_through_self_field_before_its_only_start_no_fp.c                     1 -> 2  +Compiler:48 Compiler:58  -MissingJ:51
+data_race_join_loop_reads_joined_thread_element_no_fp.c                                       0 -> 1  +DataRace:22  --
+data_race_join_loop_writes_across_joined_thread_element_race.c                                1 -> 2  +DataRace:18  --
+data_race_locked_recursive_helper_handing_its_other_task_on_no_fp.c                           0 -> 2  +Compiler:62 Compiler:78  --
+data_race_locked_recursive_helper_handing_its_task_for_both_race.c                            1 -> 2  +Compiler:64 Compiler:80  -DataRace:74
+data_race_locked_writer_identifier_returned_beside_a_join_no_fp.c                             0 -> 2  +Compiler:53 Compiler:61  --
+data_race_locked_writer_left_unnamed_beside_a_join_of_another_task_race.c                     1 -> 2  +Compiler:62 Compiler:79  -DataRace:73
+data_race_locked_writer_left_unnamed_beside_a_join_race.c                                     1 -> 2  +Compiler:67 Compiler:82  -DataRace:76
+data_race_locked_writer_restarted_past_a_join_of_its_handle_race.c                            1 -> 2  +Compiler:62 Compiler:78  -DataRace:72
+data_race_locked_writer_started_past_a_join_race.c                                            1 -> 2  +Compiler:62 Compiler:79  -DataRace:73
+data_race_locked_writer_started_two_calls_down_beside_a_join_race.c                           1 -> 2  +Compiler:64 Compiler:79  -DataRace:73
+data_race_locked_writers_of_two_tasks_beside_a_join_of_one_race.c                             2 -> 2  +Compiler:73 Compiler:88  -DataRace:36 DataRace:80
+data_race_main_indexes_with_its_argument.c                                                    1 -> 1  +DataRace:13  -DataRace:22
+data_race_object_read_from_each_handed_element_race.c                                         4 -> 5  +DataRace:28  --
+data_race_one_task_handed_for_both_starts_two_threads_race.c                                  3 -> 2  +Compiler:31 Compiler:40  -DataRace:21 DataRace:36 MissingJ:27
+data_race_per_thread_element_global_array_no_fp.c                                             0 -> 1  +DataRace:10  --
+data_race_per_thread_element_ids_with_total_race.c                                            1 -> 2  +DataRace:19  --
+data_race_per_thread_element_local_array_no_fp.c                                              0 -> 1  +DataRace:9  --
+data_race_per_thread_element_main_called_again_race.c                                         1 -> 1  +Compiler:19  -DataRace:10
+data_race_per_thread_element_read_modify_write_no_fp.c                                        0 -> 1  +DataRace:11  --
+data_race_per_thread_element_shared_round_race.c                                              1 -> 2  +DataRace:11  --
+data_race_per_thread_element_struct_fields_no_fp.c                                            0 -> 2  +DataRace:14 DataRace:23  --
+data_race_per_thread_element_while_loop_no_fp.c                                               0 -> 1  +DataRace:10  --
+data_race_per_thread_element_written_by_helper_no_fp.c                                        0 -> 1  +DataRace:9  --
+data_race_stats_counter.c                                                                     3 -> 4  +DataRace:33  --
+data_race_thread_publishing_pointer_peer_started_by_helper_swaps_handles_race.c               1 -> 2  +DataRace:61  --
+data_race_thread_publishing_pointer_within_its_object_peer_swaps_handles_race.c               1 -> 2  +DataRace:62  --
+data_race_thread_storing_its_object_in_itself_through_condition_peer_swaps_handles_race.c     1 -> 2  +DataRace:60  --
+data_race_thread_storing_pointer_read_from_its_object_in_global_peer_swaps_handles_race.c     1 -> 2  +DataRace:35  --
+data_race_two_tasks_handed_for_both_starts_joined_race.c                                      1 -> 2  +Compiler:29 Compiler:40  -DataRace:19
+deadlock_relayed_helper_locks_before_and_after_starting_worker.c                              1 -> 1  +Compiler:69  -Deadlock:36
+deadlock_transfer_helper_ten_levels_down.c                                                    1 -> 1  +Compiler:63  -Deadlock:40
+missing_join_overwritten_handle.c                                                             2 -> 3  +DataRace:21  --
+thread_argument_join_loop_no_fp.c                                                             0 -> 1  +DataRace:24  --
+/tmp/cta/build-gcc/coretrace_concurrency_analyzer: 1054 programs, 991 the same, 63 differ
+exit=0
