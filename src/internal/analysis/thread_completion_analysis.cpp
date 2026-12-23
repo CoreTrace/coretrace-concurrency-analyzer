@@ -1420,6 +1420,34 @@ namespace ctrace::concurrency::internal::analysis
             return overlapsAt(written, offset, handle);
         }
 
+        /// Whether the thread `creation` starts writes the handle it fills through the pointer it
+        /// is handed, at a place its code gives: a join of that handle may wait for another.
+        bool threadWritesOwnHandle(const llvm::CallBase& creation,
+                                   const ConcurrencySymbolClassifier& classifier,
+                                   ParameterFootprints& footprints)
+        {
+            constexpr unsigned kThreadArgumentOperand = 3;
+            const llvm::Function* entry = entryNamedBy(creation);
+            if (classifier.classify(creation) != CallKind::PThreadCreate || entry == nullptr ||
+                entry->isDeclaration() || entry->arg_empty())
+                return false;
+            const llvm::DataLayout& layout = creation.getModule()->getDataLayout();
+            const auto handed =
+                constantOffsetFrom(*creation.getArgOperand(kThreadArgumentOperand), 0, layout);
+            const auto handle = constantOffsetFrom(*creation.getArgOperand(0), 0, layout);
+            const auto size = handleSize(*creation.getArgOperand(0), layout);
+            if (!handed.has_value() || !handle.has_value() || !size.has_value() ||
+                handed->first != handle->first)
+                return false;
+            const ParameterFootprint::Range bytes{.begin = handle->second,
+                                                  .end = handle->second +
+                                                         static_cast<std::int64_t>(*size),
+                                                  .isAtomic = false};
+            const ParameterFootprint footprint = footprints.of(*entry, 0);
+            return llvm::any_of(footprint.all.writes, [&](const ParameterFootprint::Range& written)
+                                { return overlapsAt(written, handed->second, bytes); });
+        }
+
         /// Whether a thread started on `entry` writes anything through the pointer it is handed,
         /// wherever that pointer lies in an object: a write its footprint places or not, a lock
         /// it takes there, or the object handed on to something that may write it.
@@ -2731,7 +2759,8 @@ namespace ctrace::concurrency::internal::analysis
         /// handed to a thread a creation starts, which may change the handle unseen, and a join
         /// made by a function not proven to wait for the thread it is handed unchanged. Neither
         /// applies to a direct join of a local no call but its creations is handed: that thread may
-        /// replace its handle unseen, and what follows the join is then missed (#210).
+        /// replace its handle unseen, and what follows the join is then missed (#210), unless the
+        /// local's address is kept in memory, where a thread writing its own handle is refused.
         ///
         /// `through`, when given, receives what the join is proven to do to the storage where that
         /// proof was needed, and is left as it was otherwise. It means nothing when the storage is
@@ -2810,7 +2839,8 @@ namespace ctrace::concurrency::internal::analysis
             // Where the local's address is stored in memory, whatever reads it back may write the
             // handle through it: it must read it back only once the join has waited, here past the
             // join's success, or in the function the join calls past one of its own joins of the
-            // handle. Anything else reading it back, or the address lost, refuses.
+            // handle. Anything else reading it back, or the address lost, refuses, and so does the
+            // thread writing its own handle.
             std::optional<bool> readBackPastJoin;
             const auto storedAddressReadPastJoin = [&]
             {
@@ -2901,7 +2931,8 @@ namespace ctrace::concurrency::internal::analysis
                         {
                             if (!isPointerLocal(*store->getPointerOperand()))
                             {
-                                if (!storedAddressReadPastJoin())
+                                if (!storedAddressReadPastJoin() ||
+                                    threadWritesOwnHandle(writer, classifier, members.footprints))
                                     return false;
                                 continue;
                             }
