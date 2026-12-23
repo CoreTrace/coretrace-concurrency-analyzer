@@ -86,11 +86,9 @@ namespace ctrace::concurrency::internal::analysis
         [[nodiscard]] std::optional<ThreadEntrySet>
         entriesWhereInitialThreadCallsElsewhere(const std::string& symbol, std::size_t unit) const;
 
-        /// The globals some unit keeps the address of where it can be read back (#241).
-        [[nodiscard]] const std::unordered_set<std::string>& globalsWithKeptAddress() const noexcept
-        {
-            return globalsWithKeptAddress_;
-        }
+        /// The globals another unit than `unit` keeps the address of where it can be read back
+        /// (#241).
+        [[nodiscard]] std::unordered_set<std::string> globalsKeptElsewhere(std::size_t unit) const;
 
         /// What this function writes by other ways than the pointers it is handed, with what
         /// the functions it calls or starts a thread on write in turn, as the units defining them
@@ -172,7 +170,8 @@ namespace ctrace::concurrency::internal::analysis
         std::unordered_map<std::string, std::unordered_set<std::size_t>> unitsCallingUnseen_;
         std::unordered_map<std::string, std::vector<std::pair<std::size_t, ThreadEntrySet>>>
             initialThreadCallers_;
-        std::unordered_set<std::string> globalsWithKeptAddress_;
+        /// The units keeping the address of each global.
+        std::unordered_map<std::string, std::unordered_set<std::size_t>> globalKeepers_;
         std::unordered_map<std::string, WritesAside> writesAsideBySymbol_;
         bool reapsChildren_ = false;
     };

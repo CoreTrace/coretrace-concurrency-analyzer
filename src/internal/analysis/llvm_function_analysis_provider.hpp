@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <llvm/IR/CycleInfo.h>
+
 #include <memory>
 
 namespace llvm
@@ -31,6 +33,7 @@ namespace ctrace::concurrency::internal::analysis
         [[nodiscard]] llvm::AAResults& getAAResults(const llvm::Function& function);
         [[nodiscard]] const llvm::DominatorTree& getDominatorTree(const llvm::Function& function);
         [[nodiscard]] const llvm::LoopInfo& getLoopInfo(const llvm::Function& function);
+        [[nodiscard]] const llvm::CycleInfo& getCycleInfo(const llvm::Function& function);
 
       private:
         struct Impl;
