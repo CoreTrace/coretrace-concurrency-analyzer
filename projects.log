@@ -1,0 +1,31 @@
+ELSEWHERE 5030 DataRaceG@main:56~work:41 | store=static order=last arg=other work=a start=a stop=main step=given extra=current read=shared init=b
+NEW 5166 DataRaceG@main:52~work:40 | store=local order=first arg=task work=a start=main stop=main step=none extra=current read=shared init=main
+NEW 5315 DataRaceG@main:57~work:40 | store=local order=middle arg=null work=a start=a stop=main step=own extra=current read=shared init=main
+NEW 5391 DataRaceG@main:52~work:42 | store=extern order=middle arg=other work=a start=main stop=main step=reads extra=current read=shared init=b
+NEW 5634 DataRaceG@main:56~work:41 | store=extern order=middle arg=null work=a start=a stop=main step=none extra=current read=shared init=b
+NEW 5652 DataRaceG@main:53~work:42 | store=static order=middle arg=task work=a start=main stop=main step=locked extra=current read=shared init=main
+NEW 5668 DataRaceG@main:56~work:40 | store=local order=middle arg=null work=a start=a stop=main step=own extra=current read=shared init=b
+NEW 5697 DataRaceG@main:58~work:42 | store=extern order=last arg=other work=a start=a stop=main step=locked extra=current read=shared init=main
+NEW 6150 DataRaceG@main:53~work:43 | store=extern order=last arg=task work=a start=main stop=main step=reads extra=current read=shared init=b
+NEW 6367 DataRaceG@main:56~work:40 | store=local order=last arg=other work=a start=a stop=main step=own extra=current read=shared init=b
+NEW 6429 DataRaceG@main:57~work:42 | store=extern order=middle arg=other work=a start=a stop=main step=name extra=current read=shared init=b
+NEW 6450 DataRaceG@main:58~work:42 | store=extern order=middle arg=task work=a start=a stop=main step=none extra=current read=shared init=main
+NEW 6479 DataRaceG@main:58~work:42 | store=extern order=last arg=null work=a start=a stop=main step=name extra=current read=shared init=main
+NEW 6509 DataRaceG@main:54~work:43 | store=extern order=middle arg=task work=a start=main stop=main step=locked extra=current read=shared init=main
+NEW 6957 DataRaceG@main:59~work:43 | store=extern order=middle arg=task work=a start=a stop=main step=reads extra=current read=shared init=main
+NEW 7013 DataRaceG@main:52~work:41 | store=extern order=middle arg=other work=a start=main stop=main step=none extra=current read=shared init=main
+NEW 7127 DataRaceG@main:53~work:42 | store=extern order=first arg=null work=a start=main stop=main step=locked extra=current read=shared init=main
+ELSEWHERE 7166 DataRaceG@main:56~work:41 | store=static order=middle arg=null work=a start=a stop=main step=given extra=current read=shared init=b
+ELSEWHERE 7237 DataRaceG@main:57~work:41 | store=static order=last arg=null work=a start=a stop=main step=given extra=current read=shared init=main
+NEW 7325 DataRaceG@main:57~work:41 | store=static order=middle arg=other work=a start=a stop=main step=own extra=current read=shared init=main
+ELSEWHERE 7510 DataRaceG@main:52~main:53~work:38 | store=extern order=middle arg=null work=a start=main stop=main step=given extra=current read=field init=main
+NEW 7594 DataRaceG@main:52~work:40 | store=local order=last arg=null work=a start=main stop=main step=own extra=current read=shared init=main
+NEW 7599 DataRaceG@main:57~work:40 | store=local order=first arg=other work=a start=a stop=main step=own extra=current read=shared init=main
+NEW 7755 DataRaceG@main:53~work:41 | store=local order=first arg=task work=a start=main stop=main step=own extra=current read=shared init=main
+NEW 7890 DataRaceG@main:57~work:42 | store=extern order=middle arg=other work=a start=a stop=main step=name extra=current read=shared init=b
+ELSEWHERE 7926 DataRaceG@main:52~work:42 | store=extern order=last arg=null work=a start=main stop=main step=field extra=current read=shared init=b
+NEW 7990 DataRaceG@main:52~work:41 | store=static order=middle arg=null work=a start=main stop=main step=locked extra=current read=shared init=main
+ELSEWHERE 8075 DataRaceG@main:55~main:56~work:37 | store=static order=middle arg=null work=a start=a stop=main step=given extra=current read=field init=b
+NEW 8944 DataRaceG@main:57~work:40 | store=local order=middle arg=other work=a start=a stop=main step=own extra=current read=shared init=main
+4000 projects; with a false alert: {'main': 1105, 'c87': 1147, 'now': 1119} ; now has one main has not on 29, 23 of them without any on main; only fewer on 9; errors 0
+exit=0

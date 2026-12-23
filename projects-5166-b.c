@@ -1,0 +1,28 @@
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct Link { struct Link* next; struct Link* previous; };
+struct Task
+{
+    pthread_t thread;
+    int count;
+    int seen;
+};
+
+extern int shared;
+extern pthread_mutex_t guard;
+extern int total;
+extern int other;
+void* work(void* argument);
+void step(void);
+void step_on(struct Task* one);
+void step_field(int* field);
+void start(struct Task* one);
+void stop(struct Task* one);
+void prepare(struct Task* one);
+extern struct Task* current;
+
+static int hidden;
+
