@@ -4250,6 +4250,293 @@ entry:
         return ok;
     }
 
+    /// A `const`, and a `static` that nothing but reads names, hold their first value in every call
+    /// (#267). One written, handed away, read in part, volatile, undefined, given elsewhere, or that
+    /// other units may write decides nothing.
+    bool testConstantInCallReadsAGlobalNothingWrites()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+@kept = internal global i32 2
+@kept_constant = constant i32 2
+@named_elsewhere = global i32 2
+@given_elsewhere = internal externally_initialized global i32 2
+@written = internal global i32 2
+@handed = internal global i32 2
+@part = internal global i32 2
+@volatile = internal global i32 2
+@undefined = internal global i32 undef
+declare void @take(ptr)
+
+define void @reads() {
+entry:
+  %kept = load i32, ptr @kept
+  %kept_constant = load i32, ptr @kept_constant
+  %named_elsewhere = load i32, ptr @named_elsewhere
+  %given_elsewhere = load i32, ptr @given_elsewhere
+  %written = load i32, ptr @written
+  %handed = load i32, ptr @handed
+  %part = load i8, ptr @part
+  %volatile = load volatile i32, ptr @volatile
+  %undefined = load i32, ptr @undefined
+  ret void
+}
+
+define void @writes() {
+entry:
+  store i32 3, ptr @written
+  call void @take(ptr @handed)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of globals parses: " + error.message))
+            return false;
+
+        llvm::Function& reads = *module->getFunction("reads");
+        const llvm::DominatorTree dominators(reads);
+        bool ok = true;
+        for (const llvm::Instruction& read : llvm::instructions(reads))
+        {
+            if (!llvm::isa<llvm::LoadInst>(read))
+                continue;
+            const auto* found = llvm::dyn_cast_or_null<llvm::ConstantInt>(
+                analysis::constantInCall(read, nullptr, dominators, module->getDataLayout()));
+            const bool kept = read.getName().starts_with("kept");
+            ok =
+                assertTrue(kept ? found != nullptr && found->getZExtValue() == 2 : found == nullptr,
+                           "the global " + read.getName().str() +
+                               (kept ? " holds its first value" : " decides nothing")) &&
+                ok;
+        }
+        return ok;
+    }
+
+    /// A block that only merges what the sides of a condition give and branches on it, negated or not,
+    /// leads each side giving a constant one way (#267); a side giving anything else, and a block doing
+    /// more or branching on another value, lead nowhere further.
+    bool testPastMergeFollowsTheConstantASideGives()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+declare void @use()
+
+define void @merges(i1 %x, i1 %y) {
+entry:
+  br i1 %x, label %side, label %and
+side:
+  br label %and
+and:
+  %both = phi i1 [ false, %entry ], [ %y, %side ]
+  br i1 %both, label %or.entry, label %left
+left:
+  ret void
+or.entry:
+  br i1 %x, label %or, label %or.side
+or.side:
+  br label %or
+or:
+  %either = phi i1 [ true, %or.entry ], [ %y, %or.side ]
+  br i1 %either, label %not.entry, label %left
+not.entry:
+  br i1 %x, label %not, label %not.side
+not.side:
+  br label %not
+not:
+  %one = phi i1 [ true, %not.entry ], [ %y, %not.side ]
+  %none = xor i1 %one, true
+  br i1 %none, label %busy.entry, label %left
+busy.entry:
+  br i1 %x, label %busy.side, label %busy
+busy.side:
+  br label %busy
+busy:
+  %again = phi i1 [ false, %busy.entry ], [ %y, %busy.side ]
+  call void @use()
+  br i1 %again, label %other.entry, label %left
+other.entry:
+  br i1 %x, label %other.side, label %other
+other.side:
+  br label %other
+other:
+  %unused = phi i1 [ false, %other.entry ], [ %y, %other.side ]
+  br i1 %both, label %end, label %left
+end:
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of merges parses: " + error.message))
+            return false;
+
+        std::map<std::string, const llvm::BasicBlock*> blocks;
+        for (const llvm::BasicBlock& block : *module->getFunction("merges"))
+            blocks.emplace(block.getName().str(), &block);
+        struct Edge
+        {
+            const char* from;
+            const char* next;
+            const char* leads;
+        };
+        constexpr Edge kEdges[] = {
+            {"entry", "and", "left"},          {"side", "and", "and"},
+            {"or.entry", "or", "not.entry"},   {"not.entry", "not", "left"},
+            {"not.side", "not", "not"},        {"or.side", "or", "or"},
+            {"entry", "side", "side"},         {"busy.entry", "busy", "busy"},
+            {"other.entry", "other", "other"},
+        };
+        bool ok = true;
+        for (const Edge& edge : kEdges)
+        {
+            ok = assertTrue(analysis::pastMerge(*blocks.at(edge.from), *blocks.at(edge.next)) ==
+                                blocks.at(edge.leads),
+                            std::string("the edge from ") + edge.from + " to " + edge.next +
+                                " leads to " + edge.leads) &&
+                 ok;
+        }
+        return ok;
+    }
+
+    /// A loop left on a flag, on a negated condition, or on a count beside other conditions, as -O0
+    /// lowers `i < 2 && x` and `x && i < 2`, runs its block as often as its flag or its count lets it
+    /// (#267), and its test ends once it has. A flag set to a value that stays, a count a condition
+    /// goes without or past, two counts compared, and one raised where the conditions merge bound
+    /// nothing. The block where the conditions merge runs once more than the loop's own.
+    bool testBlockRunsOfLoopsLeftOnAFlagOrSeveralConditions()
+    {
+        struct Loop
+        {
+            const char* name;
+            const char* type;
+            const char* start;
+            /// What gives `%c`, which the loop stays on.
+            const char* condition;
+            const char* step;
+            std::optional<unsigned> runs;
+            const char* ended = nullptr;
+        };
+        constexpr const char* kStep = "  %r = load i32, ptr %i\n  %s = add i32 %r, 1\n"
+                                      "  store i32 %s, ptr %i\n";
+        const Loop loops[] = {
+            {"left on a flag", "i32", "0", "  %v = load i32, ptr %i\n  %c = icmp eq i32 %v, 0\n",
+             "  store i32 1, ptr %i\n", 1, "test"},
+            {"a flag set to a value that stays", "i32", "0",
+             "  %v = load i32, ptr %i\n  %c = icmp ne i32 %v, 2\n", "  store i32 1, ptr %i\n",
+             std::nullopt},
+            {"kept on a bool", "i8", "1", "  %v = load i8, ptr %i\n  %c = trunc i8 %v to i1\n",
+             "  store i8 0, ptr %i\n", 1, "test"},
+            {"left on a bool", "i8", "0",
+             "  %v = load i8, ptr %i\n  %b = trunc i8 %v to i1\n  %c = xor i1 %b, true\n",
+             "  store i8 1, ptr %i\n", 1, "test"},
+            {"!(i >= 2)", "i32", "0",
+             "  %v = load i32, ptr %i\n  %l = icmp sge i32 %v, 2\n  %c = xor i1 %l, true\n", kStep,
+             2, "test"},
+            {"i < 2 && x", "i32", "0",
+             "  %v = load i32, ptr %i\n  %l = icmp slt i32 %v, 2\n"
+             "  br i1 %l, label %side, label %merge\n"
+             "side:\n  br label %merge\n"
+             "merge:\n  %c = phi i1 [ false, %test ], [ %x, %side ]\n",
+             kStep, 2, "test"},
+            {"x && i < 2", "i32", "0",
+             "  br i1 %x, label %side, label %merge\n"
+             "side:\n  %v = load i32, ptr %i\n  %l = icmp slt i32 %v, 2\n  br label %merge\n"
+             "merge:\n  %c = phi i1 [ false, %test ], [ %l, %side ]\n",
+             kStep, 2, "merge"},
+            {"x && i < 2 && y", "i32", "0",
+             "  br i1 %x, label %middle, label %merge\n"
+             "middle:\n  %v = load i32, ptr %i\n  %l = icmp slt i32 %v, 2\n"
+             "  br i1 %l, label %side, label %merge\n"
+             "side:\n  br label %merge\n"
+             "merge:\n  %c = phi i1 [ false, %test ], [ false, %middle ], [ %y, %side ]\n",
+             kStep, 2, "middle"},
+            {"x && i++ < 2", "i32", "0",
+             "  br i1 %x, label %side, label %merge\n"
+             "side:\n  %v = load i32, ptr %i\n  %s = add i32 %v, 1\n  store i32 %s, ptr %i\n"
+             "  %l = icmp slt i32 %v, 2\n  br label %merge\n"
+             "merge:\n  %c = phi i1 [ false, %test ], [ %l, %side ]\n",
+             "", 2, "merge"},
+            {"!(i >= 2 || x)", "i32", "0",
+             "  %v = load i32, ptr %i\n  %l = icmp sge i32 %v, 2\n"
+             "  br i1 %l, label %merge, label %side\n"
+             "side:\n  br label %merge\n"
+             "merge:\n  %e = phi i1 [ true, %test ], [ %x, %side ]\n  %c = xor i1 %e, true\n",
+             kStep, 2, "test"},
+            {"!(x || !(i < 2))", "i32", "0",
+             "  br i1 %x, label %merge, label %side\n"
+             "side:\n  %v = load i32, ptr %i\n  %m = icmp slt i32 %v, 2\n  %l = xor i1 %m, true\n"
+             "  br label %merge\n"
+             "merge:\n  %e = phi i1 [ true, %test ], [ %l, %side ]\n  %c = xor i1 %e, true\n",
+             kStep, 2, "merge"},
+            {"x || i < 2", "i32", "0",
+             "  br i1 %x, label %merge, label %side\n"
+             "side:\n  %v = load i32, ptr %i\n  %l = icmp slt i32 %v, 2\n  br label %merge\n"
+             "merge:\n  %c = phi i1 [ true, %test ], [ %l, %side ]\n",
+             kStep, std::nullopt},
+            {"x && (i < 2 || y)", "i32", "0",
+             "  br i1 %x, label %side, label %merge\n"
+             "side:\n  %v = load i32, ptr %i\n  %l = icmp slt i32 %v, 2\n"
+             "  br i1 %y, label %block, label %merge\n"
+             "merge:\n  %c = phi i1 [ false, %test ], [ %l, %side ]\n",
+             kStep, std::nullopt},
+            {"x ? i < 2 : i < 5", "i32", "0",
+             "  br i1 %x, label %side, label %other\n"
+             "side:\n  %v = load i32, ptr %i\n  %l = icmp slt i32 %v, 2\n  br label %merge\n"
+             "other:\n  %w = load i32, ptr %i\n  %m = icmp slt i32 %w, 5\n  br label %merge\n"
+             "merge:\n  %c = phi i1 [ %l, %side ], [ %m, %other ]\n",
+             kStep, std::nullopt},
+            {"x && i < 2, raised where they merge", "i32", "0",
+             "  br i1 %x, label %side, label %merge\n"
+             "side:\n  %v = load i32, ptr %i\n  %l = icmp slt i32 %v, 2\n  br label %merge\n"
+             "merge:\n  %c = phi i1 [ false, %test ], [ %l, %side ]\n  %r = load i32, ptr %i\n"
+             "  %s = add i32 %r, 1\n  store i32 %s, ptr %i\n",
+             "", std::nullopt},
+        };
+        std::string text = "declare void @use()\n";
+        for (const Loop& loop : loops)
+        {
+            text += "define void @\"" + std::string(loop.name) + "\"(i1 %x, i1 %y) {\nentry:\n" +
+                    "  %i = alloca " + loop.type + "\n  store " + loop.type + " " + loop.start +
+                    ", ptr %i\n  br label %test\n" + "test:\n" + loop.condition +
+                    "  br i1 %c, label %block, label %end\n" + "block:\n  call void @use()\n" +
+                    loop.step + "  br label %test\n" + "end:\n  ret void\n}\n";
+        }
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(text, context, error);
+        if (!assertTrue(module != nullptr, "the module of conditions parses: " + error.message))
+            return false;
+
+        bool ok = true;
+        for (const Loop& loop : loops)
+        {
+            const auto runs = blockRunsOf(*module, loop.name, "block");
+            ok = assertTrue(countOf(runs) == loop.runs,
+                            std::string("a loop on ") + loop.name + " runs its block " +
+                                (loop.runs.has_value()
+                                     ? std::to_string(*loop.runs) + " times"
+                                     : std::string("an unknown number of times"))) &&
+                 ok;
+            ok =
+                assertTrue(loop.ended == nullptr || endsOnly(runs, loop.ended),
+                           std::string("the count of a loop on ") + loop.name + " ends its test") &&
+                ok;
+        }
+        ok = assertTrue(countOf(blockRunsOf(*module, "x && i < 2", "merge")) == 3u,
+                        "the conditions merge once more than the loop stays") &&
+             ok;
+        ok = assertTrue(!countOf(blockRunsOf(*module, "i < 2 && x", "merge")).has_value(),
+                        "a count that leaves by the merge does not bound it") &&
+             ok;
+        return ok;
+    }
+
     /// What a read of a static task's field finds for the rest of a run of a function no run of
     /// which overlaps another (#241): the function alone writes the field, each write leaving a
     /// pointer to a global or none, and none may follow the read. The read then finds what one of
@@ -10624,6 +10911,78 @@ attributes #0 = { returns_twice }
                      "data_race_two_tasks_handed_for_both_starts_joined_race.c",
              .intent = "two tasks hold the two writers main joins",
              .dataRace = 1},
+            // --- ... run from a loop left on a flag, or on several conditions (#267) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_left_on_a_flag_no_fp.c",
+             .intent = "a loop whose every round sets the flag it is left on runs the function "
+                       "once",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_left_on_a_flag_set_late_race.c",
+             .intent = "a loop whose third round sets the flag it is left on runs the function "
+                       "three times",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_opening_a_scope_no_fp.c",
+             .intent = "a loop of one round, which only opens a scope, runs the function once",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_bounded_by_a_static_no_fp.c",
+             .intent = "a loop bounded by a static nothing writes runs the function once",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_bounded_by_a_static_raised_race.c",
+             .intent = "a loop bounded by a static another function raises runs the function "
+                       "three times",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_bounded_by_a_constant_no_fp.c",
+             .intent = "a loop bounded by a global constant runs the function once",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_left_on_its_count_or_a_condition_race.c",
+             .intent = "a count below two tested before a condition runs the function twice",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_left_on_a_condition_or_its_count_race.c",
+             .intent = "a count below two tested past a condition runs the function twice",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_kept_on_neither_of_two_tests_race.c",
+             .intent = "a loop kept while neither its count nor a condition ends it runs the "
+                       "function twice",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_raising_its_count_in_its_condition_race.c",
+             .intent = "a count raised as it is tested, past a condition, runs the function twice",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_condition_a_count_lets_through_race.c",
+             .intent = "a condition past a count its loop never raises runs the function every "
+                       "round around",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_kept_on_either_of_two_tests_race.c",
+             .intent = "a loop another test keeps past its count runs the function three times",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_second_call_of_the_last_round_race.c",
+             .intent = "the last round of a loop left on two conditions still runs its second "
+                       "call",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_left_past_its_first_round_no_fp.c",
+             .intent = "a loop two conditions keep but a break leaves runs the function once",
+             .missingJoin = 1},
             // --- a thread whose entry reaches its spawn as a parameter (#123) ---
             {.path = "tests/fixtures/concurrency/data-race/data_race_entry_parameter.c",
              .intent = "a thread started on an entry handed as a parameter races with main",
@@ -12491,6 +12850,9 @@ int main(int argc, char** argv)
         testBlockRunsSplitOnTheConditionsBranchesTest,
         testConstantInCallIsOfTheTypeRead,
         testBlockRunsFollowACounterThroughItsConversions,
+        testConstantInCallReadsAGlobalNothingWrites,
+        testPastMergeFollowsTheConstantASideGives,
+        testBlockRunsOfLoopsLeftOnAFlagOrSeveralConditions,
         testFieldReadIsSettledForTheRestOfARun,
         testThreadIdentifiersComparedAreOnlyNamed,
         testThreadIdentifiersComparedBesideAThreadAreNotWrittenPast,

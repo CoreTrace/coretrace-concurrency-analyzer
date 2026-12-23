@@ -227,12 +227,17 @@ namespace ctrace::concurrency::internal::analysis
             std::vector<std::pair<const llvm::BasicBlock*, bool>> pending;
             auto leave = [&](const llvm::BasicBlock* block, bool named)
             {
+                const auto cut = [&](const llvm::BasicBlock* from, const llvm::BasicBlock* to)
+                {
+                    const std::pair edge{from, to};
+                    return kills.always.edges.contains(edge) ||
+                           (named && kills.byHandle.edges.contains(edge));
+                };
                 for (const llvm::BasicBlock* successor : llvm::successors(block))
                 {
-                    const std::pair edge{block, successor};
-                    if (!kills.always.edges.contains(edge) &&
-                        !(named && kills.byHandle.edges.contains(edge)))
-                        pending.emplace_back(successor, named);
+                    const llvm::BasicBlock* past = pastMerge(*block, *successor);
+                    if (!cut(block, successor) && (past == successor || !cut(successor, past)))
+                        pending.emplace_back(past, named);
                 }
             };
 
@@ -1444,7 +1449,7 @@ namespace ctrace::concurrency::internal::analysis
                     if (runs.has_value())
                         for (const auto& [test, cycle] : runs->tests)
                             for (const llvm::BasicBlock* next : llvm::successors(test))
-                                if (cycle->contains(next))
+                                if (cycle->contains(pastMerge(*test, *next)))
                                     kills.always.edges.emplace(test, next);
                 }
                 return reaches_.emplace(key, flood(function, start, kills)).first->second;
