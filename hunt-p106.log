@@ -1,0 +1,11 @@
+FEWER 723 runs=1537 bound=none races=0 expected=3
+FEWER 2546 runs=951 bound=none races=0 expected=3
+FEWER 2823 runs=1331 bound=none races=0 expected=3
+FEWER 2883 runs=999 bound=none races=0 expected=3
+FEWER 2920 runs=999 bound=none races=0 expected=3
+FEWER 3463 runs=1248 bound=none races=0 expected=3
+FEWER 6811 runs=789 bound=none races=0 expected=3
+FEWER 11328 runs=6 bound=none races=0 expected=3
+FEWER 11648 runs=2219 bound=none races=0 expected=3
+{'EQUAL': 15, 'FEWER': 9}
+exit=0
