@@ -1,0 +1,150 @@
+{'suite': 565, 'corpus': 1073, 'probes': 1840} inputs, 163 of the suite in a project too, 0 missing; errors in the base: 0
+83 mutants, 0 already judged
+r01_global_handle_unsized KILLED 
+    suite: 3: data_race_first_of_two_global_handles_beside_the_one_its_thread_fills_no_fp.c 0/0 -> 1/0; data_race_global_task_starting_with_its_handle_handed_to_its_thread_no_fp.c 0/0 -> 1/0; data_race_global_task_starting_with_its_handle_written_by_name_no_fp.c 0/0 -> 1/0
+r02_global_handle_twice_as_wide KILLED 
+    suite: 3: data_race_first_of_two_global_handles_beside_the_one_its_thread_fills_no_fp.c 0/0 -> 1/0; data_race_global_task_starting_with_its_handle_handed_to_its_thread_no_fp.c 0/0 -> 1/0; data_race_global_task_starting_with_its_handle_written_by_name_no_fp.c 0/0 -> 1/0
+r03_own_identifier_counted KILLED 
+    suite: 1: data_race_local_task_whose_thread_stores_its_identifier_race.c 1/0 -> 2/0
+r04_own_write_accepted KILLED 
+    suite: 4: data_race_local_task_keeping_its_address_whose_thread_replaces_its_handle_race.c 2/1 -> 1/1; data_race_local_task_kept_by_another_whose_thread_replaces_its_handle_race.c 2/1 -> 1/1; data_race_local_task_whose_thread_replaces_its_handle_race.c 2/1 -> 1/1; data_race_local_task_whose_thread_stores_its_identifier_then_another_race.c 2/1 -> 1/1
+r05_any_call_result_is_its_own KILLED 
+    suite: 1: data_race_local_task_whose_thread_stores_its_identifier_then_another_race.c 2/1 -> 1/1
+r06_own_write_checked_nowhere KILLED 
+    suite: 4: data_race_local_task_keeping_its_address_whose_thread_replaces_its_handle_race.c 2/1 -> 1/1; data_race_local_task_kept_by_another_whose_thread_replaces_its_handle_race.c 2/1 -> 1/1; data_race_local_task_whose_thread_replaces_its_handle_race.c 2/1 -> 1/1; data_race_local_task_whose_thread_stores_its_identifier_then_another_race.c 2/1 -> 1/1
+r07_one_distance_followed KILLED 
+    suite: 1: data_race_static_task_handing_the_second_list_one_function_emptied_race.c 1/0 -> 0/0
+r08_stored_in_itself_unseen KILLED 
+    suite: 1: data_race_task_prepared_started_and_joined_by_functions_other_units_may_call_no_fp.c 0/0 -> 1/0
+r09_stored_in_itself_mirrored KILLED 
+    suite: 11: data_race_creator_keeping_static_task_address_on_one_path_race.c 1/1 -> 0/1; data_race_creator_redirecting_static_task_through_kept_address_on_one_path_race.c 1/1 -> 0/1; data_race_helper_redirecting_static_task_self_field_on_one_path_race.c 1/1 -> 0/1; data_race_static_task_copied_with_its_kept_address_race.c 1/0 -> 0/0; data_race_static_task_sending_its_kept_address_race.c 1/0 -> 0/0; thread_argument_helper_reads_task_address_back_before_its_join.c 0/1+1 -> 0/1
+r10_initial_value_loses_the_address KILLED 
+    suite: 1: data_race_static_task_holding_an_empty_list_from_its_initializer_no_fp.c 0/0 -> 1/0
+r11_initial_value_at_its_start KILLED 
+    suite: 1: data_race_static_task_handing_the_address_its_initializer_keeps_race.c 1/0 -> 0/0
+r12_initial_array_at_its_start SURVIVED 
+r13_initial_value_ignored KILLED 
+    suite: 2: data_race_locked_global_handle_thread_handed_pointer_read_from_global_race.c 1/0 -> 0/0; data_race_static_task_handing_the_address_its_initializer_keeps_race.c 1/0 -> 0/0
+r14_kept_in_itself_is_lost KILLED 
+    suite: 6: data_race_restart_hands_thread_pointer_read_from_handle_object_saved_id_race.c 1/0 -> 1/0+1; data_race_restart_reads_pointer_an_unjoined_thread_rewrites_saved_id_race.c 2/0 -> 2/0+1; data_race_static_task_holding_an_empty_list_from_its_initializer_no_fp.c 0/0 -> 1/0; data_race_static_task_keeping_its_address_whose_thread_calls_elsewhere_no_fp.c 0/0 -> 1/0; data_race_static_task_sending_its_text_beside_its_kept_address_no_fp.c 0/0 -> 1/0; data_race_task_prepared_started_and_joined_by_functions_other_units_may_call_no_fp.c 0/0 -> 1/0
+r15_holder_of_other_units_hidden KILLED 
+    corpus: 1: data_race_thread_letting_its_storage_escape_race.c 2/0+1 -> 0/0
+r16_holder_kept_elsewhere_hidden KILLED 
+    probes: 4: a4.c 2/2 -> 1/2; a5.c 1/2 -> 0/2; a4.c in a project 2/2 -> 1/2; a5.c in a project 1/2 -> 0/2
+r17_parts_read_give_nothing KILLED 
+    suite: 1: data_race_static_task_copied_byte_by_byte_with_its_kept_address_race.c 1/0 -> 0/0
+r18_read_back_not_followed KILLED 
+    suite: 4: data_race_static_task_handing_its_kept_address_from_an_exchange_race.c 1/0 -> 0/0; data_race_static_task_handing_the_address_its_initializer_keeps_race.c 1/0 -> 0/0; data_race_static_task_handing_the_second_list_one_function_emptied_race.c 1/0 -> 0/0; data_race_static_task_shown_through_the_address_of_a_static_pointer_race.c 1/0 -> 0/0
+r19_unknown_code_reaches_the_object_itself KILLED 
+    suite: 4: data_race_static_task_holding_an_empty_list_from_its_initializer_no_fp.c 0/0 -> 1/0; data_race_static_task_keeping_its_address_whose_thread_calls_elsewhere_no_fp.c 0/0 -> 1/0; data_race_static_task_sending_its_text_beside_its_kept_address_no_fp.c 0/0 -> 1/0; data_race_task_prepared_started_and_joined_by_functions_other_units_may_call_no_fp.c 0/0 -> 1/0
+r20_holder_handed_to_unknown_code KILLED 
+    suite: 1: data_race_static_task_sending_its_kept_address_race.c 1/0 -> 0/0
+r21_library_call_reads_the_whole_object KILLED 
+    suite: 1: data_race_static_task_sending_its_text_beside_its_kept_address_no_fp.c 0/0 -> 1/0
+r22_copy_leaves_the_address KILLED 
+    suite: 1: data_race_static_task_copied_with_its_kept_address_race.c 1/0 -> 0/0
+r23_exchange_gives_nothing KILLED 
+    probes: 2: s08_atomic_compare_exchange.c 1/0 -> 0/0; s08_atomic_compare_exchange.c in a project 1/0 -> 0/0
+r24_unplaced_read_gives_nothing KILLED 
+    suite: 1: data_race_static_task_shown_through_the_address_of_a_static_pointer_race.c 1/0 -> 0/0
+r25_kept_is_lost KILLED 
+    suite: 5: data_race_static_task_holding_an_empty_list_from_its_initializer_no_fp.c 0/0 -> 1/0; data_race_static_task_keeping_its_address_whose_thread_calls_elsewhere_no_fp.c 0/0 -> 1/0; data_race_static_task_known_to_a_static_pointer_whose_thread_calls_elsewhere_no_fp.c 0/0 -> 1/0; data_race_static_task_sending_its_text_beside_its_kept_address_no_fp.c 0/0 -> 1/0; data_race_task_prepared_started_and_joined_by_functions_other_units_may_call_no_fp.c 0/0 -> 1/0
+r26_never_lost KILLED 
+    suite: 15: data_race_local_handle_address_kept_thread_calls_unknown_function_race.c 1/0 -> 0/0; data_race_static_task_copied_byte_by_byte_with_its_kept_address_race.c 1/0 -> 0/0; data_race_static_task_copied_with_its_kept_address_race.c 1/0 -> 0/0; data_race_static_task_handing_its_kept_address_from_an_exchange_race.c 1/0 -> 0/0; data_race_static_task_handing_the_address_its_initializer_keeps_race.c 1/0 -> 0/0; data_race_static_task_handing_the_second_list_one_function_emptied_race.c 1/0 -> 0/0
+r27_pointer_read_from_a_global_leads_anywhere KILLED 
+    suite: 2: data_race_global_task_written_through_a_static_pointer_no_fp.c 0/0 -> 1/0; data_race_static_task_known_to_a_static_pointer_whose_thread_calls_elsewhere_no_fp.c 0/0 -> 1/0
+r28_pointer_read_from_a_global_leads_to_its_start KILLED 
+    probes: 4: v23_through_a_static_pointer_into_the_task.c 1/0 -> 0/0; v26_through_a_static_pointer_moved_back.c 1/0 -> 0/0; v23_through_a_static_pointer_into_the_task.c in a project 1/0 -> 0/0; v26_through_a_static_pointer_moved_back.c in a project 1/0 -> 0/0
+r29_library_call_writes_past_its_field KILLED 
+    suite: 1: data_race_global_task_whose_thread_fills_its_fields_through_calls_no_fp.c 0/0 -> 1/0
+r30_field_from_the_pointer_on SURVIVED 
+    oracle: nothing
+r31_callee_writes_from_its_pointer KILLED 
+    suite: 1: data_race_global_task_whose_thread_exchanges_its_handle_through_a_call_race.c 3/0 -> 1/0
+r32_callee_writes_nothing KILLED 
+    suite: 1: data_race_global_task_whose_thread_exchanges_its_handle_through_a_call_race.c 3/0 -> 1/0
+r33_library_known_by_name_alone SURVIVED 
+r34_library_as_llvm_knows_it KILLED 
+    suite: 1: data_race_global_task_whose_thread_fills_its_fields_through_calls_no_fp.c 0/0 -> 1/0
+r35_global_written_anywhere SURVIVED 
+r36_global_written_at_its_start SURVIVED 
+r37_name_kept_when_filled_again KILLED 
+    suite: 1: data_race_handle_filled_twice_by_a_call_joined_past_it_race.c 2/0 -> 1/0
+r38_name_never_kept KILLED 
+    suite: 7: data_race_handle_joined_then_filled_again_by_a_call_no_fp.c 0/0 -> 1/0; data_race_helper_two_frames_down_thread_writing_another_field_no_fp.c 0/0 -> 1/0; data_race_locked_recursive_helper_handing_its_other_task_on_no_fp.c 0/0 -> 1/0; data_race_recursion_starting_once_on_either_branch_no_fp.c 0/0 -> 1/0; data_race_restart_one_call_down_hands_another_object_no_fp.c 0/0 -> 1/0; data_race_helper_two_frames_down_thread_writing_another_field_no_fp.c in a project 0/0 -> 1/0
+r39_locks_kept SURVIVED 
+r40_identifiers_kept SURVIVED 
+r41_any_pthread_call_keeps_nothing KILLED 
+    suite: 8: data_race_locked_restart_after_join_reads_pointer_joined_thread_rewrote_race.c 1/0 -> 0/0; data_race_locked_restart_reads_pointer_an_unjoined_thread_rewrites_race.c 2/0 -> 1/0; data_race_static_task_copied_with_its_kept_address_race.c 1/0 -> 0/0; data_race_static_task_kept_for_the_thread_whose_thread_calls_elsewhere_race.c 1/0 -> 0/0; thread_argument_thread_stores_task_address_and_rewrites_through_it.c 0/1+1 -> 0/1; thread_argument_thread_stores_task_address_main_reads_it_back.c 0/1+1 -> 0/1
+r42_conditions_kept KILLED 
+    suite: 2: data_race_local_task_whose_thread_hands_its_fields_to_library_calls_no_fp.c 0/0 -> 1/0; data_race_task_holding_a_lock_and_a_condition_whose_thread_calls_elsewhere_no_fp.c 0/0 -> 1/0
+r43_library_calls_keep KILLED 
+    suite: 2: data_race_local_task_whose_thread_hands_its_fields_to_library_calls_no_fp.c 0/0 -> 1/0; data_race_static_task_sending_its_text_beside_its_kept_address_no_fp.c 0/0 -> 1/0
+r44_result_never_leads_back KILLED 
+    suite: 1: data_race_static_task_handing_what_a_copy_into_it_returns_race.c 1/0 -> 0/0
+r45_footprint_hands_on_to_library_calls KILLED 
+    suite: 1: data_race_local_task_whose_thread_hands_its_fields_to_library_calls_no_fp.c 0/0 -> 1/0
+r46_footprint_condition_is_data KILLED 
+    suite: 1: data_race_local_task_whose_thread_hands_its_fields_to_library_calls_no_fp.c 0/0 -> 1/0
+r47_footprint_condition_touches_nothing SURVIVED 
+r48_library_calls_keep_in_memory KILLED 
+    suite: 1: data_race_local_task_whose_thread_hands_its_fields_to_library_calls_no_fp.c 0/0 -> 1/0
+r49_intrinsics_read_no_holder SURVIVED 
+r50_any_function_writes_its_field_only KILLED 
+    suite: 1: main_hands_a_field.c in a project 1/0 -> 0/0
+r51_unknown_past_is_nothing KILLED 
+    suite: 1: main_hands_a_field.c in a project 1/0 -> 0/0
+r52_handed_on_untold SURVIVED 
+r53_past_untold SURVIVED 
+r54_past_of_one_definition_only SURVIVED 
+r55_fill_within_its_field SURVIVED 
+d01_any_join_as_before KILLED 
+    suite: 10: data_race_locked_recursive_helper_handing_its_task_for_both_race.c 1/0 -> 0/0; data_race_locked_writer_identifier_returned_beside_a_join_no_fp.c 0/0 -> 0/1; data_race_locked_writer_left_unnamed_beside_a_join_of_another_task_race.c 1/0 -> 0/0; data_race_locked_writer_left_unnamed_beside_a_join_race.c 1/0 -> 0/0; data_race_locked_writer_restarted_past_a_join_of_its_handle_race.c 1/0 -> 0/0; data_race_locked_writer_started_past_a_join_race.c 1/0 -> 0/0
+d02_joins_before_the_call_too KILLED 
+    suite: 1: data_race_locked_writer_restarted_past_a_join_of_its_handle_race.c 1/0 -> 0/0
+d03_storage_not_looked_at KILLED 
+    suite: 2: data_race_locked_writer_left_unnamed_beside_a_join_of_another_task_race.c 1/0 -> 0/0; data_race_locked_writers_of_two_tasks_beside_a_join_of_one_race.c 2/0 -> 1/0
+d04_joins_of_named_threads_too KILLED 
+    probes: 2: data_race_locked_writer_started_into_one_of_two_tasks_beside_a_join_race.c 1/1 -> 0/1; data_race_locked_writer_started_into_one_of_two_tasks_beside_a_join_race.c in a project 1/1 -> 0/1
+d05_named_threads_too KILLED 
+    suite: 2: data_race_handle_filled_by_two_calls_joined_once_race.c 2/0 -> 1/0; data_race_handle_joined_on_one_way_past_the_call_race.c 1/0 -> 0/0
+d06_returned_identifier_not_followed KILLED 
+    probes: 6: r14_frame_joins_the_identifier_the_call_returns.c 0/1 -> 1/1; r18_identifier_joined_beside_the_call.c 0/1 -> 1/1; data_race_locked_writer_identifier_joined_beside_the_call_no_fp.c 0/1 -> 1/1; r14_frame_joins_the_identifier_the_call_returns.c in a project 0/1 -> 1/1; r18_identifier_joined_beside_the_call.c in a project 0/1 -> 1/1; data_race_locked_writer_identifier_joined_beside_the_call_no_fp.c in a project 0/1 -> 1/1
+d07_storage_lost_at_a_call KILLED 
+    suite: 2: data_race_locked_writer_left_unnamed_beside_a_join_of_another_task_race.c 1/0 -> 0/0; data_race_locked_writers_of_two_tasks_beside_a_join_of_one_race.c 2/0 -> 1/0
+d08_storage_kept_once_refilled SURVIVED 
+d09_refilled_storage_names_it KILLED 
+    suite: 1: data_race_one_task_handed_for_both_starts_two_threads_race.c 2/1 -> 1/1
+d10_filled_before_too KILLED 
+    probes: 30: LOST-33224.c 7/4 -> 6/4; LOST-40240.c 4/3 -> 3/3; LOST-41385.c 4/3 -> 3/3; LOST-61465.c 3/3 -> 4/3; MISSED-22490.c 3/3 -> 4/3; MISSED-30353.c 6/3 -> 5/3
+d12_unnameable_storages_are_one SURVIVED 
+d14_any_write_is_its_own KILLED 
+    corpus: 15: data_race_callee_changing_then_exiting_past_its_join_no_fp.c 0/0 -> 2/0; data_race_callee_exit_path_overwriting_handle_read_past_helper_join_race.c 2/1 -> 2/1; data_race_callee_exiting_on_path_changing_nothing_no_fp.c 0/0 -> 2/0; data_race_callee_writing_between_its_join_and_its_restart_no_fp.c 0/0 -> 2/0; data_race_handle_swapped_and_joined_on_path_that_never_returns_race.c 1/1 -> 2/1; data_race_thread_handed_its_storage_writing_value_joined_no_fp.c 0/0 -> 1/0+1
+d15_write_placed_from_the_object SURVIVED 
+d16_own_identifier_may_write SURVIVED 
+d17_reach_of_other_units_ignored KILLED 
+    suite: 6: data_race_global_handle_helper_hands_parameter_aliasing_it_saved_id_race.c in a project 2/0 -> 1/0; data_race_helper_handed_handle_and_its_object_thread_rewrites_handle_saved_id_race.c in a project 2/1 -> 1/0; data_race_helper_hands_thread_global_caller_passes_as_handle_object_saved_id_race.c in a project 2/0 -> 1/0; data_race_helper_two_frames_down_handed_handle_and_its_object_saved_id_race.c in a project 2/1 -> 1/0; main_lends_its_start.c in a project 2/1 -> 1/0; main_shows_its_task.c in a project 1/2 -> 0/1
+d18_refused_in_any_project KILLED 
+    suite: 3: data_race_locked_writer_identifier_returned_beside_a_join_no_fp.c in a project 0/0 -> 1/1; data_race_restart_saved_identifier_returned_through_wrapper_race.c in a project 1/0 -> 2/0; main_keeps_its_task.c in a project 0/0 -> 1/1
+d19_called_from_anywhere KILLED 
+    suite: 1: main_lends_its_start.c in a project 2/1 -> 1/0
+d20_any_object_kept_in_the_unit KILLED 
+    suite: 2: data_race_global_handle_helper_hands_parameter_aliasing_it_saved_id_race.c in a project 2/0 -> 1/0; data_race_helper_hands_thread_global_caller_passes_as_handle_object_saved_id_race.c in a project 2/0 -> 1/0
+d21_address_kept_anywhere KILLED 
+    suite: 3: data_race_helper_handed_handle_and_its_object_thread_rewrites_handle_saved_id_race.c in a project 2/1 -> 1/0; data_race_helper_two_frames_down_handed_handle_and_its_object_saved_id_race.c in a project 2/1 -> 1/0; main_shows_its_task.c in a project 1/2 -> 0/1
+d22_storages_not_told_apart KILLED 
+    suite: 1: data_race_locked_writers_of_two_tasks_beside_a_join_of_one_race.c 2/0 -> 1/0
+g04_caller_may_return_twice KILLED 
+    probes: 16: b08_longjmp.c 1/1 -> 0/1; b09_longjmp_two_up.c 1/1 -> 0/1; h19_longjmp_in_main.c 1/1 -> 0/1; h20_longjmp_between.c 1/1 -> 0/1; h21_longjmp_two_up.c 1/1 -> 0/1; j12_setjmp_run_three_times.c 1/1 -> 0/1
+g05_asked_in_turn_is_yes KILLED 
+    probes: 1: h32_main_again.c in a project 3/1 -> 0/1
+g14_started_by_a_thread_too SURVIVED 
+g15_call_not_among_those_in_sight SURVIVED 
+s06_calls_running_any_linkage KILLED 
+    probes: 1: a06_external_start.c 2/0 -> 0/0
+s07_creation_gives_values KILLED 
+    probes: 2: b08c_thread_entry_testing_its_argument_in_a_goto_cycle.c 2/0 -> 1/0; b08c_thread_entry_testing_its_argument_in_a_goto_cycle.c in a project 2/0 -> 1/0
+s09_runs_only_first_without_calls SURVIVED 
+s10_three_runs_accepted SURVIVED 
+{'KILLED': 62, 'SURVIVED': 21}
+exit=0
