@@ -130,6 +130,14 @@ namespace ctrace::concurrency::internal::analysis
         /// the call writes nothing through it and keeps nothing of it, as a join of a handle by
         /// value does not.
         [[nodiscard]] bool comparesThreadIdentifiers(const llvm::CallBase& call) const;
+        /// True when operand `operand` is handed to the runtime alone: a thread identifier by
+        /// value, or what threads wait on, a lock, a condition, a barrier or a semaphore, whose
+        /// bytes the runtime alone changes and whose address no call gives back.
+        [[nodiscard]] bool usedByRuntimeOnly(const llvm::CallBase& call, unsigned operand) const;
+        /// True when the call neither keeps the pointer it is handed as operand `operand` nor
+        /// gives it back: one `usedByRuntimeOnly`, or what a function of the C or POSIX library
+        /// reads or fills while it runs.
+        [[nodiscard]] bool keepsNoPointer(const llvm::CallBase& call, unsigned operand) const;
         /// True when the call hands child termination to the system, which reaps the children
         /// itself. A program that does this leaves no zombie behind and owes no wait.
         [[nodiscard]] bool ignoresChildTermination(const llvm::CallBase& call) const;

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "concurrency_symbol_classifier.hpp"
 
+#include "synchronization_effects.hpp"
+
 #include <llvm/IR/Function.h>
 #include <llvm/IR/InstrTypes.h>
 #include <llvm/IR/Constants.h>
@@ -295,6 +297,56 @@ namespace ctrace::concurrency::internal::analysis
     {
         const llvm::Function* callee = directCallee(call);
         return callee != nullptr && matchesPlainSymbol(canonicalName(*callee), "pthread_equal");
+    }
+
+    bool ConcurrencySymbolClassifier::usedByRuntimeOnly(const llvm::CallBase& call,
+                                                        unsigned operand) const
+    {
+        const CallKind kind = classify(call);
+        if (isThreadHandleValue(kind, operand) ||
+            (plainLockEffect(kind).has_value() && operand == kLockOperandIndex))
+            return true;
+        const llvm::Function* callee = directCallee(call);
+        if (callee == nullptr || !callee->isDeclaration())
+            return false;
+        const std::string canonical = canonicalName(*callee);
+        llvm::StringRef name = canonical;
+        name.consume_front("_");
+        static constexpr std::string_view kPrefixes[] = {"pthread_mutex_",   "pthread_cond_",
+                                                         "pthread_rwlock_",  "pthread_spin_",
+                                                         "pthread_barrier_", "sem_"};
+        return std::any_of(std::begin(kPrefixes), std::end(kPrefixes),
+                           [&name](std::string_view prefix) { return name.starts_with(prefix); });
+    }
+
+    bool ConcurrencySymbolClassifier::keepsNoPointer(const llvm::CallBase& call,
+                                                     unsigned operand) const
+    {
+        if (usedByRuntimeOnly(call, operand))
+            return true;
+        const llvm::Function* callee = directCallee(call);
+        if (callee == nullptr || !callee->isDeclaration())
+            return false;
+        // ponytail: those called most; one missing here is taken to keep what it is handed.
+        static constexpr std::string_view kKeepingNothing[] = {
+            "atof",          "atoi",         "atol",          "atoll",          "clock_gettime",
+            "fgets",         "fprintf",      "fputs",         "fread",          "fwrite",
+            "getline",       "gettimeofday", "gmtime_r",      "localtime_r",    "memcmp",
+            "memcpy",        "memmove",      "memset",        "nanosleep",      "perror",
+            "poll",          "printf",       "puts",          "read",           "recv",
+            "send",          "snprintf",     "sprintf",       "sscanf",         "stpcpy",
+            "strcasecmp",    "strcat",       "strcmp",        "strcpy",         "strerror_r",
+            "strftime",      "strlen",       "strncasecmp",   "strncat",        "strncmp",
+            "strncpy",       "strnlen",      "time",          "vfprintf",       "vprintf",
+            "vsnprintf",     "vsprintf",     "write",         "__fprintf_chk",  "__memcpy_chk",
+            "__memmove_chk", "__memset_chk", "__printf_chk",  "__snprintf_chk", "__sprintf_chk",
+            "__strcat_chk",  "__strcpy_chk", "__strncpy_chk", "__vsnprintf_chk"};
+        const std::string name = canonicalName(*callee);
+        // Some return a pointer into what they are handed.
+        return (!call.getType()->isPointerTy() || call.use_empty()) &&
+               std::any_of(std::begin(kKeepingNothing), std::end(kKeepingNothing),
+                           [&name](std::string_view known)
+                           { return matchesPlainSymbol(name, known); });
     }
 
     bool ConcurrencySymbolClassifier::isAsyncSignalUnsafe(const llvm::CallBase& call) const
