@@ -1,0 +1,11 @@
+endl.cpp                                     none main:right(0) c87:invented(1) now:broken(None)
+function.cpp                                 none main:right(0) c87:invented(1) now:broken(None)
+plain.cpp                                    none main:right(0) c87:right(0) now:broken(None)
+print_int.cpp                                none main:right(0) c87:invented(1) now:broken(None)
+print_text.cpp                               none main:invented(1) c87:invented(1) now:broken(None)
+shape.cpp                                    none main:right(0) c87:invented(1) now:broken(None)
+shape_area.cpp                               none main:right(0) c87:invented(1) now:broken(None)
+shared.cpp                                   none main:right(0) c87:invented(1) now:broken(None)
+sort.cpp                                     none main:right(0) c87:invented(1) now:broken(None)
+virtual 9 programs main {'right': 8, 'invented': 1}; c87 {'invented': 8, 'right': 1}; now {'broken': 9}
+exit=0

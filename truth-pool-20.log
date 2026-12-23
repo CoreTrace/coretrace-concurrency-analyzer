@@ -1,0 +1,18 @@
+fixed_by_index.cpp                           none main:right(0) c87:right(0) now:broken(None)
+fixed_handle.cpp                             race main:missed(0) c87:missed(0) now:broken(None)
+helper_by_index.cpp                          none main:right(0) c87:invented(1) now:broken(None)
+helper_handle_by_index.cpp                   race main:missed(0) c87:right(1) now:broken(None)
+many_by_index.cpp                            none main:right(0) c87:right(0) now:broken(None)
+many_handle.cpp                              race main:missed(0) c87:missed(0) now:broken(None)
+name_appended_by_loop.cpp                    none main:right(0) c87:invented(1) now:broken(None)
+name_by_index.cpp                            none main:right(0) c87:invented(1) now:broken(None)
+printed_by_index.cpp                         none main:right(0) c87:invented(1) now:broken(None)
+range_for_done.cpp                           none main:right(0) c87:invented(1) now:broken(None)
+range_for_handle.cpp                         race main:missed(0) c87:right(1) now:broken(None)
+range_for_name.cpp                           none main:right(0) c87:invented(1) now:broken(None)
+results_by_index.cpp                         none main:right(0) c87:invented(1) now:broken(None)
+swap_by_index.cpp                            race main:missed(0) c87:right(2) now:broken(None)
+swap_names_by_index.cpp                      none main:right(0) c87:invented(1) now:broken(None)
+worker_moved.cpp                             race main:missed(0) c87:right(1) now:broken(None)
+pool 16 programs main {'right': 10, 'missed': 6}; c87 {'right': 6, 'missed': 2, 'invented': 8}; now {'broken': 16}
+exit=0
