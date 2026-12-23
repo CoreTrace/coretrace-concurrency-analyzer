@@ -1,0 +1,16 @@
+array_walk-count.c                           none main:invented(2) c87:invented(2) now:invented(2)
+array_walk-text.c                            none main:invented(2) c87:invented(2) now:invented(2)
+array_walk_local-count.c                     none main:invented(2) c87:invented(2) now:invented(2)
+array_walk_local-text.c                      none main:invented(2) c87:invented(2) now:invented(2)
+either_task-text.c                           none main:invented(1) c87:invented(2) now:invented(1)
+either_task_choice-handle.c                  race main:missed(0) c87:missed(0) now:missed(0)
+heap_list-count.c                            none main:invented(1) c87:invented(1) now:invented(1)
+heap_list-handle.c                           race main:missed(0) c87:missed(0) now:missed(0)
+heap_list-text.c                             none main:invented(1) c87:invented(1) now:invented(1)
+index_loop-count.c                           none main:invented(3) c87:invented(3) now:invented(3)
+index_loop-text.c                            none main:invented(3) c87:invented(3) now:invented(3)
+list_walk-count.c                            none main:invented(2) c87:invented(2) now:invented(2)
+list_walk-text.c                             none main:invented(3) c87:invented(3) now:invented(3)
+one_then_other-text.c                        none main:invented(1) c87:invented(3) now:invented(1)
+moved 24 programs main {'invented': 12, 'right': 10, 'missed': 2}; c87 {'invented': 12, 'right': 10, 'missed': 2}; now {'invented': 12, 'right': 10, 'missed': 2}
+exit=0

@@ -1,0 +1,16 @@
+fixed_handle.cpp                             race main:missed(0) c87:missed(0) now:missed(0)
+helper_by_index.cpp                          none main:right(0) c87:invented(1) now:right(0)
+helper_handle_by_index.cpp                   race main:missed(0) c87:right(1) now:right(1)
+many_handle.cpp                              race main:missed(0) c87:missed(0) now:missed(0)
+name_appended_by_loop.cpp                    none main:right(0) c87:invented(1) now:right(0)
+name_by_index.cpp                            none main:right(0) c87:invented(1) now:right(0)
+printed_by_index.cpp                         none main:right(0) c87:invented(1) now:right(0)
+range_for_done.cpp                           none main:right(0) c87:invented(1) now:right(0)
+range_for_handle.cpp                         race main:missed(0) c87:right(1) now:right(1)
+range_for_name.cpp                           none main:right(0) c87:invented(1) now:right(0)
+results_by_index.cpp                         none main:right(0) c87:invented(1) now:right(0)
+swap_by_index.cpp                            race main:missed(0) c87:right(2) now:right(2)
+swap_names_by_index.cpp                      none main:right(0) c87:invented(1) now:right(0)
+worker_moved.cpp                             race main:missed(0) c87:right(1) now:right(1)
+pool 16 programs main {'right': 10, 'missed': 6}; c87 {'right': 6, 'missed': 2, 'invented': 8}; now {'right': 14, 'missed': 2}
+exit=0
