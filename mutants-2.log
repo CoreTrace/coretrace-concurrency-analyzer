@@ -1,0 +1,41 @@
+{'suite': 409, 'corpus': 1073, 'probes': 808} inputs, 93 of the suite in a project too, 0 missing; errors in the base: 0
+41 mutants, 23 already judged
+b24_raised_entry_left_as_read SURVIVED 
+    oracle: loops-1: FAIL f195: block body runs 3 times, bound 2; loops-2: FAIL f107: block body runs 4 times, bound 3
+b25_test_step_left_as_read KILLED 
+    suite: 4: data_race_handle_replaced_from_a_cycle_of_one_block_raised_past_its_exit_race.c 3/1 -> 1/1; data_race_handle_replaced_from_a_do_while_loop_entered_again_race.c 3/1 -> 1/1; data_race_handle_replaced_from_a_cycle_of_one_block_raised_past_its_exit_race.c in a project 3/1 -> 1/1; data_race_handle_replaced_from_a_do_while_loop_entered_again_race.c in a project 3/1 -> 1/1
+    oracle: loops-1: FAIL f134: block body runs 10 times, bound 2; loops-2: FAIL f164: block body runs 10 times, bound 3
+b26_first_run_uncounted KILLED 
+    suite: 32: data_race_handle_replaced_from_a_branch_in_a_goto_cycle_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_cycle_of_one_block_raising_before_its_read_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_cycle_of_one_block_staying_on_one_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_do_while_loop_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_goto_cycle_in_a_loop_of_one_round_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_goto_cycle_raised_before_its_first_test_race.c 1/1 -> 0/1
+    unit: 3: testBlockRunsOfLoopsLoweredFromALocalCounter: one block raising its counter past the test's read runs three times / one block raising its counter before the test reads it runs twice; testBlockRunsOfCyclesNestedOrBuiltByGoto: a block entering a cycle goto builds before its test runs twice; testBlockRunsTakeTheValuesOfTheirCalls: start(0) enters at the creation and runs it once
+    oracle: loops-1: FAIL f0: block around runs 2 times, bound 1; loops-2: FAIL f100: block cond runs 1 times, bound 0
+b27_enterings_uncounted KILLED 
+    probes: 2: p13_cond_bound1_loop_in_goto_cycle.c 3/1 -> 0/1; p13_cond_bound1_loop_in_goto_cycle.c in a project 3/1 -> 0/1
+    oracle: loops-1: FAIL f101: block cond runs 10 times, bound 9; loops-2: FAIL f136: block cond runs 1 times, bound 0
+s01_ambiguous_on_any_cycle KILLED 
+    suite: 6: data_race_global_handle_filled_by_a_goto_cycle_handed_one_no_fp.c 0/0 -> 1/0; data_race_global_handle_filled_by_a_goto_cycle_handed_zero_no_fp.c 0/0 -> 1/0; data_race_global_handle_filled_by_a_goto_cycle_of_one_value_no_fp.c 0/0 -> 1/0; data_race_global_handle_filled_by_a_goto_cycle_handed_one_no_fp.c in a project 0/0 -> 1/0; data_race_global_handle_filled_by_a_goto_cycle_handed_zero_no_fp.c in a project 0/0 -> 1/0; data_race_global_handle_filled_by_a_goto_cycle_of_one_value_no_fp.c in a project 0/0 -> 1/0
+s02_own_spawn_always_left_out KILLED 
+    suite: 2: data_race_identifier_returned_from_a_goto_cycle_joined_once_race.c 2/1 -> 1/1; data_race_identifier_returned_from_a_goto_cycle_joined_once_race.c in a project 2/1 -> 1/1
+s03_own_spawn_never_left_out KILLED 
+    suite: 6: data_race_global_handle_filled_by_a_goto_cycle_handed_one_no_fp.c 0/0 -> 1/0; data_race_global_handle_filled_by_a_goto_cycle_handed_zero_no_fp.c 0/0 -> 1/0; data_race_global_handle_filled_by_a_goto_cycle_of_one_value_no_fp.c 0/0 -> 1/0; data_race_global_handle_filled_by_a_goto_cycle_handed_one_no_fp.c in a project 0/0 -> 1/0; data_race_global_handle_filled_by_a_goto_cycle_handed_zero_no_fp.c in a project 0/0 -> 1/0; data_race_global_handle_filled_by_a_goto_cycle_of_one_value_no_fp.c in a project 0/0 -> 1/0
+s04_returned_identifier_without_runs KILLED 
+    suite: 3: data_race_helper_copying_identifier_in_loop_returns_last_copy_race.c 2/1 -> 1/0; data_race_identifier_returned_from_a_goto_cycle_joined_once_race.c 2/1 -> 1/0; data_race_identifier_returned_from_a_goto_cycle_joined_once_race.c in a project 2/1 -> 1/0
+s05_brought_out_without_runs KILLED 
+    suite: 3: data_race_helper_called_in_loop_returns_identifier_joined_once_race.c 2/1 -> 1/0; data_race_identifier_returned_into_a_goto_cycle_joined_once_race.c 2/1 -> 1/0; data_race_identifier_returned_into_a_goto_cycle_joined_once_race.c in a project 2/1 -> 1/0
+s06_calls_running_any_linkage KILLED 
+    probes: 1: a06_external_start.c 2/0 -> 0/0
+s07_creation_gives_values KILLED 
+    probes: 2: b08c_thread_entry_testing_its_argument_in_a_goto_cycle.c 2/0 -> 1/0; b08c_thread_entry_testing_its_argument_in_a_goto_cycle.c in a project 2/0 -> 1/0
+s08_runs_only_first_any_call KILLED 
+    suite: 4: data_race_handle_replaced_from_two_calls_in_turn_race.c 1/1 -> 0/1; data_race_handle_replaced_from_two_calls_past_an_unrelated_goto_cycle_race.c 1/1 -> 0/1; data_race_handle_replaced_from_two_calls_in_turn_race.c in a project 1/1 -> 0/1; data_race_handle_replaced_from_two_calls_past_an_unrelated_goto_cycle_race.c in a project 1/1 -> 0/1
+s09_runs_only_first_without_calls SURVIVED 
+s10_three_runs_accepted SURVIVED 
+s11_cycles_of_the_callee KILLED 
+    suite: 115: cpp_pthread_handle_replaced_from_an_inner_loop_an_exception_leaves_race.cpp 3/1 -> 0/1; data_race_handle_replaced_from_a_branch_in_a_goto_cycle_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_branch_past_the_step_of_a_loop_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_break_two_loops_down_in_three_rounds_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_break_two_loops_down_in_two_rounds_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_call_past_an_inner_loop_race.c 1/1 -> 0/1
+s12_last_round_cuts_first_test_only KILLED 
+    suite: 7: data_race_handle_replaced_from_a_break_two_loops_down_in_two_rounds_race.c 1/1 -> 3/1; data_race_handle_replaced_from_a_goto_cycle_in_a_loop_of_one_round_race.c 1/1 -> 3/1; data_race_handle_replaced_from_an_inner_loop_a_break_leaves_in_two_rounds_race.c 1/1 -> 3/1; data_race_handle_replaced_from_a_break_two_loops_down_in_two_rounds_race.c in a project 1/1 -> 3/1; data_race_handle_replaced_from_a_goto_cycle_in_a_loop_of_one_round_race.c in a project 1/1 -> 3/1; data_race_handle_replaced_from_an_inner_loop_a_break_leaves_in_two_rounds_race.c in a project 1/1 -> 3/1
+s13_called_only_here_in_any_project SURVIVED 
+s14_called_only_here_alone KILLED 
+    suite: 1: data_race_handle_replaced_from_an_external_function_called_once_race.c 3/1 -> 0/1
+{'SURVIVED': 4, 'KILLED': 14}
+exit=0
