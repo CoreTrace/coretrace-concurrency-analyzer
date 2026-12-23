@@ -1,0 +1,18 @@
+DIFF probes/idioms/down_1.c alone expected ['DataRaceGlobal@run:37', 'DataRaceGlobal@writer:24', 'DataRaceGlobal@writer:25', 'MissingJoin@main:44'] got ['MissingJoin@main:44']
+DIFF probes/idioms/down_1.c project expected ['DataRaceGlobal@run:37', 'DataRaceGlobal@writer:24', 'DataRaceGlobal@writer:25', 'MissingJoin@main:44'] got ['MissingJoin@main:44']
+DIFF probes/idioms/down_2.c alone expected ['DataRaceGlobal@run:37', 'DataRaceGlobal@writer:24', 'DataRaceGlobal@writer:25', 'MissingJoin@main:44'] got ['DataRaceGlobal@run:37', 'MissingJoin@main:44']
+DIFF probes/idioms/down_2.c project expected ['DataRaceGlobal@run:37', 'DataRaceGlobal@writer:24', 'DataRaceGlobal@writer:25', 'MissingJoin@main:44'] got ['DataRaceGlobal@run:37', 'MissingJoin@main:44']
+DIFF probes/idioms/down_size_t_1.c alone expected ['DataRaceGlobal@run:37', 'DataRaceGlobal@writer:24', 'DataRaceGlobal@writer:25', 'MissingJoin@main:44'] got ['MissingJoin@main:44']
+DIFF probes/idioms/down_size_t_1.c project expected ['DataRaceGlobal@run:37', 'DataRaceGlobal@writer:24', 'DataRaceGlobal@writer:25', 'MissingJoin@main:44'] got ['MissingJoin@main:44']
+DIFF probes/idioms/down_size_t_2.c alone expected ['DataRaceGlobal@run:37', 'DataRaceGlobal@writer:24', 'DataRaceGlobal@writer:25', 'MissingJoin@main:44'] got ['DataRaceGlobal@run:37', 'MissingJoin@main:44']
+DIFF probes/idioms/down_size_t_2.c project expected ['DataRaceGlobal@run:37', 'DataRaceGlobal@writer:24', 'DataRaceGlobal@writer:25', 'MissingJoin@main:44'] got ['DataRaceGlobal@run:37', 'MissingJoin@main:44']
+DIFF probes/idioms/down_truth_1.c alone expected ['DataRaceGlobal@run:37', 'DataRaceGlobal@writer:24', 'DataRaceGlobal@writer:25', 'MissingJoin@main:44'] got ['MissingJoin@main:44']
+DIFF probes/idioms/down_truth_1.c project expected ['DataRaceGlobal@run:37', 'DataRaceGlobal@writer:24', 'DataRaceGlobal@writer:25', 'MissingJoin@main:44'] got ['MissingJoin@main:44']
+DIFF probes/idioms/down_truth_2.c alone expected ['DataRaceGlobal@run:37', 'DataRaceGlobal@writer:24', 'DataRaceGlobal@writer:25', 'MissingJoin@main:44'] got ['DataRaceGlobal@run:37', 'MissingJoin@main:44']
+DIFF probes/idioms/down_truth_2.c project expected ['DataRaceGlobal@run:37', 'DataRaceGlobal@writer:24', 'DataRaceGlobal@writer:25', 'MissingJoin@main:44'] got ['DataRaceGlobal@run:37', 'MissingJoin@main:44']
+DIFF probes/idioms/down_while_1.c alone expected ['DataRaceGlobal@run:37', 'DataRaceGlobal@writer:24', 'DataRaceGlobal@writer:25', 'MissingJoin@main:44'] got ['MissingJoin@main:44']
+DIFF probes/idioms/down_while_1.c project expected ['DataRaceGlobal@run:37', 'DataRaceGlobal@writer:24', 'DataRaceGlobal@writer:25', 'MissingJoin@main:44'] got ['MissingJoin@main:44']
+DIFF probes/idioms/down_while_2.c alone expected ['DataRaceGlobal@run:37', 'DataRaceGlobal@writer:24', 'DataRaceGlobal@writer:25', 'MissingJoin@main:44'] got ['DataRaceGlobal@run:37', 'MissingJoin@main:44']
+DIFF probes/idioms/down_while_2.c project expected ['DataRaceGlobal@run:37', 'DataRaceGlobal@writer:24', 'DataRaceGlobal@writer:25', 'MissingJoin@main:44'] got ['DataRaceGlobal@run:37', 'MissingJoin@main:44']
+575 probes, alone and in a project: 16 differences
+exit=1
