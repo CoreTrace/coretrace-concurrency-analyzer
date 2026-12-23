@@ -1,0 +1,101 @@
+MISSED 200091 56~rewriting | truth 56~rewriting | now -
+MISSED 200339 69~valuing | truth rewriting~rewriting rewriting~valuing 69~rewriting 69~valuing | now rewriting~rewriting rewriting~valuing 69~rewriting
+LOST 200731 63~plain | truth plain~rewriting rewriting~rewriting 63~plain 63~rewriting | now plain~rewriting rewriting~rewriting 63~rewriting
+MISSED 201010 60~rewriting | truth 60~rewriting | now -
+MISSED 201311 65~rewriting | truth rewriting~rewriting 65~rewriting | now rewriting~rewriting
+MISSED 201443 54~rewriting | truth rewriting~rewriting 54~rewriting | now rewriting~rewriting
+NEW 201525 68~through_self | truth plain~rewriting 68~plain 68~rewriting | now plain~rewriting plain~through_self rewriting~through_self through_self~through_self 68~plain 68~rewriting 68~through_self
+MISSED 201682 69~plain | truth plain~rewriting 69~plain 69~rewriting | now plain~rewriting 69~rewriting
+MISSED 201885 85~rewriting | truth rewriting~rewriting 82~rewriting 85~rewriting | now rewriting~rewriting 82~rewriting
+NEW 202025 67~plain | truth plain~rewriting 67~rewriting | now plain~rewriting 67~plain 67~rewriting
+MISSED 202120 54~plain | truth plain~rewriting 54~plain 54~rewriting | now plain~rewriting rewriting~rewriting 54~rewriting
+MISSED 202350 62~plain | truth plain~rewriting 62~plain 62~rewriting | now plain~rewriting 62~rewriting
+MISSED 202624 62~plain | truth plain~plain plain~rewriting 62~plain 62~rewriting | now plain~plain plain~rewriting 62~rewriting
+MISSED 202833 66~plain | truth plain~rewriting plain~valuing rewriting~rewriting rewriting~valuing 66~plain 66~rewriting 66~valuing | now plain~rewriting plain~valuing rewriting~rewriting rewriting~valuing 66~rewriting 66~valuing
+NEW 202918 rewriting~rewriting | truth rewriting~valuing valuing~valuing 69~rewriting 69~valuing | now rewriting~rewriting rewriting~valuing valuing~valuing 69~rewriting 69~valuing
+NEW 203000 83~plain | truth rewriting~rewriting rewriting~valuing valuing~valuing 83~rewriting 83~valuing | now plain~plain plain~rewriting plain~valuing rewriting~rewriting rewriting~valuing valuing~valuing 83~plain 83~rewriting 83~valuing
+NEW 203357 62~rewriting | truth - | now 62~rewriting
+NEW 203426 90~rewriting | truth - | now 90~rewriting
+MISSED 203441 50~plain | truth plain~rewriting 50~plain 50~rewriting | now plain~rewriting 50~rewriting
+MISSED 203516 valuing~valuing 57~valuing | truth rewriting~valuing valuing~valuing 57~rewriting 57~valuing | now rewriting~valuing 57~rewriting
+MISSED 203787 55~rewriting | truth 53~rewriting 55~rewriting | now 53~rewriting
+NEW 203819 92~rewriting | truth - | now plain~rewriting rewriting~rewriting 92~plain 92~rewriting
+MISSED 204022 76~plain | truth plain~rewriting rewriting~rewriting 73~rewriting 76~plain 76~rewriting | now plain~rewriting rewriting~rewriting 73~rewriting 76~rewriting
+MISSED 204041 56~valuing | truth rewriting~rewriting rewriting~valuing valuing~valuing 56~rewriting 56~valuing | now rewriting~rewriting rewriting~valuing valuing~valuing 56~rewriting
+MISSED 204192 60~rewriting | truth plain~rewriting rewriting~rewriting 60~plain 60~rewriting | now plain~plain plain~rewriting rewriting~rewriting 60~plain
+MISSED 204290 58~plain | truth plain~rewriting 58~plain | now plain~rewriting
+MISSED 204335 56~valuing | truth plain~plain plain~rewriting plain~valuing rewriting~rewriting rewriting~valuing 56~plain 56~rewriting 56~valuing | now plain~plain plain~rewriting plain~valuing rewriting~rewriting rewriting~valuing 56~plain 56~rewriting
+LOST 204596 53~valuing | truth rewriting~valuing 53~rewriting 53~valuing | now rewriting~valuing valuing~valuing 53~rewriting
+MISSED 204696 59~plain | truth plain~rewriting 59~plain | now plain~rewriting
+MISSED 205156 55~rewriting | truth 55~rewriting | now -
+NEW 205676 rewriting~rewriting | truth plain~plain plain~rewriting 59~plain 59~rewriting | now plain~plain plain~rewriting rewriting~rewriting 59~plain 59~rewriting
+MISSED 205715 76~rewriting | truth plain~plain plain~rewriting 76~plain 76~rewriting | now plain~plain plain~rewriting plain~through_self rewriting~through_self 76~plain 76~through_self
+MISSED 205743 62~valuing | truth plain~valuing 62~plain 62~valuing | now plain~plain plain~valuing 62~plain
+NEW 206722 85~valuing | truth - | now valuing~valuing 85~valuing
+MISSED 206933 53~plain | truth plain~plain plain~rewriting rewriting~rewriting 53~plain 53~rewriting | now plain~plain plain~rewriting rewriting~rewriting 53~rewriting
+NEW 207064 61~plain | truth 61~rewriting | now plain~rewriting 61~plain 61~rewriting
+LOST 207129 57~valuing | truth rewriting~valuing valuing~valuing 57~rewriting 57~valuing | now rewriting~valuing valuing~valuing 57~rewriting
+MISSED 207524 61~valuing | truth rewriting~rewriting rewriting~valuing 61~rewriting 61~valuing | now rewriting~rewriting rewriting~valuing 61~rewriting
+MISSED 207734 72~rewriting | truth plain~rewriting 72~rewriting | now plain~rewriting
+MISSED 208326 54~plain | truth plain~rewriting 54~plain | now plain~rewriting
+MISSED 208694 52~valuing | truth plain~rewriting plain~valuing rewriting~valuing 52~plain 52~valuing | now plain~rewriting plain~valuing rewriting~valuing 52~plain 52~rewriting
+LOST 208695 73~plain | truth plain~rewriting 73~plain 73~rewriting | now plain~rewriting rewriting~rewriting 73~rewriting
+MISSED 209555 50~valuing | truth rewriting~valuing 50~rewriting 50~valuing | now rewriting~valuing 50~rewriting
+MISSED 209759 60~valuing | truth plain~plain plain~rewriting plain~valuing rewriting~rewriting rewriting~valuing 60~plain 60~rewriting 60~valuing | now plain~plain plain~rewriting plain~valuing rewriting~rewriting rewriting~valuing 60~plain 60~rewriting
+MISSED 209797 66~valuing | truth plain~rewriting plain~valuing rewriting~valuing 66~plain 66~rewriting 66~valuing | now plain~rewriting plain~valuing rewriting~valuing 66~plain 66~rewriting
+MISSED 210161 63~valuing | truth rewriting~valuing 63~rewriting 63~valuing | now rewriting~valuing 63~rewriting
+MISSED 210333 50~valuing | truth rewriting~valuing 50~rewriting 50~valuing | now rewriting~valuing 50~rewriting
+MISSED 210440 plain~plain 70~plain | truth plain~plain plain~rewriting rewriting~rewriting 70~plain 70~rewriting | now plain~rewriting rewriting~rewriting 70~rewriting
+MISSED 210453 55~plain | truth plain~plain plain~rewriting rewriting~rewriting 55~plain 55~rewriting | now plain~plain plain~rewriting rewriting~rewriting 55~rewriting
+LOST 210459 56~rewriting | truth rewriting~valuing 56~rewriting 56~valuing | now rewriting~valuing 56~valuing
+NEW 210501 84~valuing | truth rewriting~valuing 84~rewriting | now rewriting~valuing valuing~valuing 84~rewriting 84~valuing
+MISSED 210765 74~rewriting | truth 72~rewriting 74~rewriting | now 72~rewriting
+MISSED 210940 72~plain | truth plain~rewriting 72~plain 72~rewriting | now plain~rewriting rewriting~rewriting 72~rewriting
+MISSED 211461 72~plain | truth plain~rewriting 72~plain | now plain~rewriting
+NEW 211474 61~rewriting 63~rewriting | truth plain~plain 61~plain 63~plain | now plain~plain plain~rewriting 61~plain 61~rewriting 63~plain 63~rewriting
+MISSED 211806 62~valuing | truth rewriting~rewriting rewriting~valuing valuing~valuing 62~rewriting 62~valuing | now rewriting~rewriting rewriting~valuing valuing~valuing 62~rewriting
+MISSED 212161 70~valuing | truth rewriting~valuing valuing~valuing 70~rewriting 70~valuing | now rewriting~valuing valuing~valuing 70~rewriting
+NEW 212263 58~valuing | truth 56~plain | now plain~plain plain~through_self plain~valuing through_self~valuing 56~plain 56~through_self 56~valuing 58~plain 58~through_self 58~valuing
+NEW 212885 valuing~valuing | truth - | now valuing~valuing 82~valuing
+MISSED 212971 50~valuing | truth rewriting~valuing 50~rewriting 50~valuing | now rewriting~valuing 50~rewriting
+MISSED 213172 76~rewriting | truth 76~rewriting | now -
+MISSED 213185 plain~plain rewriting~rewriting 89~plain 89~rewriting | truth plain~plain plain~rewriting plain~valuing rewriting~rewriting rewriting~valuing valuing~valuing 89~plain 89~rewriting 89~valuing | now plain~rewriting plain~valuing rewriting~valuing valuing~valuing 89~valuing
+MISSED 213255 63~rewriting | truth 63~rewriting | now -
+MISSED 213514 62~plain | truth plain~rewriting 62~plain 62~rewriting | now plain~rewriting 62~rewriting
+MISSED 213605 52~valuing | truth rewriting~valuing 49~rewriting 49~valuing 52~valuing | now rewriting~valuing 49~rewriting 49~valuing
+NEW 213707 through_self~through_self 70~through_self | truth plain~plain plain~valuing valuing~valuing 70~plain 70~valuing | now plain~plain plain~through_self plain~valuing through_self~through_self through_self~valuing valuing~valuing 70~plain 70~through_self 70~valuing
+NEW 213753 53~through_self 53~valuing | truth - | now through_self~valuing 53~through_self 53~valuing
+LOST 213920 73~plain | truth plain~rewriting rewriting~rewriting 73~plain 73~rewriting | now plain~rewriting rewriting~rewriting 73~rewriting
+MISSED 214285 73~rewriting | truth rewriting~valuing 73~rewriting | now rewriting~valuing 73~valuing
+NEW 214304 93~through_self | truth rewriting~valuing valuing~valuing 93~valuing | now rewriting~through_self rewriting~valuing through_self~valuing valuing~valuing 93~rewriting 93~through_self 93~valuing
+MISSED 214350 57~rewriting | truth 57~rewriting | now -
+LOST 214462 74~rewriting | truth plain~rewriting 74~rewriting | now plain~rewriting
+MISSED 214486 55~valuing | truth rewriting~rewriting rewriting~valuing 55~rewriting 55~valuing | now rewriting~rewriting rewriting~valuing 55~rewriting
+MISSED 214686 51~rewriting | truth 49~rewriting 51~rewriting | now 49~rewriting
+NEW 215163 valuing~valuing 82~plain | truth rewriting~valuing 82~rewriting 82~valuing | now plain~rewriting plain~valuing rewriting~valuing valuing~valuing 82~plain 82~rewriting 82~valuing
+MISSED 215273 55~valuing | truth rewriting~valuing 51~rewriting 55~valuing | now rewriting~valuing 51~rewriting
+MISSED 215876 54~valuing | truth rewriting~valuing 54~valuing | now rewriting~valuing
+MISSED 215943 63~plain | truth plain~rewriting 63~plain 63~rewriting | now plain~rewriting 63~rewriting
+NEW 216139 81~plain 81~valuing | truth rewriting~rewriting 81~rewriting | now plain~rewriting plain~valuing rewriting~rewriting rewriting~valuing valuing~valuing 81~plain 81~rewriting 81~valuing
+NEW 216226 59~rewriting | truth - | now plain~rewriting plain~valuing rewriting~valuing 59~plain 59~rewriting 59~valuing
+MISSED 216535 70~plain | truth plain~rewriting rewriting~rewriting 70~plain 70~rewriting | now plain~rewriting rewriting~rewriting 70~rewriting
+NEW 216664 rewriting~rewriting | truth plain~rewriting 54~plain 54~rewriting | now plain~plain plain~rewriting rewriting~rewriting 54~plain 54~rewriting
+NEW 216874 valuing~valuing | truth plain~valuing | now plain~plain plain~valuing valuing~valuing 56~plain 56~valuing
+MISSED 217080 75~rewriting | truth 75~rewriting | now -
+MISSED 217531 valuing~valuing | truth rewriting~valuing valuing~valuing 59~rewriting 59~valuing | now rewriting~valuing 59~rewriting 59~valuing
+NEW 217708 66~through_self 69~through_self | truth rewriting~valuing 66~rewriting 66~valuing 69~valuing | now rewriting~through_self rewriting~valuing through_self~valuing 66~rewriting 66~through_self 66~valuing 69~through_self 69~valuing
+MISSED 217740 60~rewriting | truth plain~rewriting 60~plain 60~rewriting | now plain~rewriting 60~plain
+MISSED 218227 valuing~valuing 55~valuing | truth rewriting~rewriting rewriting~valuing valuing~valuing 55~rewriting 55~valuing | now rewriting~rewriting rewriting~valuing 55~rewriting
+NEW 218308 rewriting~rewriting 78~rewriting | truth valuing~valuing 78~valuing | now rewriting~rewriting rewriting~valuing valuing~valuing 78~rewriting 78~valuing
+NEW 218446 73~plain | truth rewriting~valuing 73~rewriting 73~valuing | now plain~plain plain~rewriting plain~valuing rewriting~rewriting rewriting~valuing valuing~valuing 73~plain 73~rewriting 73~valuing
+MISSED 218809 50~plain | truth plain~rewriting 50~plain 50~rewriting | now plain~rewriting 50~rewriting
+MISSED 219003 55~valuing | truth rewriting~valuing 55~rewriting 55~valuing | now rewriting~valuing 55~rewriting
+MISSED 219386 56~plain | truth plain~rewriting 56~plain | now plain~rewriting
+MISSED 219460 plain~plain 51~plain | truth plain~plain plain~rewriting rewriting~rewriting 51~plain 51~rewriting | now plain~rewriting rewriting~rewriting 51~rewriting
+NEW 219581 73~through_self | truth - | now 73~through_self
+NEW 219603 67~rewriting 69~rewriting | truth 67~plain | now plain~plain plain~rewriting rewriting~rewriting 67~plain 67~rewriting 69~plain 69~rewriting
+NEW 219817 67~valuing | truth - | now 67~valuing
+NEW 219821 68~valuing | truth plain~plain plain~valuing 68~plain | now plain~plain plain~valuing 68~plain 68~valuing
+MISSED 219983 50~rewriting | truth 50~rewriting | now -
+{'undefined': 17971, 'programs': 2029, 'main missed': 162, 'main false': 975, 'main right': 1445, 'c87 missed': 144, 'c87 false': 898, 'c87 right': 1492, 'now missed': 77, 'now false': 926, 'now right': 1526, 'MISSED': 63, 'LOST': 7, 'NEW': 29}
+exit=0
