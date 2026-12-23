@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "concurrency_symbol_classifier.hpp"
 
+#include "synchronization_effects.hpp"
+
+#include <llvm/ADT/STLExtras.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/InstrTypes.h>
 #include <llvm/IR/Constants.h>
@@ -11,6 +14,8 @@
 #include <cctype>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 
 namespace ctrace::concurrency::internal::analysis
 {
@@ -295,6 +300,211 @@ namespace ctrace::concurrency::internal::analysis
     {
         const llvm::Function* callee = directCallee(call);
         return callee != nullptr && matchesPlainSymbol(canonicalName(*callee), "pthread_equal");
+    }
+
+    bool ConcurrencySymbolClassifier::isListedLibraryFunction(const llvm::Function& function)
+    {
+        // ponytail: those threads call most; one missing here is taken for another unit's when LLVM
+        // does not know it either, and to keep what it is handed.
+        static const std::unordered_map<std::string_view, unsigned> kParameters{
+            {"__assert_fail", 4},
+            {"__assert_rtn", 4},
+            {"__errno_location", 0},
+            {"__error", 0},
+            {"__fprintf_chk", 3},
+            {"__memcpy_chk", 4},
+            {"__memmove_chk", 4},
+            {"__memset_chk", 4},
+            {"__printf_chk", 2},
+            {"__snprintf_chk", 5},
+            {"__sprintf_chk", 4},
+            {"__strcat_chk", 3},
+            {"__strcpy_chk", 3},
+            {"__strncpy_chk", 4},
+            {"__vsnprintf_chk", 6},
+            {"_exit", 1},
+            {"accept", 3},
+            {"arc4random", 0},
+            {"atof", 1},
+            {"atoi", 1},
+            {"atol", 1},
+            {"atoll", 1},
+            {"bind", 3},
+            {"clock", 0},
+            {"clock_gettime", 2},
+            {"clock_nanosleep", 4},
+            {"close", 1},
+            {"connect", 3},
+            {"epoll_ctl", 4},
+            {"epoll_wait", 4},
+            {"fcntl", 2},
+            {"fgets", 3},
+            {"fprintf", 2},
+            {"fputs", 2},
+            {"fread", 4},
+            {"fsync", 1},
+            {"fwrite", 4},
+            {"getline", 3},
+            {"getpid", 0},
+            {"getrandom", 3},
+            {"gettid", 0},
+            {"gettimeofday", 2},
+            {"gmtime_r", 2},
+            {"kevent", 6},
+            {"listen", 2},
+            {"localtime_r", 2},
+            {"lseek", 3},
+            {"memcmp", 3},
+            {"memcpy", 3},
+            {"memmove", 3},
+            {"memset", 3},
+            {"mmap", 6},
+            {"munmap", 2},
+            {"nanosleep", 2},
+            {"perror", 1},
+            {"poll", 3},
+            {"printf", 1},
+            {"puts", 1},
+            {"rand", 0},
+            {"rand_r", 1},
+            {"random", 0},
+            {"read", 3},
+            {"recv", 4},
+            {"recvfrom", 6},
+            {"sched_get_priority_max", 1},
+            {"sched_get_priority_min", 1},
+            {"sched_getaffinity", 3},
+            {"sched_getcpu", 0},
+            {"sched_getparam", 2},
+            {"sched_getscheduler", 1},
+            {"sched_rr_get_interval", 2},
+            {"sched_setaffinity", 3},
+            {"sched_setparam", 2},
+            {"sched_setscheduler", 3},
+            {"sched_yield", 0},
+            {"select", 5},
+            {"sem_clockwait", 3},
+            {"sem_close", 1},
+            {"sem_destroy", 1},
+            {"sem_getvalue", 2},
+            {"sem_init", 3},
+            {"sem_open", 2},
+            {"sem_post", 1},
+            {"sem_timedwait", 2},
+            {"sem_trywait", 1},
+            {"sem_unlink", 1},
+            {"sem_wait", 1},
+            {"send", 4},
+            {"sendto", 6},
+            {"setsockopt", 5},
+            {"shutdown", 2},
+            {"sleep", 1},
+            {"snprintf", 3},
+            {"socket", 3},
+            {"sprintf", 2},
+            {"srand", 1},
+            {"srandom", 1},
+            {"sscanf", 2},
+            {"stpcpy", 2},
+            {"strcasecmp", 2},
+            {"strcat", 2},
+            {"strcmp", 2},
+            {"strcpy", 2},
+            {"strerror", 1},
+            {"strerror_r", 3},
+            {"strftime", 4},
+            {"strlen", 1},
+            {"strncasecmp", 3},
+            {"strncat", 3},
+            {"strncmp", 3},
+            {"strncpy", 3},
+            {"strnlen", 2},
+            {"sysconf", 1},
+            {"syslog", 2},
+            {"time", 1},
+            {"tolower", 1},
+            {"toupper", 1},
+            {"usleep", 1},
+            {"vfprintf", 3},
+            {"vprintf", 2},
+            {"vsnprintf", 4},
+            {"vsprintf", 3},
+            {"write", 3}};
+        const std::string canonical = canonicalName(function);
+        std::string_view name = canonical;
+        auto listed = kParameters.find(name);
+        if (listed == kParameters.end() && name.starts_with('_'))
+            listed = kParameters.find(name.substr(1));
+        return listed != kParameters.end() && listed->second == function.arg_size();
+    }
+
+    namespace
+    {
+        /// Whether `function`, which the unit only declares, is one of the runtime's or of the C++
+        /// library's that work on what threads wait on, a mutex, a condition, a read-write lock, a
+        /// spin lock, a barrier or a semaphore, which it takes first.
+        bool worksOnWaitedObject(const llvm::Function& function)
+        {
+            static constexpr std::string_view kPrefixes[] = {"pthread_mutex_", "pthread_cond_",
+                                                             "pthread_rwlock_", "pthread_spin_",
+                                                             "pthread_barrier_"};
+            const std::string canonical = canonicalName(function);
+            llvm::StringRef name = canonical;
+            if (isStdNamespaceSymbol(name))
+                return name.contains("mutex") || name.contains("condition_variable");
+            name.consume_front("_");
+            // A program may start the names of its own functions as those on semaphores do.
+            return std::any_of(std::begin(kPrefixes), std::end(kPrefixes),
+                               [&name](std::string_view prefix)
+                               { return name.starts_with(prefix); }) ||
+                   (name.starts_with("sem_") && name != "sem_open" && name != "sem_unlink" &&
+                    ConcurrencySymbolClassifier::isListedLibraryFunction(function));
+        }
+    } // namespace
+
+    bool ConcurrencySymbolClassifier::usedByRuntimeOnly(const llvm::CallBase& call,
+                                                        unsigned operand) const
+    {
+        const CallKind kind = classify(call);
+        if (isThreadHandleValue(kind, operand) ||
+            (plainLockEffect(kind).has_value() && operand == kLockOperandIndex))
+            return true;
+        const llvm::Function* callee = directCallee(call);
+        if (callee == nullptr || !callee->isDeclaration() || !worksOnWaitedObject(*callee))
+            return false;
+        // A wait on a condition takes its lock next, or what holds it. What else a call is handed
+        // is the program's: attributes, a deadline, a place to fill.
+        const llvm::StringRef name = callee->getName();
+        return operand == 0 || (operand == 1 && name.contains("cond") && name.contains("wait"));
+    }
+
+    bool ConcurrencySymbolClassifier::worksOnString(const llvm::CallBase& call) const
+    {
+        const llvm::Function* callee = directCallee(call);
+        if (callee == nullptr)
+            return false;
+        const std::string canonical = canonicalName(*callee);
+        const llvm::StringRef name = canonical;
+        // A view gives back the address of the text it was made from. Of the functions the unit
+        // defines, the members of the string alone are taken as the library writes them: a
+        // container of strings may keep what it is handed.
+        static constexpr std::string_view kMembers[] = {
+            "_ZNSt7__cxx1112basic_stringI", "_ZNKSt7__cxx1112basic_stringI",
+            "_ZNSt3__112basic_stringI", "_ZNKSt3__112basic_stringI"};
+        return isStdNamespaceSymbol(name) && !name.contains("basic_string_view") &&
+               (llvm::any_of(kMembers,
+                             [&](std::string_view member) { return name.starts_with(member); }) ||
+                (callee->isDeclaration() && name.contains("basic_stringI")));
+    }
+
+    bool ConcurrencySymbolClassifier::keepsNoPointer(const llvm::CallBase& call,
+                                                     unsigned operand) const
+    {
+        if (usedByRuntimeOnly(call, operand) || worksOnString(call) || releasesMemory(call))
+            return true;
+        const llvm::Function* callee = directCallee(call);
+        return callee != nullptr && callee->isDeclaration() &&
+               (worksOnWaitedObject(*callee) || isListedLibraryFunction(*callee));
     }
 
     bool ConcurrencySymbolClassifier::isAsyncSignalUnsafe(const llvm::CallBase& call) const
