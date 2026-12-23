@@ -1,0 +1,66 @@
+715058 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+MISSED 715179 55~plain | truth plain~through_self 55~plain 55~through_self | now plain~through_self 55~through_self
+NEW 715279 58~valuing | truth valuing~valuing | now valuing~valuing 58~valuing
+NEW 715285 83~through_self | truth plain~rewriting 83~plain | now plain~rewriting plain~through_self rewriting~through_self 83~plain 83~rewriting 83~through_self
+LOST 715294 73~through_self | truth through_self~valuing 73~through_self | now through_self~valuing valuing~valuing 73~valuing
+NEW 715300 89~valuing | truth rewriting~valuing 89~rewriting | now rewriting~rewriting rewriting~valuing 89~rewriting 89~valuing
+715302 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+MISSED 715304 56~rewriting | truth rewriting~rewriting 56~rewriting | now rewriting~rewriting
+MISSED 715357 57~valuing | truth rewriting~rewriting rewriting~valuing 57~rewriting 57~valuing | now rewriting~rewriting rewriting~valuing 57~rewriting
+715367 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+MISSED 715455 70~valuing | truth rewriting~through_self rewriting~valuing through_self~valuing 70~rewriting 70~through_self 70~valuing | now rewriting~rewriting rewriting~through_self rewriting~valuing through_self~valuing 70~rewriting 70~through_self
+NEW 715512 rewriting~rewriting 71~rewriting | truth - | now rewriting~rewriting 71~rewriting
+MISSED 715575 75~through_self | truth rewriting~through_self 75~rewriting 75~through_self | now rewriting~through_self 75~rewriting
+NEW 715618 76~rewriting | truth plain~plain 76~plain | now plain~plain plain~rewriting plain~valuing rewriting~rewriting rewriting~valuing 76~plain 76~rewriting 76~valuing
+715732 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+715742 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+715757 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+715795 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+MISSED 715821 59~rewriting | truth rewriting~through_self through_self~through_self 59~rewriting 59~through_self | now rewriting~through_self through_self~through_self 59~through_self
+715846 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+NEW 715882 through_self~through_self | truth 52~through_self | now through_self~through_self 52~through_self
+715918 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+MISSED 715927 54~through_self | truth through_self~through_self 54~through_self | now through_self~through_self
+MISSED 715952 63~valuing | truth through_self~valuing 63~through_self 63~valuing | now through_self~valuing 63~through_self
+715980 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+716001 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+MISSED 716022 60~valuing | truth through_self~valuing 60~through_self 60~valuing | now through_self~valuing 60~through_self
+MISSED 716046 80~valuing | truth plain~rewriting plain~valuing rewriting~valuing 78~plain 78~rewriting 78~valuing 80~plain 80~rewriting 80~valuing | now plain~rewriting plain~valuing rewriting~rewriting rewriting~valuing 78~plain 78~rewriting 78~valuing 80~plain 80~rewriting
+716062 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+LOST 716069 64~valuing | truth through_self~valuing 64~through_self 64~valuing | now through_self~valuing valuing~valuing 64~through_self
+MISSED 716070 78~through_self | truth plain~plain plain~through_self plain~valuing through_self~valuing valuing~valuing 78~plain 78~through_self 78~valuing | now plain~plain plain~through_self plain~valuing through_self~valuing valuing~valuing 78~plain 78~valuing
+716143 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+NEW 716148 62~through_self | truth plain~through_self 62~plain | now plain~through_self 62~plain 62~through_self
+MISSED 716188 70~plain | truth plain~through_self plain~valuing through_self~valuing 70~plain 70~through_self 70~valuing | now plain~through_self plain~valuing through_self~valuing 70~through_self 70~valuing
+716271 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+MISSED 716309 81~plain | truth plain~rewriting plain~valuing rewriting~valuing 81~plain 81~rewriting 81~valuing | now plain~rewriting plain~valuing rewriting~rewriting rewriting~valuing 81~rewriting 81~valuing
+716405 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+716629 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+MISSED 716653 53~rewriting | truth rewriting~rewriting 53~rewriting | now rewriting~rewriting
+NEW 716659 through_self~through_self | truth - | now through_self~through_self 67~through_self 68~through_self
+716699 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+NEW 716795 52~through_self | truth plain~through_self 52~plain | now plain~through_self 52~plain 52~through_self
+716831 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+MISSED 716883 valuing~valuing | truth plain~plain plain~rewriting plain~valuing rewriting~rewriting rewriting~valuing valuing~valuing 74~plain 74~rewriting 74~valuing | now plain~plain plain~rewriting plain~valuing rewriting~rewriting rewriting~valuing 74~plain 74~rewriting 74~valuing
+716919 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+NEW 716988 rewriting~rewriting | truth 74~rewriting | now rewriting~rewriting 74~rewriting
+NEW 717005 67~through_self | truth - | now rewriting~through_self 67~through_self
+MISSED 717012 76~valuing | truth rewriting~valuing 76~rewriting 76~valuing | now rewriting~valuing 76~rewriting
+MISSED 717141 plain~plain | truth plain~plain plain~through_self plain~valuing through_self~valuing valuing~valuing 98~plain 98~through_self 98~valuing | now plain~through_self plain~valuing through_self~valuing valuing~valuing 98~plain 98~through_self 98~valuing
+NEW 717145 70~valuing | truth valuing~valuing | now plain~valuing valuing~valuing 70~plain 70~valuing
+717225 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+MISSED 717283 62~valuing | truth through_self~through_self through_self~valuing 62~through_self 62~valuing | now through_self~through_self through_self~valuing 62~through_self
+717293 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+MISSED 717317 67~valuing | truth rewriting~rewriting rewriting~through_self rewriting~valuing through_self~valuing 67~rewriting 67~through_self 67~valuing | now rewriting~rewriting rewriting~through_self rewriting~valuing through_self~valuing 67~rewriting 67~through_self
+NEW 717468 62~rewriting | truth - | now 62~rewriting
+717483 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+MISSED 717584 62~valuing | truth through_self~through_self through_self~valuing 62~through_self 62~valuing | now through_self~through_self through_self~valuing 62~through_self
+717602 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+717649 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+717720 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+717723 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+MISSED 717795 80~valuing | truth through_self~through_self through_self~valuing 80~through_self 80~valuing | now through_self~through_self through_self~valuing 80~through_self
+717975 ERROR Command '['nice', '-n', '10', '/tmp/cta/build-main/coretrace_concurrency_analyze
+NEW 717989 through_self~through_self | truth rewriting~through_self 90~through_self | now rewriting~through_self through_self~through_self 90~through_self
+{'undefined': 2485, 'programs': 516, 'main missed': 46, 'main false': 181, 'main right': 349, 'c87 missed': 38, 'c87 false': 179, 'c87 right': 359, 'now missed': 23, 'now false': 187, 'now right': 367, 'errors': 27, 'MISSED': 21, 'NEW': 14, 'LOST': 2}
+exit=0

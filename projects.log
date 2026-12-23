@@ -1,0 +1,12 @@
+NEW 14112 DataRaceG@main:52~work:41 | store=static order=first arg=other work=a start=main stop=main step=field extra=current read=shared init=main
+NEW 14182 DataRaceG@main:58~work:41 | store=local order=last arg=task work=a start=a stop=main step=locked extra=current read=shared init=main
+ELSEWHERE 14323 DataRaceG@main:51~main:52~work:38 | store=extern order=last arg=null work=a start=main stop=main step=given extra=current read=field init=b
+NEW 14373 DataRaceG@main:52~work:42 | store=extern order=middle arg=other work=a start=main stop=main step=locked extra=current read=shared init=b
+NEW 14520 DataRaceG@main:52~work:42 | store=extern order=last arg=null work=a start=main stop=main step=reads extra=current read=shared init=b
+ELSEWHERE 14561 DataRaceG@main:51~work:41 | store=static order=last arg=null work=a start=main stop=main step=field extra=current read=shared init=b
+ELSEWHERE 14804 DataRaceG@main:58~work:42 | store=extern order=middle arg=other work=a start=a stop=main step=field extra=current read=shared init=main
+ELSEWHERE 14855 DataRaceG@main:52~main:53~work:38 | store=extern order=last arg=other work=a start=main stop=main step=field extra=current read=field init=main
+ELSEWHERE 14913 DataRaceG@main:53~work:42 | store=extern order=last arg=null work=a start=main stop=main step=field extra=current read=shared init=main
+ELSEWHERE 14934 DataRaceG@main:53~work:42 | store=extern order=middle arg=null work=a start=main stop=main step=field extra=current read=shared init=main
+1000 projects; with a false alert: {'main': 265, 'c87': 272, 'now': 266} ; now has one main has not on 10, 4 of them without any on main; only fewer on 3; errors 0
+exit=0
