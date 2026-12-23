@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -2324,13 +2325,51 @@ define internal void @after_run() {
         return ok;
     }
 
-    /// The rounds a loop -O0 lowers from a local counter runs at most (#241): a counter stored a
-    /// constant on the way in and its sum with a positive step in the one latch, tested against a
-    /// constant, bounds them; a bound read from a parameter, a counter written in the body or whose
-    /// address goes elsewhere, a second latch, or a counter counting down bounds nothing.
-    bool testCountedRoundsOfLoopsLoweredFromALocalCounter()
+    /// `blockRuns` of the block named `blockName` of `module`'s function `name`. The cycles its
+    /// tests stay in die here, so they are left out: a test is told by its block.
+    std::optional<ctrace::concurrency::internal::analysis::BlockRuns>
+    blockRunsOf(const llvm::Module& module, llvm::StringRef name, llvm::StringRef blockName,
+                llvm::ArrayRef<const llvm::CallBase*> calls = {})
     {
         namespace analysis = ctrace::concurrency::internal::analysis;
+        llvm::Function& function = *module.getFunction(name);
+        const llvm::DominatorTree dominators(function);
+        llvm::CycleInfo cycles;
+        cycles.compute(function);
+        const auto block = llvm::find_if(function, [&](const llvm::BasicBlock& each)
+                                         { return each.getName() == blockName; });
+        std::optional<analysis::BlockRuns> runs =
+            analysis::blockRuns(*block, cycles, dominators, calls);
+        if (runs.has_value())
+        {
+            for (auto& [test, cycle] : runs->tests)
+                cycle = nullptr;
+        }
+        return runs;
+    }
+
+    std::optional<unsigned>
+    countOf(const std::optional<ctrace::concurrency::internal::analysis::BlockRuns>& runs)
+    {
+        return runs.has_value() ? std::optional(runs->runs) : std::nullopt;
+    }
+
+    /// Whether `test` is the only test `runs` ends.
+    bool endsOnly(const std::optional<ctrace::concurrency::internal::analysis::BlockRuns>& runs,
+                  llvm::StringRef test)
+    {
+        return runs.has_value() && runs->tests.size() == 1 &&
+               runs->tests.front().first->getName() == test;
+    }
+
+    /// The runs a block of a loop -O0 lowers from a local counter makes at most (#241): a counter
+    /// stored a constant on the way in and its sum with a positive step, tested against a
+    /// constant, bounds them, one more for a block running before the test; a bound read from a
+    /// parameter, a counter written in the body or whose address goes elsewhere, a way back to
+    /// the test skipping the step, a counter counting down, or one wrapping before the test
+    /// leaves bounds nothing.
+    bool testBlockRunsOfLoopsLoweredFromALocalCounter()
+    {
         constexpr std::string_view kModule = R"(
 declare void @use(ptr)
 
@@ -2518,6 +2557,60 @@ inc:
 end:
   ret void
 }
+
+; One block raising its counter before the test reads it, which never sees 0: from 0 while above
+; 0, the loop runs until the counter wraps.
+define void @single_block_raising_first() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %loop
+loop:
+  call void @use(ptr null)
+  %w = load i32, ptr %i
+  %n = add i32 %w, 1
+  store i32 %n, ptr %i
+  %v = load i32, ptr %i
+  %c = icmp sgt i32 %v, 0
+  br i1 %c, label %loop, label %end
+end:
+  ret void
+}
+
+; One block raising its counter past the test's read: the test reads 0, 1 and 2.
+define void @single_block_reading_first() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %loop
+loop:
+  call void @use(ptr null)
+  %v = load i32, ptr %i
+  %n = add i32 %v, 1
+  store i32 %n, ptr %i
+  %c = icmp slt i32 %v, 2
+  br i1 %c, label %loop, label %end
+end:
+  ret void
+}
+
+; One block raising its counter before the test reads it: the test reads 1 and 2.
+define void @single_block_raising_first_below_two() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  br label %loop
+loop:
+  call void @use(ptr null)
+  %w = load i32, ptr %i
+  %n = add i32 %w, 1
+  store i32 %n, ptr %i
+  %v = load i32, ptr %i
+  %c = icmp slt i32 %v, 2
+  br i1 %c, label %loop, label %end
+end:
+  ret void
+}
 )";
         llvm::LLVMContext context;
         ctrace::concurrency::CompileError error;
@@ -2526,13 +2619,9 @@ end:
         if (!assertTrue(module != nullptr, "the module of loops parses: " + error.message))
             return false;
 
-        const auto roundsOf = [&](llvm::StringRef name) -> std::optional<unsigned>
-        {
-            llvm::Function& function = *module->getFunction(name);
-            const llvm::DominatorTree dominators(function);
-            const llvm::LoopInfo loops(dominators);
-            return analysis::countedRounds(*loops.getTopLevelLoops().front(), dominators);
-        };
+        const auto runsOf = [&](llvm::StringRef name, llvm::StringRef blockName)
+        { return countOf(blockRunsOf(*module, name, blockName)); };
+        const auto roundsOf = [&](llvm::StringRef name) { return runsOf(name, "body"); };
         bool ok = true;
         ok = assertTrue(roundsOf("two") == 2u, "a counter below 2 runs two rounds") && ok;
         ok = assertTrue(roundsOf("three") == 3u, "a counter below 3 runs three rounds") && ok;
@@ -2548,11 +2637,1720 @@ end:
                         "a counter whose address goes to a call bounds nothing") &&
              ok;
         ok = assertTrue(!roundsOf("two_latches").has_value(),
-                        "a loop with a second latch bounds nothing") &&
+                        "a way back to the test skipping the step bounds nothing") &&
              ok;
         ok = assertTrue(!roundsOf("countdown").has_value(),
                         "a counter counting down bounds nothing") &&
              ok;
+        ok = assertTrue(!runsOf("single_block_raising_first", "loop").has_value(),
+                        "one block raising its counter from 0 before a test staying above 0 bounds "
+                        "nothing") &&
+             ok;
+        ok = assertTrue(runsOf("single_block_reading_first", "loop") == 3u,
+                        "one block raising its counter past the test's read runs three times") &&
+             ok;
+        ok = assertTrue(runsOf("single_block_raising_first_below_two", "loop") == 2u,
+                        "one block raising its counter before the test reads it runs twice") &&
+             ok;
+        return ok;
+    }
+
+    /// The runs of blocks in cycles a loop, a nest of loops or `goto` builds (#241): a block no
+    /// cycle passes runs once; a cycle of two entries counts the runs of the one reaching the
+    /// block before the test; an inner cycle counts its runs by those of the stores of its
+    /// counter's constants and of the blocks entering it, a counter never reset leaving no run to
+    /// a later entering, and one a break leaves before its step letting the next entering stay
+    /// again; a bound read from a parameter, or a test comparing a value read before the cycle,
+    /// bounds nothing.
+    bool testBlockRunsOfCyclesNestedOrBuiltByGoto()
+    {
+        constexpr std::string_view kModule = R"(
+; `if (c) use(); use();`: no cycle passes either call.
+define void @straight(i32 noundef %c) {
+entry:
+  %c.addr = alloca i32, align 4
+  store i32 %c, ptr %c.addr, align 4
+  %0 = load i32, ptr %c.addr, align 4
+  %tobool = icmp ne i32 %0, 0
+  br i1 %tobool, label %if.then, label %if.end
+
+if.then:                                          ; preds = %entry
+  call void @use()
+  br label %if.end
+
+if.end:                                           ; preds = %if.then, %entry
+  call void @use()
+  ret void
+}
+
+declare void @use()
+
+; `for (int i = 0; i < 2; ++i) use();`
+define void @loop_two() {
+entry:
+  %i = alloca i32, align 4
+  store i32 0, ptr %i, align 4
+  br label %for.cond
+
+for.cond:                                         ; preds = %for.inc, %entry
+  %0 = load i32, ptr %i, align 4
+  %cmp = icmp slt i32 %0, 2
+  br i1 %cmp, label %for.body, label %for.end
+
+for.body:                                         ; preds = %for.cond
+  call void @use()
+  br label %for.inc
+
+for.inc:                                          ; preds = %for.body
+  %1 = load i32, ptr %i, align 4
+  %inc = add nsw i32 %1, 1
+  store i32 %inc, ptr %i, align 4
+  br label %for.cond
+
+for.end:                                          ; preds = %for.cond
+  ret void
+}
+
+; `int i = 0; if (c) goto call; goto test; call: use(); test: if (i++ < 1) goto call;`:
+; a cycle `goto` builds with two entries, the call one of them.
+define void @goto_twice(i32 noundef %c) {
+entry:
+  %c.addr = alloca i32, align 4
+  %i = alloca i32, align 4
+  store i32 %c, ptr %c.addr, align 4
+  store i32 0, ptr %i, align 4
+  %0 = load i32, ptr %c.addr, align 4
+  %tobool = icmp ne i32 %0, 0
+  br i1 %tobool, label %if.then, label %if.end
+
+if.then:                                          ; preds = %entry
+  br label %call
+
+if.end:                                           ; preds = %entry
+  br label %test
+
+call:                                             ; preds = %if.then1, %if.then
+  call void @use()
+  br label %test
+
+test:                                             ; preds = %call, %if.end
+  %1 = load i32, ptr %i, align 4
+  %inc = add nsw i32 %1, 1
+  store i32 %inc, ptr %i, align 4
+  %cmp = icmp slt i32 %1, 1
+  br i1 %cmp, label %if.then1, label %if.end2
+
+if.then1:                                         ; preds = %test
+  br label %call
+
+if.end2:                                          ; preds = %test
+  ret void
+}
+
+; `int i = 0; if (c) goto bump; goto check; bump: ++i; check: if (i < 2) goto bump; use();`:
+; the call past a cycle, on none.
+define void @unrelated_cycle(i32 noundef %c) {
+entry:
+  %c.addr = alloca i32, align 4
+  %i = alloca i32, align 4
+  store i32 %c, ptr %c.addr, align 4
+  store i32 0, ptr %i, align 4
+  %0 = load i32, ptr %c.addr, align 4
+  %tobool = icmp ne i32 %0, 0
+  br i1 %tobool, label %if.then, label %if.end
+
+if.then:                                          ; preds = %entry
+  br label %bump
+
+if.end:                                           ; preds = %entry
+  br label %check
+
+bump:                                             ; preds = %if.then1, %if.then
+  %1 = load i32, ptr %i, align 4
+  %inc = add nsw i32 %1, 1
+  store i32 %inc, ptr %i, align 4
+  br label %check
+
+check:                                            ; preds = %bump, %if.end
+  %2 = load i32, ptr %i, align 4
+  %cmp = icmp slt i32 %2, 2
+  br i1 %cmp, label %if.then1, label %if.end2
+
+if.then1:                                         ; preds = %check
+  br label %bump
+
+if.end2:                                          ; preds = %check
+  call void @use()
+  ret void
+}
+
+; `for (int a = 0; a < 2; ++a) for (int b = 0; b < 1; ++b) use();`
+define void @nested() {
+entry:
+  %a = alloca i32, align 4
+  %b = alloca i32, align 4
+  store i32 0, ptr %a, align 4
+  br label %for.cond
+
+for.cond:                                         ; preds = %for.inc4, %entry
+  %0 = load i32, ptr %a, align 4
+  %cmp = icmp slt i32 %0, 2
+  br i1 %cmp, label %for.body, label %for.end6
+
+for.body:                                         ; preds = %for.cond
+  store i32 0, ptr %b, align 4
+  br label %for.cond1
+
+for.cond1:                                        ; preds = %for.inc, %for.body
+  %1 = load i32, ptr %b, align 4
+  %cmp2 = icmp slt i32 %1, 1
+  br i1 %cmp2, label %for.body3, label %for.end
+
+for.body3:                                        ; preds = %for.cond1
+  call void @use()
+  br label %for.inc
+
+for.inc:                                          ; preds = %for.body3
+  %2 = load i32, ptr %b, align 4
+  %inc = add nsw i32 %2, 1
+  store i32 %inc, ptr %b, align 4
+  br label %for.cond1
+
+for.end:                                          ; preds = %for.cond1
+  br label %for.inc4
+
+for.inc4:                                         ; preds = %for.end
+  %3 = load i32, ptr %a, align 4
+  %inc5 = add nsw i32 %3, 1
+  store i32 %inc5, ptr %a, align 4
+  br label %for.cond
+
+for.end6:                                         ; preds = %for.cond
+  ret void
+}
+
+; `int b = 0; for (int a = 0; a < 2; ++a) for (; b < 1; ++b) use();`: the inner counter is
+; stored 0 once, before the outer loop.
+define void @never_reset() {
+entry:
+  %b = alloca i32, align 4
+  %a = alloca i32, align 4
+  store i32 0, ptr %b, align 4
+  store i32 0, ptr %a, align 4
+  br label %for.cond
+
+for.cond:                                         ; preds = %for.inc4, %entry
+  %0 = load i32, ptr %a, align 4
+  %cmp = icmp slt i32 %0, 2
+  br i1 %cmp, label %for.body, label %for.end6
+
+for.body:                                         ; preds = %for.cond
+  br label %for.cond1
+
+for.cond1:                                        ; preds = %for.inc, %for.body
+  %1 = load i32, ptr %b, align 4
+  %cmp2 = icmp slt i32 %1, 1
+  br i1 %cmp2, label %for.body3, label %for.end
+
+for.body3:                                        ; preds = %for.cond1
+  call void @use()
+  br label %for.inc
+
+for.inc:                                          ; preds = %for.body3
+  %2 = load i32, ptr %b, align 4
+  %inc = add nsw i32 %2, 1
+  store i32 %inc, ptr %b, align 4
+  br label %for.cond1
+
+for.end:                                          ; preds = %for.cond1
+  br label %for.inc4
+
+for.inc4:                                         ; preds = %for.end
+  %3 = load i32, ptr %a, align 4
+  %inc5 = add nsw i32 %3, 1
+  store i32 %inc5, ptr %a, align 4
+  br label %for.cond
+
+for.end6:                                         ; preds = %for.cond
+  ret void
+}
+
+; `for (int i = 0; i < n; ++i) use();`
+define void @unknown(i32 noundef %n) {
+entry:
+  %n.addr = alloca i32, align 4
+  %i = alloca i32, align 4
+  store i32 %n, ptr %n.addr, align 4
+  store i32 0, ptr %i, align 4
+  br label %for.cond
+
+for.cond:                                         ; preds = %for.inc, %entry
+  %0 = load i32, ptr %i, align 4
+  %1 = load i32, ptr %n.addr, align 4
+  %cmp = icmp slt i32 %0, %1
+  br i1 %cmp, label %for.body, label %for.end
+
+for.body:                                         ; preds = %for.cond
+  call void @use()
+  br label %for.inc
+
+for.inc:                                          ; preds = %for.body
+  %2 = load i32, ptr %i, align 4
+  %inc = add nsw i32 %2, 1
+  store i32 %inc, ptr %i, align 4
+  br label %for.cond
+
+for.end:                                          ; preds = %for.cond
+  ret void
+}
+
+; `int b = 0; for (int a = 0; a < 3; ++a) for (; b < 1; ++b) { use(); if (c) break; }`: the
+; break leaves the inner loop before its step, which the next round of the outer one enters
+; with the counter unchanged.
+define void @break_reentered(i32 noundef %c) {
+entry:
+  %c.addr = alloca i32, align 4
+  %b = alloca i32, align 4
+  %a = alloca i32, align 4
+  store i32 %c, ptr %c.addr, align 4
+  store i32 0, ptr %b, align 4
+  store i32 0, ptr %a, align 4
+  br label %for.cond
+
+for.cond:                                         ; preds = %for.inc4, %entry
+  %0 = load i32, ptr %a, align 4
+  %cmp = icmp slt i32 %0, 3
+  br i1 %cmp, label %for.body, label %for.end6
+
+for.body:                                         ; preds = %for.cond
+  br label %for.cond1
+
+for.cond1:                                        ; preds = %for.inc, %for.body
+  %1 = load i32, ptr %b, align 4
+  %cmp2 = icmp slt i32 %1, 1
+  br i1 %cmp2, label %for.body3, label %for.end
+
+for.body3:                                        ; preds = %for.cond1
+  call void @use()
+  %2 = load i32, ptr %c.addr, align 4
+  %tobool = icmp ne i32 %2, 0
+  br i1 %tobool, label %if.then, label %if.end
+
+if.then:                                          ; preds = %for.body3
+  br label %for.end
+
+if.end:                                           ; preds = %for.body3
+  br label %for.inc
+
+for.inc:                                          ; preds = %if.end
+  %3 = load i32, ptr %b, align 4
+  %inc = add nsw i32 %3, 1
+  store i32 %inc, ptr %b, align 4
+  br label %for.cond1
+
+for.end:                                          ; preds = %if.then, %for.cond1
+  br label %for.inc4
+
+for.inc4:                                         ; preds = %for.end
+  %4 = load i32, ptr %a, align 4
+  %inc5 = add nsw i32 %4, 1
+  store i32 %inc5, ptr %a, align 4
+  br label %for.cond
+
+for.end6:                                         ; preds = %for.cond
+  ret void
+}
+
+; `int b = 0; for (int a = 0; a < 3; ++a) for (; b < 1; ++b) { use(); if (c) return; }`
+define void @return_inside(i32 noundef %c) {
+entry:
+  %c.addr = alloca i32, align 4
+  %b = alloca i32, align 4
+  %a = alloca i32, align 4
+  store i32 %c, ptr %c.addr, align 4
+  store i32 0, ptr %b, align 4
+  store i32 0, ptr %a, align 4
+  br label %for.cond
+
+for.cond:                                         ; preds = %for.inc4, %entry
+  %0 = load i32, ptr %a, align 4
+  %cmp = icmp slt i32 %0, 3
+  br i1 %cmp, label %for.body, label %for.end6
+
+for.body:                                         ; preds = %for.cond
+  br label %for.cond1
+
+for.cond1:                                        ; preds = %for.inc, %for.body
+  %1 = load i32, ptr %b, align 4
+  %cmp2 = icmp slt i32 %1, 1
+  br i1 %cmp2, label %for.body3, label %for.end
+
+for.body3:                                        ; preds = %for.cond1
+  call void @use()
+  %2 = load i32, ptr %c.addr, align 4
+  %tobool = icmp ne i32 %2, 0
+  br i1 %tobool, label %if.then, label %if.end
+
+if.then:                                          ; preds = %for.body3
+  br label %for.end6
+
+if.end:                                           ; preds = %for.body3
+  br label %for.inc
+
+for.inc:                                          ; preds = %if.end
+  %3 = load i32, ptr %b, align 4
+  %inc = add nsw i32 %3, 1
+  store i32 %inc, ptr %b, align 4
+  br label %for.cond1
+
+for.end:                                          ; preds = %for.cond1
+  br label %for.inc4
+
+for.inc4:                                         ; preds = %for.end
+  %4 = load i32, ptr %a, align 4
+  %inc5 = add nsw i32 %4, 1
+  store i32 %inc5, ptr %a, align 4
+  br label %for.cond
+
+for.end6:                                         ; preds = %if.then, %for.cond
+  ret void
+}
+
+; The test compares a value read before the loop, which the step never changes: the loop runs
+; without end, though the counter rises below 2.
+define void @stale_read() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  %v = load i32, ptr %i
+  br label %test
+test:
+  %c = icmp slt i32 %v, 2
+  br i1 %c, label %body, label %end
+body:
+  call void @use()
+  %w = load i32, ptr %i
+  %n = add i32 %w, 1
+  store i32 %n, ptr %i
+  br label %test
+end:
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of cycles parses: " + error.message))
+            return false;
+
+        const auto runsOf = [&](llvm::StringRef name, llvm::StringRef blockName)
+        { return countOf(blockRunsOf(*module, name, blockName)); };
+        bool ok = true;
+        ok = assertTrue(runsOf("straight", "if.then") == 1u && runsOf("straight", "if.end") == 1u,
+                        "a block no cycle passes runs once") &&
+             ok;
+        ok = assertTrue(runsOf("loop_two", "for.body") == 2u,
+                        "the body of a loop of two rounds runs twice") &&
+             ok;
+        ok = assertTrue(runsOf("goto_twice", "call") == 2u,
+                        "a block entering a cycle goto builds before its test runs twice") &&
+             ok;
+        ok = assertTrue(runsOf("unrelated_cycle", "if.end2") == 1u,
+                        "a block past a cycle runs once") &&
+             ok;
+        ok = assertTrue(runsOf("nested", "for.body3") == 2u,
+                        "an inner loop of one round in two rounds runs twice") &&
+             ok;
+        ok = assertTrue(runsOf("never_reset", "for.body3") == 1u,
+                        "an inner loop whose counter is never reset runs once in all") &&
+             ok;
+        ok = assertTrue(!runsOf("unknown", "for.body").has_value(),
+                        "a bound a parameter gives bounds nothing") &&
+             ok;
+        ok = assertTrue(runsOf("break_reentered", "for.body3") == 3u,
+                        "an inner loop a break leaves before its step runs in every outer round") &&
+             ok;
+        ok = assertTrue(runsOf("return_inside", "for.body3") == 1u,
+                        "an inner loop a return leaves runs once in all") &&
+             ok;
+        ok = assertTrue(!runsOf("stale_read", "body").has_value(),
+                        "a test comparing a value read before the cycle bounds nothing") &&
+             ok;
+        return ok;
+    }
+
+    /// The step of a counter raises the value read in its own block (#241): one read before the
+    /// cycle and raised again and again leaves the counter where it is, and bounds nothing.
+    bool testBlockRunsTakeTheStepFromAReadInItsBlock()
+    {
+        constexpr std::string_view kModule = R"(
+@stale_calls = internal global i32 0
+
+define void @stale_use() {
+entry:
+  %n = load i32, ptr @stale_calls
+  %inc = add i32 %n, 1
+  store i32 %inc, ptr @stale_calls
+  ret void
+}
+
+; The step raises %saved, read before the cycle: the counter stays at 1, below 2, and only the
+; third call stops the cycle.
+define i32 @stale_main() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  %saved = load i32, ptr %i
+  br label %test
+test:
+  %v = load i32, ptr %i
+  %c = icmp slt i32 %v, 2
+  br i1 %c, label %body, label %end
+body:
+  call void @stale_use()
+  %calls = load i32, ptr @stale_calls
+  %stop = icmp eq i32 %calls, 3
+  br i1 %stop, label %end, label %inc
+inc:
+  %n = add i32 %saved, 1
+  store i32 %n, ptr %i
+  br label %test
+end:
+  %result = load i32, ptr @stale_calls
+  ret i32 %result
+}
+
+@fresh_calls = internal global i32 0
+
+define void @fresh_use() {
+entry:
+  %n = load i32, ptr @fresh_calls
+  %inc = add i32 %n, 1
+  store i32 %inc, ptr @fresh_calls
+  ret void
+}
+
+; The step raises the value it reads itself: the test stays twice.
+define i32 @fresh_main() {
+entry:
+  %i = alloca i32
+  store i32 0, ptr %i
+  %saved = load i32, ptr %i
+  br label %test
+test:
+  %v = load i32, ptr %i
+  %c = icmp slt i32 %v, 2
+  br i1 %c, label %body, label %end
+body:
+  call void @fresh_use()
+  %calls = load i32, ptr @fresh_calls
+  %stop = icmp eq i32 %calls, 3
+  br i1 %stop, label %end, label %inc
+inc:
+  %current = load i32, ptr %i
+  %n = add i32 %current, 1
+  store i32 %n, ptr %i
+  br label %test
+end:
+  %result = load i32, ptr @fresh_calls
+  ret i32 %result
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of steps parses: " + error.message))
+            return false;
+
+        bool ok = true;
+        ok = assertTrue(!countOf(blockRunsOf(*module, "stale_main", "body")).has_value(),
+                        "a step raising a value read before the cycle bounds nothing") &&
+             ok;
+        ok = assertTrue(countOf(blockRunsOf(*module, "fresh_main", "body")) == 2u,
+                        "a step raising a value read in its block bounds the body to two runs") &&
+             ok;
+        return ok;
+    }
+
+    /// The dominance guard of a counter, which is conservative (#241). `blockRuns` bounds a cycle
+    /// by its counter only when a store of a constant stands in a block dominating the entries of
+    /// the cycle: every way in then follows one, whatever the branches before the cycle test. Here
+    /// the store stands on one side of a branch, so it dominates nothing past it. No run enters
+    /// the cycle without it, since a second branch tests the same flag, and the body runs once at
+    /// most: one would be a right bound, and the most precise. The guard does not compare the two
+    /// branches, so it gives none, which its callers take as any number of runs: a caller loses
+    /// precision, never a run. This checks that the guard refuses, not that nothing better can be
+    /// said: an analysis comparing the two branches may give one here, and nothing else.
+    bool testBlockRunsRefuseACounterNotSetOnEveryWayIn()
+    {
+        constexpr std::string_view kModule = R"(
+; There is no single initializing store dominating the cycle.
+; The uninitialized path cannot enter it because the two branches use the same flag.
+declare void @use()
+define void @guarded(i1 noundef %ok) {
+entry:
+  %i = alloca i32
+  br i1 %ok, label %init, label %guard
+init:
+  store i32 0, ptr %i
+  br label %guard
+guard:
+  br i1 %ok, label %test, label %end
+test:
+  %v = load i32, ptr %i
+  %c = icmp slt i32 %v, 1
+  br i1 %c, label %body, label %end
+body:
+  call void @use()
+  %w = load i32, ptr %i
+  %n = add i32 %w, 1
+  store i32 %n, ptr %i
+  br label %test
+end:
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of the guard parses: " + error.message))
+            return false;
+
+        return assertTrue(!countOf(blockRunsOf(*module, "guarded", "body")).has_value(),
+                          "a counter set on one way in only bounds nothing");
+    }
+
+    /// The first call `module`'s function `name` makes.
+    const llvm::CallBase* callIn(const llvm::Module& module, llvm::StringRef name)
+    {
+        for (const llvm::Instruction& instruction : llvm::instructions(*module.getFunction(name)))
+        {
+            if (const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction))
+                return call;
+        }
+        return nullptr;
+    }
+
+    /// A run takes the values a call gives the parameters (#241): a goto cycle whose test compares
+    /// its counter with a parameter, entered at the creation when the parameter is 0, runs it once
+    /// for 0 and 1, twice for 2, the most over several calls, and unbounded otherwise.
+    bool testBlockRunsTakeTheValuesOfTheirCalls()
+    {
+        constexpr std::string_view kModule = R"(
+declare void @use()
+
+; `int round = 0; if (count == 0) goto create; goto test; create: use();
+; test: if (round++ < count) goto create;`
+define void @start(i32 noundef %count) {
+entry:
+  %count.addr = alloca i32, align 4
+  %round = alloca i32, align 4
+  store i32 %count, ptr %count.addr, align 4
+  store i32 0, ptr %round, align 4
+  %0 = load i32, ptr %count.addr, align 4
+  %cmp = icmp eq i32 %0, 0
+  br i1 %cmp, label %if.then, label %if.end
+
+if.then:
+  br label %create
+
+if.end:
+  br label %test
+
+create:
+  call void @use()
+  br label %test
+
+test:
+  %1 = load i32, ptr %round, align 4
+  %inc = add nsw i32 %1, 1
+  store i32 %inc, ptr %round, align 4
+  %2 = load i32, ptr %count.addr, align 4
+  %cmp1 = icmp slt i32 %1, %2
+  br i1 %cmp1, label %if.then2, label %if.end3
+
+if.then2:
+  br label %create
+
+if.end3:
+  ret void
+}
+
+define void @call_zero() {
+entry:
+  call void @start(i32 noundef 0)
+  ret void
+}
+
+define void @call_one() {
+entry:
+  call void @start(i32 noundef 1)
+  ret void
+}
+
+define void @call_two() {
+entry:
+  call void @start(i32 noundef 2)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of calls parses: " + error.message))
+            return false;
+
+        const llvm::CallBase* zero = callIn(*module, "call_zero");
+        const llvm::CallBase* one = callIn(*module, "call_one");
+        const llvm::CallBase* two = callIn(*module, "call_two");
+        const llvm::CallBase* unknown = nullptr;
+        const auto creations = [&](llvm::ArrayRef<const llvm::CallBase*> calls)
+        { return countOf(blockRunsOf(*module, "start", "create", calls)); };
+        bool ok = true;
+        ok = assertTrue(creations({zero}) == 1u,
+                        "start(0) enters at the creation and runs it once") &&
+             ok;
+        ok = assertTrue(creations({one}) == 1u,
+                        "start(1) enters at the test and runs the creation once") &&
+             ok;
+        ok = assertTrue(creations({two}) == 2u, "start(2) runs the creation twice") && ok;
+        ok = assertTrue(creations({one, two}) == 2u,
+                        "calls of start(1) and start(2) run it twice at most") &&
+             ok;
+        ok = assertTrue(!creations({}).has_value(), "with no call known, the bound is unknown") &&
+             ok;
+        ok = assertTrue(!creations({one, unknown}).has_value(),
+                        "a run whose values none tells bounds nothing") &&
+             ok;
+        return ok;
+    }
+
+    /// A condition of parameters holds throughout a run or not (#241): a break on `argc > 1` makes
+    /// two runs either way, and once the block made them, only the inner test stays no more; two
+    /// comparisons of argc with two constants stay apart.
+    bool testBlockRunsSplitOnAConditionOfTheRun()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+declare void @use()
+
+declare void @use_other()
+
+; `int inner = 0; for (int outer = 0; outer < 2; ++outer) for (; inner < 2; ++inner)
+; { use(); if (argc > 1) break; }`
+define void @break_on_argc(i32 noundef %argc) {
+entry:
+  %argc.addr = alloca i32, align 4
+  %inner = alloca i32, align 4
+  %outer = alloca i32, align 4
+  store i32 %argc, ptr %argc.addr, align 4
+  store i32 0, ptr %inner, align 4
+  store i32 0, ptr %outer, align 4
+  br label %for.cond
+
+for.cond:
+  %0 = load i32, ptr %outer, align 4
+  %cmp = icmp slt i32 %0, 2
+  br i1 %cmp, label %for.body, label %for.end7
+
+for.body:
+  br label %for.cond1
+
+for.cond1:
+  %1 = load i32, ptr %inner, align 4
+  %cmp2 = icmp slt i32 %1, 2
+  br i1 %cmp2, label %for.body3, label %for.end.loopexit
+
+for.body3:
+  call void @use()
+  %2 = load i32, ptr %argc.addr, align 4
+  %cmp4 = icmp sgt i32 %2, 1
+  br i1 %cmp4, label %if.then, label %if.end
+
+if.then:
+  br label %for.end
+
+if.end:
+  br label %for.inc
+
+for.inc:
+  %3 = load i32, ptr %inner, align 4
+  %inc = add nsw i32 %3, 1
+  store i32 %inc, ptr %inner, align 4
+  br label %for.cond1
+
+for.end.loopexit:
+  br label %for.end
+
+for.end:
+  br label %for.inc5
+
+for.inc5:
+  %4 = load i32, ptr %outer, align 4
+  %inc6 = add nsw i32 %4, 1
+  store i32 %inc6, ptr %outer, align 4
+  br label %for.cond
+
+for.end7:
+  ret void
+}
+
+; `int inner = 0; for (int outer = 0; outer < 3; ++outer) for (; inner < 1; ++inner)
+; { use(); if (argc > 1) { if (argc > 2) continue; break; } }`
+define void @break_on_two(i32 noundef %argc) {
+entry:
+  %argc.addr = alloca i32, align 4
+  %inner = alloca i32, align 4
+  %outer = alloca i32, align 4
+  store i32 %argc, ptr %argc.addr, align 4
+  store i32 0, ptr %inner, align 4
+  store i32 0, ptr %outer, align 4
+  br label %for.cond
+
+for.cond:
+  %0 = load i32, ptr %outer, align 4
+  %cmp = icmp slt i32 %0, 3
+  br i1 %cmp, label %for.body, label %for.end10
+
+for.body:
+  br label %for.cond1
+
+for.cond1:
+  %1 = load i32, ptr %inner, align 4
+  %cmp2 = icmp slt i32 %1, 1
+  br i1 %cmp2, label %for.body3, label %for.end.loopexit
+
+for.body3:
+  call void @use()
+  %2 = load i32, ptr %argc.addr, align 4
+  %cmp4 = icmp sgt i32 %2, 1
+  br i1 %cmp4, label %if.then, label %if.end7
+
+if.then:
+  %3 = load i32, ptr %argc.addr, align 4
+  %cmp5 = icmp sgt i32 %3, 2
+  br i1 %cmp5, label %if.then6, label %if.end
+
+if.then6:
+  br label %for.inc
+
+if.end:
+  br label %for.end
+
+if.end7:
+  br label %for.inc
+
+for.inc:
+  %4 = load i32, ptr %inner, align 4
+  %inc = add nsw i32 %4, 1
+  store i32 %inc, ptr %inner, align 4
+  br label %for.cond1
+
+for.end.loopexit:
+  br label %for.end
+
+for.end:
+  br label %for.inc8
+
+for.inc8:
+  %5 = load i32, ptr %outer, align 4
+  %inc9 = add nsw i32 %5, 1
+  store i32 %inc9, ptr %outer, align 4
+  br label %for.cond
+
+for.end10:
+  ret void
+}
+
+; `int inner = 0; for (int outer = 0; outer < 2; ++outer) for (; inner < 1; ++inner)
+; { use(); if (argc > 1) { for (int spin = 0; spin < 2; ++spin) use_other(); break; } }`
+define void @spin_after(i32 noundef %argc) {
+entry:
+  %argc.addr = alloca i32, align 4
+  %inner = alloca i32, align 4
+  %outer = alloca i32, align 4
+  %spin = alloca i32, align 4
+  store i32 %argc, ptr %argc.addr, align 4
+  store i32 0, ptr %inner, align 4
+  store i32 0, ptr %outer, align 4
+  br label %for.cond
+
+for.cond:
+  %0 = load i32, ptr %outer, align 4
+  %cmp = icmp slt i32 %0, 2
+  br i1 %cmp, label %for.body, label %for.end13
+
+for.body:
+  br label %for.cond1
+
+for.cond1:
+  %1 = load i32, ptr %inner, align 4
+  %cmp2 = icmp slt i32 %1, 1
+  br i1 %cmp2, label %for.body3, label %for.end10.loopexit
+
+for.body3:
+  call void @use()
+  %2 = load i32, ptr %argc.addr, align 4
+  %cmp4 = icmp sgt i32 %2, 1
+  br i1 %cmp4, label %if.then, label %if.end
+
+if.then:
+  store i32 0, ptr %spin, align 4
+  br label %for.cond5
+
+for.cond5:
+  %3 = load i32, ptr %spin, align 4
+  %cmp6 = icmp slt i32 %3, 2
+  br i1 %cmp6, label %for.body7, label %for.end
+
+for.body7:
+  call void @use_other()
+  br label %for.inc
+
+for.inc:
+  %4 = load i32, ptr %spin, align 4
+  %inc = add nsw i32 %4, 1
+  store i32 %inc, ptr %spin, align 4
+  br label %for.cond5
+
+for.end:
+  br label %for.end10
+
+if.end:
+  br label %for.inc8
+
+for.inc8:
+  %5 = load i32, ptr %inner, align 4
+  %inc9 = add nsw i32 %5, 1
+  store i32 %inc9, ptr %inner, align 4
+  br label %for.cond1
+
+for.end10.loopexit:
+  br label %for.end10
+
+for.end10:
+  br label %for.inc11
+
+for.inc11:
+  %6 = load i32, ptr %outer, align 4
+  %inc12 = add nsw i32 %6, 1
+  store i32 %inc12, ptr %outer, align 4
+  br label %for.cond
+
+for.end13:
+  ret void
+}
+
+; `int inner = 0; for (int outer = 0; outer < 2; ++outer) for (; inner < 2; ++inner)
+; { use(); if (argc > 1) {} else break; }`
+define void @break_unless_argc(i32 noundef %argc) {
+entry:
+  %argc.addr = alloca i32, align 4
+  %inner = alloca i32, align 4
+  %outer = alloca i32, align 4
+  store i32 %argc, ptr %argc.addr, align 4
+  store i32 0, ptr %inner, align 4
+  store i32 0, ptr %outer, align 4
+  br label %for.cond
+
+for.cond:
+  %0 = load i32, ptr %outer, align 4
+  %cmp = icmp slt i32 %0, 2
+  br i1 %cmp, label %for.body, label %for.end7
+
+for.body:
+  br label %for.cond1
+
+for.cond1:
+  %1 = load i32, ptr %inner, align 4
+  %cmp2 = icmp slt i32 %1, 2
+  br i1 %cmp2, label %for.body3, label %for.end.loopexit
+
+for.body3:
+  call void @use()
+  %2 = load i32, ptr %argc.addr, align 4
+  %cmp4 = icmp sgt i32 %2, 1
+  br i1 %cmp4, label %if.then, label %if.else
+
+if.then:
+  br label %if.end
+
+if.else:
+  br label %for.end
+
+if.end:
+  br label %for.inc
+
+for.inc:
+  %3 = load i32, ptr %inner, align 4
+  %inc = add nsw i32 %3, 1
+  store i32 %inc, ptr %inner, align 4
+  br label %for.cond1
+
+for.end.loopexit:
+  br label %for.end
+
+for.end:
+  br label %for.inc5
+
+for.inc5:
+  %4 = load i32, ptr %outer, align 4
+  %inc6 = add nsw i32 %4, 1
+  store i32 %inc6, ptr %outer, align 4
+  br label %for.cond
+
+for.end7:
+  ret void
+}
+
+; `int spin = 0; for (int outer = 0; outer < 2; ++outer) { goto call;
+; test: if (spin++ < 2) goto inbody; goto out; inbody: use_other(); if (k) goto call; goto test;
+; call: use(); goto test; out:; }`
+define void @enter_at_call(i32 noundef %k) {
+entry:
+  %k.addr = alloca i32, align 4
+  %spin = alloca i32, align 4
+  %outer = alloca i32, align 4
+  store i32 %k, ptr %k.addr, align 4
+  store i32 0, ptr %spin, align 4
+  store i32 0, ptr %outer, align 4
+  br label %for.cond
+
+for.cond:
+  %0 = load i32, ptr %outer, align 4
+  %cmp = icmp slt i32 %0, 2
+  br i1 %cmp, label %for.body, label %for.end
+
+for.body:
+  br label %call
+
+test:
+  %1 = load i32, ptr %spin, align 4
+  %inc = add nsw i32 %1, 1
+  store i32 %inc, ptr %spin, align 4
+  %cmp1 = icmp slt i32 %1, 2
+  br i1 %cmp1, label %if.then, label %if.end
+
+if.then:
+  br label %inbody
+
+if.end:
+  br label %out
+
+inbody:
+  call void @use_other()
+  %2 = load i32, ptr %k.addr, align 4
+  %tobool = icmp ne i32 %2, 0
+  br i1 %tobool, label %if.then2, label %if.end3
+
+if.then2:
+  br label %call
+
+if.end3:
+  br label %test
+
+call:
+  call void @use()
+  br label %test
+
+out:
+  br label %for.inc
+
+for.inc:
+  %3 = load i32, ptr %outer, align 4
+  %inc4 = add nsw i32 %3, 1
+  store i32 %inc4, ptr %outer, align 4
+  br label %for.cond
+
+for.end:
+  ret void
+}
+
+define void @call_enter_at_call() {
+entry:
+  call void @enter_at_call(i32 noundef 0)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of conditions parses: " + error.message))
+            return false;
+
+        bool ok = true;
+        const std::optional<analysis::BlockRuns> split =
+            blockRunsOf(*module, "break_on_argc", "for.body3");
+        ok =
+            assertTrue(countOf(split) == 2u, "a break on argc > 1 makes two runs either way") && ok;
+        ok = assertTrue(endsOnly(split, "for.cond1"),
+                        "past the two runs, only the inner test stays no more") &&
+             ok;
+        ok = assertTrue(countOf(blockRunsOf(*module, "break_on_two", "for.body3")) == 3u,
+                        "a break when argc > 1 holds and argc > 2 does not makes three runs") &&
+             ok;
+        const std::optional<analysis::BlockRuns> spin =
+            blockRunsOf(*module, "spin_after", "for.body3");
+        ok = assertTrue(countOf(spin) == 2u &&
+                            llvm::none_of(spin->tests, [](const auto& test)
+                                          { return test.first->getName() == "for.cond5"; }),
+                        "a test whose stay avoids the block does not end past its last run") &&
+             ok;
+        const std::optional<analysis::BlockRuns> mirrored =
+            blockRunsOf(*module, "break_unless_argc", "for.body3");
+        ok = assertTrue(countOf(mirrored) == 2u && endsOnly(mirrored, "for.cond1"),
+                        "a break unless argc > 1 makes two runs, past which only the inner test "
+                        "ends") &&
+             ok;
+        const llvm::CallBase* zero = callIn(*module, "call_enter_at_call");
+        const std::optional<analysis::BlockRuns> entered =
+            blockRunsOf(*module, "enter_at_call", "call", {zero});
+        ok = assertTrue(countOf(entered) == 2u && endsOnly(entered, "for.cond"),
+                        "a cycle entered at the block and turning past it without coming back ends "
+                        "none of its tests") &&
+             ok;
+        return ok;
+    }
+
+    /// The keys of the invariant conditions `function` branches on, by the names of their blocks.
+    std::map<std::string, ctrace::concurrency::internal::analysis::InvariantCondition>
+    conditionsOf(llvm::Function& function)
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        const llvm::DominatorTree dominators(function);
+        llvm::CycleInfo cycles;
+        cycles.compute(function);
+        std::map<std::string, analysis::InvariantCondition> conditions;
+        for (const llvm::BasicBlock& block : function)
+        {
+            const auto* branch = llvm::dyn_cast<llvm::BranchInst>(block.getTerminator());
+            if (branch == nullptr)
+                continue;
+            if (const std::optional<analysis::InvariantCondition> condition =
+                    analysis::invariantCondition(*branch, dominators, cycles))
+                conditions.emplace(block.getName().str(), *condition);
+        }
+        return conditions;
+    }
+
+    /// The key of a condition keeps the conversions its operands go through (#267): a value and
+    /// its low byte, two widths, a sign and a zero extension, a slot and one byte of it are not
+    /// tested as one. Conversions giving the value back leave the key as it is. A slot whose address
+    /// is kept or handed to a call, or one read before it is stored, holds no invariant value.
+    bool testInvariantConditionsKeepTheConversionsOfTheirOperands()
+    {
+        constexpr std::string_view kModule = R"(
+define void @tested(i32 noundef %n) {
+entry:
+  %slot = alloca i32
+  store i32 %n, ptr %slot
+  br label %whole
+whole:
+  %v0 = load i32, ptr %slot
+  %c0 = icmp sgt i32 %v0, 1
+  br i1 %c0, label %whole.again, label %end
+whole.again:
+  %v1 = load i32, ptr %slot
+  %c1 = icmp sgt i32 %v1, 1
+  br i1 %c1, label %widened.back, label %end
+widened.back:
+  %v2 = load i32, ptr %slot
+  %l2 = sext i32 %v2 to i64
+  %i2 = trunc i64 %l2 to i32
+  %c2 = icmp sgt i32 %i2, 1
+  br i1 %c2, label %low.byte, label %end
+low.byte:
+  %v3 = load i32, ptr %slot
+  %b3 = trunc i32 %v3 to i8
+  %i3 = zext i8 %b3 to i32
+  %c3 = icmp sgt i32 %i3, 1
+  br i1 %c3, label %low.byte.again, label %end
+low.byte.again:
+  %v4 = load i32, ptr %slot
+  %b4 = trunc i32 %v4 to i8
+  %i4 = zext i8 %b4 to i32
+  %c4 = icmp sgt i32 %i4, 1
+  br i1 %c4, label %low.half, label %end
+low.half:
+  %v5 = load i32, ptr %slot
+  %h5 = trunc i32 %v5 to i16
+  %i5 = zext i16 %h5 to i32
+  %c5 = icmp sgt i32 %i5, 1
+  br i1 %c5, label %signed.byte, label %end
+signed.byte:
+  %v6 = load i32, ptr %slot
+  %b6 = trunc i32 %v6 to i8
+  %i6 = sext i8 %b6 to i32
+  %c6 = icmp sgt i32 %i6, 1
+  br i1 %c6, label %read.byte, label %end
+read.byte:
+  %b7 = load i8, ptr %slot
+  %i7 = zext i8 %b7 to i32
+  %c7 = icmp sgt i32 %i7, 1
+  br i1 %c7, label %read.byte.again, label %end
+read.byte.again:
+  %b8 = load i8, ptr %slot
+  %i8 = zext i8 %b8 to i32
+  %c8 = icmp sgt i32 %i8, 1
+  br i1 %c8, label %read.half, label %end
+read.half:
+  %h9 = load i16, ptr %slot
+  %i9 = zext i16 %h9 to i32
+  %c9 = icmp sgt i32 %i9, 1
+  br i1 %c9, label %rounded, label %end
+rounded:
+  %va = load i32, ptr %slot
+  %fa = sitofp i32 %va to float
+  %ia = fptosi float %fa to i32
+  %ca = icmp sgt i32 %ia, 1
+  br i1 %ca, label %end, label %end
+end:
+  ret void
+}
+
+declare void @take(ptr)
+
+define void @written_elsewhere(i32 noundef %n) {
+entry:
+  %kept = alloca i32
+  %holder = alloca ptr
+  %handed = alloca i32
+  %late = alloca i32
+  store ptr %kept, ptr %holder
+  store i32 %n, ptr %handed
+  %v0 = load i32, ptr %late
+  store i32 %n, ptr %late
+  %c0 = icmp sgt i32 %v0, 1
+  br i1 %c0, label %of.kept, label %of.kept
+of.kept:
+  %v1 = load i32, ptr %kept
+  %c1 = icmp sgt i32 %v1, 1
+  br i1 %c1, label %of.handed, label %end
+of.handed:
+  call void @take(ptr %handed)
+  %v2 = load i32, ptr %handed
+  %c2 = icmp sgt i32 %v2, 1
+  br i1 %c2, label %end, label %end
+end:
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of conversions parses: " + error.message))
+            return false;
+
+        const auto conditions = conditionsOf(*module->getFunction("tested"));
+        if (!assertTrue(conditions.size() == 11, "every branch tests an invariant condition"))
+            return false;
+        constexpr std::pair<const char*, const char*> kSame[] = {
+            {"whole", "whole.again"},
+            {"whole", "widened.back"},
+            {"low.byte", "low.byte.again"},
+            {"read.byte", "read.byte.again"},
+        };
+        constexpr std::pair<const char*, const char*> kApart[] = {
+            {"whole", "low.byte"},    {"whole", "read.byte"},      {"whole", "rounded"},
+            {"low.byte", "low.half"}, {"low.byte", "signed.byte"}, {"read.byte", "read.half"},
+        };
+        bool ok = assertTrue(conditionsOf(*module->getFunction("written_elsewhere")).empty(),
+                             "a slot something else may write tests no invariant value");
+        for (const auto& [first, second] : kSame)
+        {
+            ok = assertTrue(conditions.at(first) == conditions.at(second),
+                            std::string(first) + " and " + second + " test one value") &&
+                 ok;
+        }
+        for (const auto& [first, second] : kApart)
+        {
+            ok = assertTrue(conditions.at(first) != conditions.at(second),
+                            std::string(first) + " and " + second + " may differ") &&
+                 ok;
+        }
+        return ok;
+    }
+
+    /// A function whose block runs once in each of three outer rounds, its inner counter staying
+    /// under one, when it leaves early: past it stand a test of `n > 1`, then one of `second`,
+    /// which goes on or leaves. `before` stands in the entry.
+    std::string loopLeftEarly(const std::string& name, const std::string& second,
+                              const std::string& before = "")
+    {
+        return "define void @" + name + "(i32 noundef %n) {\n" + R"(entry:
+  %outer = alloca i32
+  %inner = alloca i32
+  store i32 0, ptr %inner
+  store i32 0, ptr %outer
+)" + before +
+               R"(  br label %outer.test
+outer.test:
+  %o = load i32, ptr %outer
+  %more = icmp slt i32 %o, 3
+  br i1 %more, label %inner.test, label %end
+inner.test:
+  %i = load i32, ptr %inner
+  %stay = icmp slt i32 %i, 1
+  br i1 %stay, label %block, label %outer.step
+block:
+  call void @use()
+  %first = icmp sgt i32 %n, 1
+  br i1 %first, label %held, label %inner.step
+held:
+)" + second +
+               R"(  br i1 %second, label %inner.step, label %outer.step
+inner.step:
+  %j = load i32, ptr %inner
+  %j1 = add i32 %j, 1
+  store i32 %j1, ptr %inner
+  br label %inner.test
+outer.step:
+  %p = load i32, ptr %outer
+  %p1 = add i32 %p, 1
+  store i32 %p1, ptr %outer
+  br label %outer.test
+end:
+  ret void
+}
+)";
+    }
+
+    /// A run is split on the conditions its branches test, conversions included (#267): the second
+    /// test of one value holds with the first and leaves the block one run; that of its low byte
+    /// may not, and leaves it three. Past the four conditions a run is split on, those most
+    /// branches around the block test are kept: five others beside leave the bound as it is. Nothing
+    /// bounds a block a cycle repeats where the function calls one that returns twice: coming back
+    /// there runs the block again. A block no run reaches makes none.
+    bool testBlockRunsSplitOnTheConditionsBranchesTest()
+    {
+        const std::string whole = "  %second = icmp sgt i32 %n, 1\n";
+        const std::string lowByte = "  %b = trunc i32 %n to i8\n  %z = zext i8 %b to i32\n"
+                                    "  %second = icmp sgt i32 %z, 1\n";
+        const auto fiveOthers = [](unsigned times)
+        {
+            std::string text;
+            for (unsigned test = 0; test < 5 * times; ++test)
+            {
+                const std::string at = std::to_string(test);
+                text += "  %t" + at + " = icmp sgt i32 %n, " + std::to_string(2 + test % 5) +
+                        "\n  br i1 %t" + at + ", label %a" + at + ", label %b" + at + "\na" + at +
+                        ":\n  br label %b" + at + "\nb" + at + ":\n";
+            }
+            return text;
+        };
+        const auto leftOnTheResultOf = [](const std::string& name, const std::string& call,
+                                          const std::string& enter = "br label %test")
+        {
+            return "define void @" + name + "() {\n" + R"(entry:
+  %round = alloca i32
+  store i32 0, ptr %round
+  %r = )" + call + "\n  " +
+                   enter + R"(
+test:
+  %v = load i32, ptr %round
+  %more = icmp slt i32 %v, 3
+  br i1 %more, label %block, label %end
+block:
+  call void @use()
+  %first = icmp eq i32 %r, 0
+  br i1 %first, label %end, label %held
+held:
+  %second = icmp eq i32 %r, 0
+  br i1 %second, label %step, label %end
+step:
+  %w = load i32, ptr %round
+  %n = add i32 %w, 1
+  store i32 %n, ptr %round
+  br label %test
+end:
+  ret void
+}
+)";
+        };
+        const std::string text =
+            "@env = internal global [64 x i64] zeroinitializer\ndeclare void @use()\n"
+            "declare i32 @input()\ndeclare i32 @setjmp(ptr) returns_twice\n" +
+            loopLeftEarly("whole", whole) + loopLeftEarly("low_byte", lowByte) +
+            loopLeftEarly("whole_beside_five", whole, fiveOthers(1)) +
+            loopLeftEarly("whole_beside_five_twice", whole, fiveOthers(2)) +
+            loopLeftEarly("low_byte_beside_five", lowByte, fiveOthers(1)) +
+            leftOnTheResultOf("past_a_call", "call i32 @input()") +
+            leftOnTheResultOf("past_setjmp", "call i32 @setjmp(ptr @env) returns_twice") +
+            leftOnTheResultOf("never", "call i32 @input()", "br i1 false, label %test, label %end");
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(text, context, error);
+        if (!assertTrue(module != nullptr, "the module of split runs parses: " + error.message))
+            return false;
+
+        const auto runs = [&](llvm::StringRef name)
+        { return countOf(blockRunsOf(*module, name, "block")); };
+        bool ok = true;
+        ok = assertTrue(runs("whole") == 1u, "two tests of one value agree: one run") && ok;
+        ok = assertTrue(runs("low_byte") == 3u,
+                        "tests of a value and of its low byte may not: three runs") &&
+             ok;
+        ok = assertTrue(runs("whole_beside_five") == 1u,
+                        "five other conditions beside leave the one run") &&
+             ok;
+        ok = assertTrue(runs("whole_beside_five_twice") == 1u,
+                        "five others tested as often, but not around the block, too") &&
+             ok;
+        ok = assertTrue(runs("low_byte_beside_five") == 3u,
+                        "beside five others, a value and its low byte still leave three") &&
+             ok;
+        ok = assertTrue(runs("past_a_call") == 1u,
+                        "a call's result holds throughout a run: one run whatever it is") &&
+             ok;
+        ok = assertTrue(
+                 !runs("past_setjmp").has_value(),
+                 "coming back to setjmp runs the block again, which no count of rounds tells") &&
+             ok;
+        ok = assertTrue(runs("never") == 0u, "a block no way of the run reaches makes none") && ok;
+        return ok;
+    }
+
+    /// A call decides a parameter by a constant of its type, read back whole (#267): one of
+    /// another type, as a call through another function type passes, an undefined one, a part of
+    /// the slot, a volatile read of it, or a slot also handed to a call decides nothing.
+    bool testConstantInCallIsOfTheTypeRead()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+define void @callee(i32 noundef %n) {
+entry:
+  %slot = alloca i32
+  store i32 %n, ptr %slot
+  %whole = load i32, ptr %slot
+  %byte = load i8, ptr %slot
+  %watched = load volatile i32, ptr %slot
+  %above = icmp sgt i32 %whole, 1
+  %loose = icmp sgt i32 undef, 1
+  %handed = alloca i32
+  store i32 %n, ptr %handed
+  call void @take(ptr %handed)
+  %given = load i32, ptr %handed
+  ret void
+}
+
+declare void @take(ptr)
+
+define void @undefined() {
+entry:
+  call void @callee(i32 undef)
+  ret void
+}
+
+define void @same_type() {
+entry:
+  call void @callee(i32 256)
+  ret void
+}
+
+define void @other_type() {
+entry:
+  call void @callee(i64 256)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of typed calls parses: " + error.message))
+            return false;
+
+        llvm::Function& callee = *module->getFunction("callee");
+        const llvm::DominatorTree dominators(callee);
+        const auto decided = [&](llvm::StringRef name, llvm::StringRef caller)
+        {
+            const auto read =
+                llvm::find_if(llvm::instructions(callee), [&](const llvm::Instruction& each)
+                              { return each.getName() == name; });
+            return llvm::dyn_cast_or_null<llvm::ConstantInt>(analysis::constantInCall(
+                *read, callIn(*module, caller), dominators, module->getDataLayout()));
+        };
+        const llvm::ConstantInt* whole = decided("whole", "same_type");
+        bool ok = true;
+        ok = assertTrue(whole != nullptr && whole->getZExtValue() == 256,
+                        "a constant of the parameter's type is read back") &&
+             ok;
+        const llvm::ConstantInt* above = decided("above", "same_type");
+        ok =
+            assertTrue(above != nullptr && above->isOne(), "and what compares it is decided") && ok;
+        for (const char* read : {"above", "whole"})
+            ok = assertTrue(decided(read, "undefined") == nullptr,
+                            std::string("an undefined value leaves ") + read + " open") &&
+                 ok;
+        for (const char* read : {"watched", "loose", "given"})
+            ok = assertTrue(decided(read, "same_type") == nullptr,
+                            std::string(read) + " may be anything") &&
+                 ok;
+        ok = assertTrue(decided("byte", "same_type") == nullptr,
+                        "a part of the slot is not what was stored") &&
+             ok;
+        ok = assertTrue(decided("whole", "other_type") == nullptr,
+                        "a constant of another type decides nothing") &&
+             ok;
+        return ok;
+    }
+
+    /// A counter is followed as the program computes it (#241): through the conversions of its
+    /// reads, its raise and its tests, wrapping where the addition does, with the bound on either
+    /// side or kept in a local, and with the raise compared as it is stored. A counter written or
+    /// read in part, raised twice or volatile, or a test of another sum than the one stored, is
+    /// refused: such a loop gets no bound, though it may run its block a few times.
+    bool testBlockRunsFollowACounterThroughItsConversions()
+    {
+        struct Loop
+        {
+            const char* name;
+            const char* type;
+            const char* start;
+            const char* test;
+            const char* step;
+            std::optional<unsigned> runs;
+        };
+        constexpr const char* kStep = "  %r = load i32, ptr %i\n  %s = add i32 %r, 1\n"
+                                      "  store i32 %s, ptr %i\n";
+        constexpr const char* kByteStep = "  %r = load i8, ptr %i\n  %s = add i8 %r, 1\n"
+                                          "  store i8 %s, ptr %i\n";
+        const Loop loops[] = {
+            {"a byte below 2", "i8", "0",
+             "  %v = load i8, ptr %i\n  %w = zext i8 %v to i32\n  %c = icmp slt i32 %w, 2\n",
+             kByteStep, 2},
+            {"a byte raised as an int", "i8", "0",
+             "  %v = load i8, ptr %i\n  %w = zext i8 %v to i32\n  %c = icmp slt i32 %w, 2\n",
+             "  %r = load i8, ptr %i\n  %x = zext i8 %r to i32\n  %s = add nsw i32 %x, 1\n"
+             "  %t = trunc i32 %s to i8\n  store i8 %t, ptr %i\n",
+             2},
+            {"an int below a size", "i32", "0",
+             "  %v = load i32, ptr %i\n  %w = sext i32 %v to i64\n  %c = icmp ult i64 %w, 2\n",
+             kStep, 2},
+            {"a bound on the left", "i32", "0",
+             "  %v = load i32, ptr %i\n  %c = icmp sgt i32 2, %v\n", kStep, 2},
+            {"a bound in a local", "i32", "0",
+             "  %v = load i32, ptr %i\n  %m = load i32, ptr %limit\n  %c = icmp slt i32 %v, %m\n",
+             kStep, 2},
+            {"the raise compared as stored", "i32", "0",
+             "  %r = load i32, ptr %i\n  %s = add i32 %r, 1\n  store i32 %s, ptr %i\n"
+             "  %c = icmp slt i32 %s, 3\n",
+             "", 2},
+            {"an int from 256 below 2 as a byte", "i32", "256",
+             "  %v = load i32, ptr %i\n  %b = trunc i32 %v to i8\n  %w = zext i8 %b to i32\n"
+             "  %c = icmp slt i32 %w, 2\n",
+             kStep, 2},
+            {"a signed byte from -2 below 0", "i8", "-2",
+             "  %v = load i8, ptr %i\n  %w = sext i8 %v to i32\n  %c = icmp slt i32 %w, 0\n",
+             kByteStep, 2},
+            {"an unsigned byte from 254 wrapping to 0", "i8", "-2",
+             "  %v = load i8, ptr %i\n  %w = zext i8 %v to i32\n  %c = icmp sgt i32 %w, 0\n",
+             kByteStep, 2},
+            {"an int raised from its low byte, never 257", "i32", "255",
+             "  %v = load i32, ptr %i\n  %c = icmp ne i32 %v, 257\n",
+             "  %r = load i32, ptr %i\n  %b = trunc i32 %r to i8\n  %x = zext i8 %b to i32\n"
+             "  %s = add i32 %x, 1\n  store i32 %s, ptr %i\n",
+             std::nullopt},
+            {"an int raised in a byte past 127", "i32", "126",
+             "  %v = load i32, ptr %i\n  %c = icmp ult i32 %v, 129\n",
+             "  %r = load i32, ptr %i\n  %b = trunc i32 %r to i8\n  %s = add i8 %b, 1\n"
+             "  %x = zext i8 %s to i32\n  store i32 %x, ptr %i\n",
+             3},
+            {"a byte raised as an int from 254 to 0", "i8", "-2",
+             "  %v = load i8, ptr %i\n  %w = zext i8 %v to i32\n  %c = icmp ne i32 %w, 0\n",
+             "  %r = load i8, ptr %i\n  %x = zext i8 %r to i32\n  %s = add nsw i32 %x, 1\n"
+             "  %t = trunc i32 %s to i8\n  store i8 %t, ptr %i\n",
+             2},
+            {"a counter or-ed with one", "i32", "0",
+             "  %v = load i32, ptr %i\n  %c = icmp slt i32 %v, 2\n",
+             "  %r = load i32, ptr %i\n  %s = or i32 %r, 1\n  store i32 %s, ptr %i\n",
+             std::nullopt},
+            {"a counter raised twice", "i32", "0",
+             "  %v = load i32, ptr %i\n  %c = icmp slt i32 %v, 2\n",
+             "  %r = load i32, ptr %i\n  %s = add i32 %r, 1\n  store i32 %s, ptr %i\n"
+             "  %q = load i32, ptr %i\n  %t = add i32 %q, 1\n  store i32 %t, ptr %i\n",
+             std::nullopt},
+            {"a volatile test", "i32", "0",
+             "  %v = load volatile i32, ptr %i\n  %c = icmp slt i32 %v, 2\n", kStep, std::nullopt},
+            {"a volatile step", "i32", "0", "  %v = load i32, ptr %i\n  %c = icmp slt i32 %v, 2\n",
+             "  %r = load i32, ptr %i\n  %s = add i32 %r, 1\n  store volatile i32 %s, ptr %i\n",
+             std::nullopt},
+            {"another sum than the one stored", "i32", "0",
+             "  %r = load i32, ptr %i\n  %s = add i32 %r, 1\n  store i32 %s, ptr %i\n"
+             "  %o = add i32 %r, 5\n  %c = icmp slt i32 %o, 7\n",
+             "", std::nullopt},
+            {"a test reading one byte of the counter", "i32", "0",
+             "  %v = load i8, ptr %i\n  %c = icmp slt i8 %v, 2\n", kStep, std::nullopt},
+            {"a step writing one byte of the counter", "i32", "0",
+             "  %v = load i32, ptr %i\n  %c = icmp slt i32 %v, 2\n",
+             "  %r = load i32, ptr %i\n  %s = add i32 %r, 1\n  %b = trunc i32 %s to i8\n"
+             "  store i8 %b, ptr %i\n",
+             std::nullopt},
+            {"a step raising one byte of the counter", "i32", "0",
+             "  %v = load i32, ptr %i\n  %c = icmp slt i32 %v, 2\n",
+             "  %r = load i8, ptr %i\n  %x = zext i8 %r to i32\n  %s = add i32 %x, 1\n"
+             "  store i32 %s, ptr %i\n",
+             std::nullopt},
+            {"a counter set in part", "i8", "0",
+             "  %v = load i32, ptr %i\n  %c = icmp slt i32 %v, 2\n", kStep, std::nullopt},
+        };
+        std::string text = "declare void @use()\n";
+        for (const Loop& loop : loops)
+        {
+            text += "define void @\"" + std::string(loop.name) + "\"() {\nentry:\n" +
+                    "  %i = alloca i64\n  %limit = alloca i32\n  store i32 2, ptr %limit\n" +
+                    "  store " + loop.type + " " + loop.start + ", ptr %i\n  br label %test\n" +
+                    "test:\n" + loop.test + "  br i1 %c, label %block, label %end\n" +
+                    "block:\n  call void @use()\n" + loop.step + "  br label %test\n" +
+                    "end:\n  ret void\n}\n";
+        }
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(text, context, error);
+        if (!assertTrue(module != nullptr, "the module of counters parses: " + error.message))
+            return false;
+
+        bool ok = true;
+        for (const Loop& loop : loops)
+        {
+            const std::optional<unsigned> runs = countOf(blockRunsOf(*module, loop.name, "block"));
+            ok = assertTrue(
+                     runs == loop.runs,
+                     std::string(loop.name) + " runs its block " +
+                         (loop.runs.has_value() ? std::to_string(*loop.runs) + " times"
+                                                : std::string("an unknown number of times")) +
+                         ", not " +
+                         (runs.has_value() ? std::to_string(*runs) : std::string("unknown"))) &&
+                 ok;
+        }
+        return ok;
+    }
+
+    /// A `byval` parameter is the address of the callee's own copy (#267): the address a call passes
+    /// for it decides nothing, where one passed as it is decides the parameter.
+    bool testConstantInCallTakesNoCopyForTheAddressPassed()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+%struct.Big = type { [8 x i64] }
+
+@kept = internal global %struct.Big zeroinitializer
+
+define void @callee(ptr noundef byval(%struct.Big) align 8 %copy, ptr noundef %address) {
+entry:
+  ret void
+}
+
+define void @caller() {
+entry:
+  call void @callee(ptr noundef byval(%struct.Big) align 8 @kept, ptr noundef @kept)
+  ret void
+}
+)";
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr,
+                        "the module of a by-value call parses: " + error.message))
+            return false;
+
+        llvm::Function& callee = *module->getFunction("callee");
+        const llvm::DominatorTree dominators(callee);
+        const auto decided = [&](unsigned parameter)
+        {
+            return analysis::constantInCall(*callee.getArg(parameter), callIn(*module, "caller"),
+                                            dominators, module->getDataLayout());
+        };
+        bool ok = assertTrue(decided(0) == nullptr, "a copy does not lie where the call says");
+        ok = assertTrue(decided(1) == module->getNamedValue("kept"),
+                        "an address is what is passed") &&
+             ok;
+        return ok;
+    }
+
+    /// What a call leaves to the runtime alone, and what it keeps of the rest (#267). The object threads
+    /// wait on is the runtime's, as the lock a wait on a condition takes is; a deadline and the place a
+    /// call fills are the program's, which the call keeps no pointer to. A condition variable and a
+    /// string of the C++ library go the same way, where a view gives back the text it was made from and
+    /// the nodes of a list are kept. A function
+    /// of the program's own may keep what it is handed, whether it bears the name of one of the library's
+    /// that takes other parameters or one that starts as those on semaphores do.
+    bool testWhatACallKeepsOfItsOperands()
+    {
+        namespace analysis = ctrace::concurrency::internal::analysis;
+        constexpr std::string_view kModule = R"(
+declare i32 @sem_getvalue(ptr, ptr)
+declare i32 @pthread_cond_timedwait(ptr, ptr, ptr)
+declare i64 @send(i32, ptr, i64, i32)
+declare ptr @recv(ptr, ptr)
+declare void @sem_take(ptr)
+declare void @_ZNSt18condition_variable4waitERSt11unique_lockISt5mutexE(ptr, ptr)
+declare void @_ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEED1Ev(ptr)
+declare ptr @_ZNKSt17basic_string_viewIcSt11char_traitsIcEE4dataEv(ptr)
+declare void @_ZNSt8__detail15_List_node_base7_M_hookEPS0_(ptr, ptr)
+
+define void @calls(ptr %object, ptr %lock, ptr %other) {
+  %value = call i32 @sem_getvalue(ptr %object, ptr %other)
+  %woken = call i32 @pthread_cond_timedwait(ptr %object, ptr %lock, ptr %other)
+  %sent = call i64 @send(i32 0, ptr %other, i64 4, i32 0)
+  %received = call ptr @recv(ptr %object, ptr %other)
+  call void @sem_take(ptr %object)
+  call void @_ZNSt18condition_variable4waitERSt11unique_lockISt5mutexE(ptr %object, ptr %lock)
+  call void @_ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEED1Ev(ptr %object)
+  %text = call ptr @_ZNKSt17basic_string_viewIcSt11char_traitsIcEE4dataEv(ptr %object)
+  call void @_ZNSt8__detail15_List_node_base7_M_hookEPS0_(ptr %object, ptr %other)
+  ret void
+}
+)";
+        // Of each operand: r, the runtime's alone; n, not kept; k, that may be; -, no pointer.
+        const std::map<std::string, std::string> kExpected{
+            {"sem_getvalue", "rn"},
+            {"pthread_cond_timedwait", "rrn"},
+            {"send", "-n--"},
+            {"recv", "kk"},
+            {"sem_take", "k"},
+            {"_ZNSt18condition_variable4waitERSt11unique_lockISt5mutexE", "rr"},
+            {"_ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEED1Ev", "n"},
+            {"_ZNKSt17basic_string_viewIcSt11char_traitsIcEE4dataEv", "k"},
+            {"_ZNSt8__detail15_List_node_base7_M_hookEPS0_", "kk"}};
+        llvm::LLVMContext context;
+        ctrace::concurrency::CompileError error;
+        const std::unique_ptr<llvm::Module> module =
+            ctrace::concurrency::internal::LLVMIRLoader().parseLL(kModule, context, error);
+        if (!assertTrue(module != nullptr, "the module of library calls parses: " + error.message))
+            return false;
+
+        const analysis::ConcurrencySymbolClassifier classifier;
+        bool ok = true;
+        for (const llvm::Instruction& instruction :
+             llvm::instructions(*module->getFunction("calls")))
+        {
+            const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+            if (call == nullptr)
+                continue;
+            std::string found;
+            for (const llvm::Use& operand : call->args())
+            {
+                const unsigned number = call->getArgOperandNo(&operand);
+                found += !operand->getType()->isPointerTy()            ? '-'
+                         : classifier.usedByRuntimeOnly(*call, number) ? 'r'
+                         : classifier.keepsNoPointer(*call, number)    ? 'n'
+                                                                       : 'k';
+            }
+            const std::string name = call->getCalledFunction()->getName().str();
+            ok = assertTrue(found == kExpected.at(name),
+                            name + " keeps " + found + " of its operands") &&
+                 ok;
+        }
         return ok;
     }
 
@@ -8370,6 +10168,829 @@ attributes #0 = { returns_twice }
             {.path = "tests/fixtures/concurrency/data-race/"
                      "cpp_thread_locking_std_mutex_beside_its_std_thread_no_fp.cpp",
              .intent = "a std::mutex beside the std::thread joined through it leaves the thread"},
+            // --- a handle a later run of its function replaces: no race where the function runs once,
+            // one where it runs twice, three past that (#241) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_body_of_one_round_no_fp.c",
+             .intent = "a loop of one round makes one run, in its body",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_body_of_two_rounds_race.c",
+             .intent = "a loop of two rounds makes two runs, in its body",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_test_of_no_round_no_fp.c",
+             .intent = "a loop of no round makes one run, in its test",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_test_of_one_round_race.c",
+             .intent = "a loop of one round makes two runs, in its test",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_test_of_two_rounds_race.c",
+             .intent = "a loop of two rounds makes three runs, in its test",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_step_of_two_rounds_race.c",
+             .intent = "a loop of two rounds makes two runs, in its step",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_goto_cycle_run_three_times_race.c",
+             .intent = "a cycle goto builds, which no loop stands for, repeats its call",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_a_goto_cycle_enters_again_race.c",
+             .intent = "a loop a goto cycle enters again repeats its call",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_one_of_two_exclusive_calls_no_fp.c",
+             .intent = "two calls on two branches make one run",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_two_calls_in_turn_race.c",
+             .intent = "two calls in a row make two runs",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_an_external_function_called_once_race.c",
+             .intent = "an external function called once here may be called again elsewhere",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_cycle_of_one_block_raised_past_its_exit_race.c",
+             .intent = "a counter raised as the test leaves on it stays the next time",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_started_lower_on_input_race.c",
+             .intent = "the lower of two starting values, stored last, bounds the loop",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_started_higher_on_input_race.c",
+             .intent = "the lower of two starting values, stored first, bounds the loop",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_cycle_of_one_block_raising_before_its_read_race.c",
+             .intent = "a cycle of one block raising its counter before the read makes two runs",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_cycle_of_one_block_staying_on_one_race.c",
+             .intent = "a cycle of one block staying on the value of its first raise makes two "
+                       "runs",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_cycle_of_one_block_leaving_on_a_value_passed_race.c",
+             .intent = "a cycle of one block leaving on a value its first raise passed bounds "
+                       "nothing",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_do_while_loop_race.c",
+             .intent = "a do-while loop makes one run more than its test stays",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_a_break_test_bounds_race.c",
+             .intent = "a break on the counter bounds the loop below its own test",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_a_break_test_bounds_on_one_branch_race.c",
+             .intent = "a break on the counter some rounds avoid bounds nothing",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_do_while_loop_entered_again_race.c",
+             .intent = "a do-while loop entered again past the value it leaves on bounds nothing",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_branch_past_the_step_of_a_loop_race.c",
+             .intent = "a call on a branch past the step makes no more runs than the two rounds",
+             .dataRace = 1,
+             .missingJoin = 1},
+            // --- ... run from a cycle goto builds ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_of_one_round_past_an_unrelated_goto_cycle_no_fp.c",
+             .intent = "a goto cycle elsewhere in main leaves the one run of a loop of one round",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_two_calls_past_an_unrelated_goto_cycle_race.c",
+             .intent = "a goto cycle elsewhere in main leaves two calls their two runs",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_one_call_past_an_unrelated_goto_cycle_no_fp.c",
+             .intent = "a goto cycle elsewhere in main leaves a call its one run",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_goto_cycle_run_twice_race.c",
+             .intent = "a goto cycle entered at the call, whose test lets one more follow, makes "
+                       "two runs",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_goto_cycle_raising_its_counter_past_the_call_race.c",
+             .intent = "a goto cycle raising its counter past the call makes two runs",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_goto_cycle_raising_its_counter_before_testing_it_race.c",
+             .intent = "a goto cycle raising its counter in its test, before the read, makes two "
+                       "runs",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_goto_cycle_never_going_round_no_fp.c",
+             .intent = "a goto cycle whose test never stays makes one run",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_goto_cycle_raising_its_counter_past_three_calls_race.c",
+             .intent = "a goto cycle raising its counter past the call up to three makes three "
+                       "runs",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_goto_cycle_raising_its_counter_on_one_branch_race.c",
+             .intent = "a counter raised on one branch only bounds no goto cycle",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_goto_cycle_resetting_its_counter_on_input_race.c",
+             .intent = "a counter an input resets in a goto cycle makes one run more",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_goto_cycle_handing_its_counter_to_unknown_code_race.c",
+             .intent = "a counter handed to unknown code bounds no goto cycle",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_goto_cycle_with_a_way_out_past_the_call_race.c",
+             .intent = "a way out of a goto cycle past the call adds no run to its two",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_branch_in_a_goto_cycle_race.c",
+             .intent = "a call on a branch of a goto cycle makes no more runs than its two rounds",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_goto_cycle_left_before_its_step_race.c",
+             .intent = "a goto cycle left before its step makes a run per outer round",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_goto_cycle_left_through_its_test_no_fp.c",
+             .intent = "a goto cycle left through its test alone makes one run in three outer "
+                       "rounds",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_goto_cycle_raised_before_its_first_test_race.c",
+             .intent = "a goto cycle entered at its step tests a counter raised once",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_call_repeated_around_the_test_race.c",
+             .intent = "a test a way back to the call avoids bounds nothing",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_step_repeated_between_two_tests_race.c",
+             .intent = "a step repeated between two tests bounds nothing",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_goto_cycle_reset_before_one_of_two_entries_race.c",
+             .intent = "a counter set only where a goto enters the cycle, left before its step, "
+                       "makes a run per round",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_goto_cycle_reset_before_the_other_entry_race.c",
+             .intent = "a counter set only where the loop enters the cycle, left before its step, "
+                       "makes a run per round",
+             .dataRace = 3,
+             .missingJoin = 1},
+            // --- ... run from loops in one another ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_of_two_rounds_in_a_loop_of_one_race.c",
+             .intent = "a loop of two rounds in a loop of one makes two runs",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_of_one_round_in_a_loop_of_two_race.c",
+             .intent = "a loop of one round in a loop of two makes two runs",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_an_inner_loop_never_started_over_no_fp.c",
+             .intent = "an inner counter no outer round starts over makes one run in two rounds",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_an_inner_loop_started_over_on_input_race.c",
+             .intent = "an inner counter an input starts over makes a run per outer round",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_of_two_rounds_in_a_loop_of_two_race.c",
+             .intent = "a loop of two rounds in a loop of two makes four runs",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_goto_cycle_in_a_loop_of_one_round_race.c",
+             .intent = "a goto cycle of two runs in a loop of one round makes two runs",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_of_two_rounds_two_loops_down_race.c",
+             .intent = "a loop of two rounds two loops down makes two runs",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_of_one_round_in_an_unbounded_loop_race.c",
+             .intent = "a loop of one round in one nothing bounds makes any number of runs",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_call_past_an_inner_loop_race.c",
+             .intent = "an inner loop before the call adds no run to the two of the outer one",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_an_inner_loop_a_break_leaves_in_one_round_no_fp.c",
+             .intent = "a break out of an inner loop makes one run in one outer round",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_an_inner_loop_a_break_leaves_in_two_rounds_race.c",
+             .intent = "a break out of an inner loop leaves its counter for the second outer "
+                       "round",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_an_inner_loop_a_break_leaves_in_three_rounds_race.c",
+             .intent = "a break out of an inner loop makes a run per outer round",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_an_inner_loop_never_started_over_in_three_rounds_no_fp.c",
+             .intent = "an inner counter that always rises makes one run in three outer rounds",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_an_inner_loop_a_goto_leaves_race.c",
+             .intent = "a goto out of an inner loop makes a run per outer round",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_an_inner_loop_a_return_leaves_no_fp.c",
+             .intent = "a return out of an inner loop comes back to it never",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_break_two_loops_down_in_three_rounds_race.c",
+             .intent = "a break two loops down makes a run per round around",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_break_two_loops_down_in_two_rounds_race.c",
+             .intent = "a break two loops down makes two runs in two rounds around",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_an_inner_loop_an_argument_leaves_race.c",
+             .intent = "a break an argument decides at each round makes one run more",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_an_inner_loop_left_through_a_reset_race.c",
+             .intent = "a way out that starts the inner counter over makes a run per outer round",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_an_inner_loop_a_switch_leaves_race.c",
+             .intent = "a switch out of an inner loop leaves its counter for the second outer "
+                       "round",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "cpp_pthread_handle_replaced_from_an_inner_loop_an_exception_leaves_race.cpp",
+             .intent = "an exception out of an inner loop makes a run per outer round",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_an_inner_loop_an_argument_count_leaves_in_two_rounds_race.c",
+             .intent = "a break one condition decides for the whole call makes two runs either "
+                       "way",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_two_comparisons_of_one_value_leave_race.c",
+             .intent = "two comparisons of one value with two constants may differ",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_a_flag_of_each_round_leaves_race.c",
+             .intent = "a flag each round stores again is no fixed condition",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_an_inner_loop_a_return_leaves_on_a_changing_value_no_fp.c",
+             .intent = "a return on a value each run changes comes back to the loop never",
+             .missingJoin = 1},
+            // --- an identifier or a global handle filled past, or in, a goto cycle (#241) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_identifier_returned_past_an_unrelated_goto_cycle_no_fp.c",
+             .intent = "a goto cycle elsewhere in main leaves the one identifier a call returns"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_identifier_returned_by_a_function_holding_a_goto_cycle_no_fp.c",
+             .intent = "a goto cycle before the creation leaves the one identifier a function "
+                       "returns"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_handle_filled_past_an_unrelated_goto_cycle_no_fp.c",
+             .intent = "a goto cycle before the creation leaves a global handle its one thread"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_handle_filled_by_a_goto_cycle_handed_zero_no_fp.c",
+             .intent = "a goto cycle entered at the creation, handed zero, starts one thread"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_handle_filled_by_a_goto_cycle_handed_one_no_fp.c",
+             .intent = "a goto cycle entered at its test, handed one, starts one thread"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_handle_filled_by_a_goto_cycle_of_one_value_no_fp.c",
+             .intent = "the one value the only call hands over bounds the cycle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_writer_started_before_a_goto_cycle_starting_another_race.c",
+             .intent = "a writer the cycle does not start still runs beside the one it does",
+             .dataRace = 2,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_identifier_returned_into_a_goto_cycle_joined_once_race.c",
+             .intent = "a goto cycle brings out an identifier per run, and one is joined",
+             .dataRace = 2,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_identifier_returned_from_a_goto_cycle_joined_once_race.c",
+             .intent = "a function returns the last identifier its goto cycle starts",
+             .dataRace = 2,
+             .missingJoin = 1},
+            // --- ... run from a loop left, or a counter followed, through conversions (#267) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_left_on_a_narrowed_value_race.c",
+             .intent = "a value above one is not once narrowed to a byte: the loop is left, three "
+                       "runs",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_kept_on_the_whole_value_no_fp.c",
+             .intent = "two tests of the whole value agree: the loop runs the function once",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_left_on_a_byte_of_a_value_race.c",
+             .intent = "a value above one has a low byte that is not: the loop is left, three "
+                       "runs",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_kept_on_the_same_byte_no_fp.c",
+             .intent = "two tests of the same byte agree: the loop runs the function once",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_beside_five_other_tests_no_fp.c",
+             .intent = "five tests before the loop leave the two that agree within it their run",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_narrowed_loop_beside_five_other_tests_race.c",
+             .intent = "five tests before the loop leave the narrowed one within it its three "
+                       "runs",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_counting_in_a_byte_no_fp.c",
+             .intent = "a byte counter below one runs the function once",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_counting_past_a_byte_race.c",
+             .intent = "a counter from 256 whose low byte is below two runs the function twice",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_bounded_by_a_size_no_fp.c",
+             .intent = "a loop over a table of one runs the function once",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_bounded_by_a_size_race.c",
+             .intent = "a loop over a table of two runs the function twice",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_bounded_by_a_local_no_fp.c",
+             .intent = "a loop bounded by a local holding one runs the function once",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_testing_its_raise_no_fp.c",
+             .intent = "a loop comparing its raised counter with one runs the function once",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_do_while_loop_kept_on_one_value_race.c",
+             .intent = "a loop raising its counter before a test that stays on one alone runs the "
+                       "function twice a round",
+             .dataRace = 3,
+             .missingJoin = 1},
+            // --- a thread started and joined under conditions of one value or of its low byte (#267) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_joined_when_a_narrowed_value_holds_race.c",
+             .intent = "a join when the value narrowed to a byte holds misses the thread it "
+                       "started",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_joined_when_the_same_value_holds_no_fp.c",
+             .intent = "a join under the condition of the start waits for the thread"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_joined_when_a_byte_of_a_value_holds_race.c",
+             .intent = "a join when one byte of the value holds misses the thread it started",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_joined_when_the_same_byte_holds_no_fp.c",
+             .intent = "a join under the condition of the start, one byte of a value, waits"},
+            // --- ... run through the functions between it and main (#267) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_call_two_helpers_deep_no_fp.c",
+             .intent = "a function called once through two helpers runs once",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_in_a_helper_race.c",
+             .intent = "two rounds in a helper called once run the function twice",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_over_a_helper_race.c",
+             .intent = "three rounds over a helper run the function three times",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_helper_called_in_turn_race.c",
+             .intent = "a helper called three times in turn runs the function three times",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_helper_calling_back_race.c",
+             .intent = "two helpers calling each other run the function three times",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_three_helpers_race.c",
+             .intent = "three helpers each calling it under a test of their own run the function "
+                       "three times",
+             .dataRace = 3,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_bounded_by_a_parameter_no_fp.c",
+             .intent = "a loop up to the one its helper is handed runs the function once",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_replaced_from_a_loop_bounded_by_a_parameter_race.c",
+             .intent = "a loop up to the two its helper is handed runs the function twice",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_writing_through_self_field_before_its_only_start_no_fp.c",
+             .intent = "what a helper called once writes before it starts the writer replaces no "
+                       "handle",
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_helper_replacing_handle_through_self_field_in_its_second_run_race.c",
+             .intent = "what a helper writes before the start, in a second run, replaces the "
+                       "writer's handle",
+             .dataRace = 1,
+             .missingJoin = 2},
+            // --- a thread started unless what a helper is handed lies where an object does (#267) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_started_by_a_helper_handed_a_copy_race.c",
+             .intent = "a copy lies elsewhere than the object handed: the writer starts",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_started_by_a_helper_handed_an_address_no_fp.c",
+             .intent = "the object's own address handed, nothing starts"},
+            // --- a thread a function cannot name, and the other joins it makes (#241, #267) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_recursive_helper_handing_its_task_for_both_race.c",
+             .intent = "a recursion handing one task for both lets the writer replace its handle, "
+                       "whatever main hands",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_recursive_helper_handing_its_other_task_on_no_fp.c",
+             .intent = "a recursion handing both tasks on keeps the writer from its handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_writer_started_two_calls_down_beside_a_join_race.c",
+             .intent = "a join of another thread does not end the writer a call leaves unnamed",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_writer_left_unnamed_beside_a_join_race.c",
+             .intent = "nor one whose returned identifier main drops",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_writer_started_past_a_join_race.c",
+             .intent = "nor a join made before the writer starts",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_writer_identifier_returned_beside_a_join_no_fp.c",
+             .intent = "an identifier returned past a join of another thread still names the "
+                       "writer"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_writer_asking_for_its_identifier_no_fp.c",
+             .intent = "a writer asking for its own identifier writes nothing by it"},
+            // --- a local task whose address is kept (#210, #241, #267) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_local_task_keeping_its_address_whose_thread_replaces_its_handle_race.c",
+             .intent = "main's join may wait for idle where the writer replaces its handle in a "
+                       "task keeping its address",
+             .dataRace = 2,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_local_task_kept_by_another_whose_thread_replaces_its_handle_race.c",
+             .intent = "or in one another task keeps",
+             .dataRace = 2,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_local_task_keeping_its_address_whose_thread_writes_another_field_no_fp.c",
+             .intent = "a writer of another field of the task ends at main's join"},
+            // --- one task handed for two (#241, #267) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_one_task_handed_for_both_starts_two_threads_race.c",
+             .intent = "the second start loses the first writer where one task is handed for both",
+             .dataRace = 2,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_two_tasks_handed_for_both_starts_joined_race.c",
+             .intent = "two tasks hold the two writers main joins",
+             .dataRace = 1},
+            // --- a handle at the address of its global (#249, #267) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_task_starting_with_its_handle_written_by_name_no_fp.c",
+             .intent = "a writer of another field of a global starting with its handle ends at "
+                       "main's join"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_task_starting_with_its_handle_handed_to_its_thread_no_fp.c",
+             .intent = "or one handed that global"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_task_starting_with_its_handle_exchanged_by_name_race.c",
+             .intent = "not one exchanging the handle, which main's join reads",
+             .dataRace = 3},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_first_of_two_global_handles_beside_the_one_its_thread_fills_no_fp.c",
+             .intent = "a writer filling the second handle of an array leaves the first one"},
+            // --- what a writer writes of its global through calls and pointers (#241, #267) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_task_whose_thread_fills_its_fields_through_calls_no_fp.c",
+             .intent = "calls write the field they are handed, or what their body writes, not the "
+                       "handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_task_whose_thread_exchanges_its_handle_through_a_call_race.c",
+             .intent = "a call exchanging the handle of the task it is handed is one of the "
+                       "writer's writes",
+             .dataRace = 3},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_task_cleared_from_a_field_to_its_end_race.c",
+             .intent = "clearing the bytes past a field clears the handle among them",
+             .dataRace = 2},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_task_written_through_a_static_pointer_no_fp.c",
+             .intent = "a static pointer to the task leads to the field written through it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_task_whose_handle_a_static_pointer_leads_to_race.c",
+             .intent = "or to the handle, back from the field it points to",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_global_task_handed_to_a_function_named_as_a_library_one_race.c",
+             .intent = "a function named as a library one but taking other parameters is another "
+                       "unit's",
+             .dataRace = 2},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_local_task_whose_thread_hands_its_fields_to_library_calls_no_fp.c",
+             .intent = "library calls and a condition signalled keep nothing of the task and "
+                       "write no handle"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_condition_signalled_through_a_call_beside_a_writer_no_fp.c",
+             .intent = "a condition signalled through a call is no write of the task holding it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_task_written_by_the_call_signalling_its_condition_race.c",
+             .intent = "what that call writes itself is",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_lock_destroyed_through_a_call_while_a_writer_takes_it_race.c",
+             .intent = "destroying a lock through a call stays an access to the task",
+             .dataRace = 1},
+            // --- a handle one call fills twice, by two names of it (#267) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_filled_twice_by_one_call_joined_once_in_a_helper_race.c",
+             .intent = "the second start puts its identifier over the first one, which no join "
+                       "waits for",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_filled_twice_two_calls_down_joined_once_race.c",
+             .intent = "so it does two calls down, and the join still waits for the second thread",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_filled_twice_by_one_call_beside_another_join_race.c",
+             .intent = "a join of another thread does not wait for the first one",
+             .dataRace = 1,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_joined_before_the_same_call_fills_it_again_no_fp.c",
+             .intent = "a thread joined before the second start is not put aside by it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_recursive_helper_starting_into_either_of_two_names_no_fp.c",
+             .intent = "a recursion exchanging the two names starts one thread"},
+            // --- a round longjmp repeats, and names the library shares (#267) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_identifier_returned_in_a_round_longjmp_repeats_race.c",
+             .intent = "longjmp comes back to the call in the only round: it starts two threads",
+             .dataRace = 2,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_task_kept_by_a_function_named_send_race.c",
+             .intent = "a function of another unit named send may keep what it is handed",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_thread_calls_a_function_named_as_the_runtime_s_are_race.c",
+             .intent = "and one named pthread_pool_step may write what other units name",
+             .dataRace = 1},
+            // --- C++ tasks whose address is kept (#241, #267) ---
+            {.path = "tests/fixtures/concurrency-cxx20/"
+                     "cpp_task_holding_a_condition_variable_whose_thread_calls_elsewhere_no_fp.cpp",
+             .intent = "locks, conditions, guards, constructors and destructors take places in a "
+                       "task and keep none",
+             .requiresCxx20 = true},
+            {.path = "tests/fixtures/concurrency-cxx20/"
+                     "cpp_task_holding_a_string_whose_thread_calls_elsewhere_no_fp.cpp",
+             .intent = "nor do the members of a std::string, which give some back",
+             .requiresCxx20 = true},
+            {.path = "tests/fixtures/concurrency-cxx20/"
+                     "cpp_task_handed_through_an_inline_function_to_other_units_race.cpp",
+             .intent = "an inline function may put the address where other units read it",
+             .dataRace = 1,
+             .requiresCxx20 = true},
+            {.path = "tests/fixtures/concurrency-cxx20/"
+                     "cpp_task_given_back_by_an_inline_function_handed_elsewhere_race.cpp",
+             .intent = "or give it back to whoever hands it to them",
+             .dataRace = 1,
+             .requiresCxx20 = true},
+            // --- a thread writing its own handle, whatever joins it (#210, #267) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_local_task_whose_thread_replaces_its_handle_race.c",
+             .intent = "main's direct join may wait for idle where the writer replaces its handle",
+             .dataRace = 2,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_local_task_whose_thread_is_handed_the_handle_it_replaces_race.c",
+             .intent = "also when the thread is handed the address of its handle, inside the task",
+             .dataRace = 2,
+             .missingJoin = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_local_task_whose_thread_stores_its_identifier_race.c",
+             .intent = "its own identifier leaves the handle as it is",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_local_task_whose_thread_stores_its_identifier_then_another_race.c",
+             .intent = "another one stored after it does not",
+             .dataRace = 2,
+             .missingJoin = 1},
+            // --- code without a body beside a task whose address is kept (#241, #267) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_keeping_its_address_whose_thread_calls_elsewhere_no_fp.c",
+             .intent = "an address the task alone keeps stays out of another unit's reach"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_holding_an_empty_list_from_its_initializer_no_fp.c",
+             .intent = "from its initial value on too"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_known_to_a_static_pointer_whose_thread_calls_elsewhere_no_fp.c",
+             .intent = "or where a static pointer keeps it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_task_prepared_started_and_joined_by_functions_other_units_may_call_no_fp.c",
+             .intent = "whatever functions other units may call do to the object they are handed"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_task_holding_a_lock_and_a_condition_whose_thread_calls_elsewhere_no_fp.c",
+             .intent = "the runtime alone reads the address of a lock again"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_shown_to_other_units_whose_thread_calls_elsewhere_race.c",
+             .intent = "a pointer other units read leads them to the handle",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_kept_for_the_thread_whose_thread_calls_elsewhere_race.c",
+             .intent = "and so does a key they read it back with",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_known_to_a_static_pointer_other_units_read_race.c",
+             .intent = "or a pointer to where the unit keeps its address",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_handing_its_kept_address_elsewhere_race.c",
+             .intent = "or the address the task keeps, handed to them",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_handing_the_address_its_initializer_keeps_race.c",
+             .intent = "be it from its initial value",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_handed_from_the_second_place_of_a_table_race.c",
+             .intent = "or from a table that holds it from its initial value",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_beside_the_first_place_of_a_table_handed_no_fp.c",
+             .intent = "where the first place holds another task"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_handing_the_second_list_one_function_emptied_race.c",
+             .intent = "be it kept in the second of two places by one function",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_handing_its_kept_address_from_an_exchange_race.c",
+             .intent = "be it read back by an atomic exchange",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_handing_a_record_of_its_address_by_value_race.c",
+             .intent = "or handed by value in a record",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_handing_what_a_copy_into_it_returns_race.c",
+             .intent = "or handed as what strcpy returns",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_sending_its_kept_address_race.c",
+             .intent = "bytes written to a pipe hold the address among them",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_sending_its_text_beside_its_kept_address_no_fp.c",
+             .intent = "not those of a text beside it"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_copied_with_its_kept_address_race.c",
+             .intent = "a copy of the task holds its address too",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_copied_byte_by_byte_with_its_kept_address_race.c",
+             .intent = "whichever way it is made",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_kept_in_a_shown_object_through_its_field_race.c",
+             .intent = "a field of the task may lead to an object other units name",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_kept_in_one_of_two_objects_race.c",
+             .intent = "and a choice of two objects to either",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_shown_through_the_address_of_a_static_pointer_race.c",
+             .intent = "a function handed where the address is kept may read it there",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_static_task_returned_by_a_thread_handed_elsewhere_race.c",
+             .intent = "so may one handed what a thread brings back",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_local_task_known_to_a_static_pointer_joined_by_a_function_other_units_may_call_no_fp.c",
+             .intent = "the identifier a join takes from the task is no address of it"},
+            // --- storages filled again, and joins of others (#241, #267) ---
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_filled_by_two_calls_joined_once_race.c",
+             .intent = "a join of a handle filled twice waits for the second writer only",
+             .dataRace = 2},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_filled_twice_by_a_call_joined_past_it_race.c",
+             .intent = "also past the call filling it twice",
+             .dataRace = 2},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_filled_by_two_calls_joined_each_time_no_fp.c",
+             .intent = "a join before the handle is filled again ends the first writer"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_joined_then_filled_again_by_a_call_no_fp.c",
+             .intent = "and main's the one the call leaves there"},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_handle_joined_on_one_way_past_the_call_race.c",
+             .intent = "a join made on one way only leaves the writer running on the other",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_writer_restarted_past_a_join_of_its_handle_race.c",
+             .intent = "a join of the handle made before the writer starts does not end it",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_writer_left_unnamed_beside_a_join_of_another_task_race.c",
+             .intent = "nor one of another task's handle",
+             .dataRace = 1},
+            {.path = "tests/fixtures/concurrency/data-race/"
+                     "data_race_locked_writers_of_two_tasks_beside_a_join_of_one_race.c",
+             .intent = "nor one of the other writer the call started",
+             .dataRace = 2},
             // --- a thread whose entry reaches its spawn as a parameter (#123) ---
             {.path = "tests/fixtures/concurrency/data-race/data_race_entry_parameter.c",
              .intent = "a thread started on an entry handed as a parameter races with main",
@@ -10226,7 +12847,18 @@ int main(int argc, char** argv)
         testOwnAddressRefusesASlotReadAsAnIntegerHandedOn,
         testOwnAddressKeepsOrderOnlyInTheEntryRunningOnce,
         testOwnAddressOfAStaticTaskInTheFirstRunOfItsFunction,
-        testCountedRoundsOfLoopsLoweredFromALocalCounter,
+        testBlockRunsOfLoopsLoweredFromALocalCounter,
+        testBlockRunsOfCyclesNestedOrBuiltByGoto,
+        testBlockRunsTakeTheStepFromAReadInItsBlock,
+        testBlockRunsRefuseACounterNotSetOnEveryWayIn,
+        testBlockRunsTakeTheValuesOfTheirCalls,
+        testBlockRunsSplitOnAConditionOfTheRun,
+        testConstantInCallTakesNoCopyForTheAddressPassed,
+        testWhatACallKeepsOfItsOperands,
+        testInvariantConditionsKeepTheConversionsOfTheirOperands,
+        testBlockRunsSplitOnTheConditionsBranchesTest,
+        testConstantInCallIsOfTheTypeRead,
+        testBlockRunsFollowACounterThroughItsConversions,
         testFieldReadIsSettledForTheRestOfARun,
         testThreadIdentifiersComparedAreOnlyNamed,
         testThreadIdentifiersComparedBesideAThreadAreNotWrittenPast,

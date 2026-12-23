@@ -85,10 +85,25 @@ namespace ctrace::concurrency::internal::analysis
                                        facts.globalsWithKeptAddress.end());
         for (const auto& [symbol, written] : facts.writesAsideByFunction)
         {
-            WritesAside& merged = writesAsideBySymbol_[symbol];
+            const auto [known, first] = writesAsideBySymbol_.try_emplace(symbol, written);
+            if (first)
+                continue;
+            WritesAside& merged = known->second;
             merged.globals.insert(written.globals.begin(), written.globals.end());
             merged.calls.insert(written.calls.begin(), written.calls.end());
             merged.anywhere = merged.anywhere || written.anywhere;
+            // Past a pointer one definition may write anywhere, so may the function.
+            for (auto past = merged.past.begin(); past != merged.past.end();)
+            {
+                const auto also = written.past.find(past->first);
+                if (also == written.past.end())
+                {
+                    past = merged.past.erase(past);
+                    continue;
+                }
+                past->second.insert(also->second.begin(), also->second.end());
+                ++past;
+            }
         }
 
         for (const auto& [entryFunctionId, concurrency] : facts.entryConcurrency)
@@ -205,6 +220,7 @@ namespace ctrace::concurrency::internal::analysis
         if (!writesAsideBySymbol_.contains(symbol))
             return std::nullopt;
         WritesAside closed;
+        closed.past = writesAsideBySymbol_.at(symbol).past;
         std::unordered_set<std::string> seen;
         std::vector<std::string> pending{symbol};
         while (!pending.empty() && !closed.anywhere)
