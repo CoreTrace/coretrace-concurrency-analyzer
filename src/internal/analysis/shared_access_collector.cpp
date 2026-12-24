@@ -173,7 +173,8 @@ namespace ctrace::concurrency::internal::analysis
         /// restating them. The rest is what no access shows: whatever it reaches through pointers
         /// it loads or once the argument escapes, and the thread handles it starts, joins or
         /// detaches. A callee without a body may do anything the declaration allows to the whole
-        /// object the argument designates.
+        /// object the argument designates; the runtime works on a condition or a semaphore in use
+        /// as atomic operations do.
         void appendCallMemoryEffectAccesses(std::vector<PendingAccess>& accesses,
                                             const llvm::Function& function,
                                             const llvm::CallBase& call, llvm::AAResults& aaResults,
@@ -224,9 +225,20 @@ namespace ctrace::concurrency::internal::analysis
                     continue;
 
                 const unsigned argumentNumber = call.getArgOperandNo(&argument);
+                // The C++ library reaches only the part of the object it is handed.
+                MemoryRegion reached = root->designated;
+                if (callee != nullptr && root->region.hasKnownOffset &&
+                    ConcurrencySymbolClassifier::isStandardLibrary(*callee))
+                    if (const auto part = partHanded(call, argumentNumber, scope.layout))
+                        reached = MemoryRegion{.hasKnownOffset = true,
+                                               .byteOffset = root->region.byteOffset + part->begin,
+                                               .byteSize = part->bytes};
                 if (!calleeIsDefined || argumentNumber >= callee->arg_size())
                 {
-                    appendEffect(argumentNumber, *root, root->designated, *allowed, false, false);
+                    appendEffect(argumentNumber, *root, reached,
+                                 classifier.onlyReads(call, argumentNumber) ? AccessKind::Read
+                                                                            : *allowed,
+                                 classifier.waitsOnOrWakes(call, argumentNumber), false);
                     continue;
                 }
 
@@ -244,8 +256,7 @@ namespace ctrace::concurrency::internal::analysis
                                                      : extent.readsWholeObject;
                         if (wholeObject)
                         {
-                            appendEffect(argumentNumber, *root, root->designated, kind, false,
-                                         restates);
+                            appendEffect(argumentNumber, *root, reached, kind, false, restates);
                             continue;
                         }
 

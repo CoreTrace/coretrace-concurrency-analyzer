@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <set>
 #include <utility>
@@ -11,6 +12,7 @@ namespace llvm
 {
     class DataLayout;
     class Function;
+    class StoreInst;
 } // namespace llvm
 
 namespace ctrace::concurrency::internal::analysis
@@ -26,17 +28,22 @@ namespace ctrace::concurrency::internal::analysis
             std::int64_t begin = 0;
             std::int64_t end = 0;
             bool isAtomic = false;
+            /// The bytes may be left alone: an index picks among the elements they are part of.
+            bool isPicked = false;
         };
 
         /// Bytes read and written, apart. A flag is set when that may be anywhere in the
         /// object: through a pointer loaded from it, through an access the access path cannot
-        /// place, or once the parameter has escaped.
+        /// place, or once the parameter has escaped. `writesBeyondArray` tells of the writes that
+        /// these are more than elements, picked by an index or a walk, of the array the parameter
+        /// points into.
         struct Extent
         {
             std::vector<Range> reads;
             std::vector<Range> writes;
             bool readsWholeObject = false;
             bool writesWholeObject = false;
+            bool writesBeyondArray = false;
 
             [[nodiscard]] bool readsAnything() const noexcept;
             [[nodiscard]] bool writesAnything() const noexcept;
@@ -55,9 +62,10 @@ namespace ctrace::concurrency::internal::analysis
 
         /// Everything the function does through the parameter.
         Extent all;
-        /// The part of `all` none of the function's own accesses shows at a call: what it
-        /// reaches without the access path placing it, and the thread handles it starts, joins
-        /// or detaches. Its own accesses reach every call, with the locks held around them.
+        /// The part of `all` none of the function's own accesses shows at a call: what it reaches
+        /// without the access path placing it, the thread handles it starts, joins or detaches and,
+        /// atomic as the runtime orders those calls, the conditions and semaphores it waits on or
+        /// wakes. Its own accesses reach every call, with the locks held around them.
         Extent unshown;
         Locks locks;
         /// Whether the function hands the object on to something that may write it beyond its own
@@ -85,8 +93,14 @@ namespace ctrace::concurrency::internal::analysis
     class ParameterFootprints
     {
       public:
+        /// The footprints leave out the stores `leftOut` holds of. With `heldToTheLanguage`, a
+        /// variable index keeps to its array, and the C++ library to the part of an object it is
+        /// handed; without it, the code of the library is read as any other, which shows how two
+        /// threads meet in what the part owns.
         ParameterFootprints(const ConcurrencySymbolClassifier& classifier,
-                            const llvm::DataLayout& layout);
+                            const llvm::DataLayout& layout,
+                            std::function<bool(const llvm::StoreInst&)> leftOut = {},
+                            bool heldToTheLanguage = false);
 
         /// Footprint of the definition `function` on its parameter `argumentIndex`. A parameter
         /// reached again while its own footprint is being computed may do anything.
@@ -104,6 +118,8 @@ namespace ctrace::concurrency::internal::analysis
 
         const ConcurrencySymbolClassifier& classifier_;
         const llvm::DataLayout& layout_;
+        std::function<bool(const llvm::StoreInst&)> leftOut_;
+        bool heldToTheLanguage_;
         std::map<std::pair<const llvm::Function*, unsigned>, ParameterFootprint> cache_;
         std::set<std::pair<const llvm::Function*, unsigned>> inProgress_;
     };
