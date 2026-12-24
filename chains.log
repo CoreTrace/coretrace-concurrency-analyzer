@@ -1,0 +1,80 @@
+INVENTED 1017 reverse transform box {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1030 transform {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1032 variable derived transform {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1040 optional tie {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1044 function_object swap {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1077 list boxes function function_object {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1111 box function_object {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1161 function_object tie braces {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1167 boxes transform alias deque {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1229 transform method {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1240 exchange function_object moved template_box {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1312 registry atomic resized {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1313 transform heap_box by_reference {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1335 template_box tie deque plain_array {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1338 function_object shared reference by_reference {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1357 transform copy pair {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1370 back_inserter unique hashed fill {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1399 heap_boxes address key {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1410 function_object fill {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1443 vector replace {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1454 variant variable tie wrapper {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1455 vector braces atomic {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1463 lambda optional alias tuple {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1470 copy plain_array replace reference {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1486 inserted exchange transform {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1490 transform array alias {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1501 boxes transform tuple list {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1515 queue deque template_box tie {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1523 transform accumulate {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1525 derived replace {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1568 iterator tuple replace {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1601 span accumulate template_box {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1644 variable wrapper emplace {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1650 list function_object fill {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1662 any tie alias reference {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1689 accumulate alias tie {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1717 boxes atomic {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1740 heap_boxes reverse wrapper atomic {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1741 resized optional alias tie {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1743 tuple hashed deque span {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1747 lambda span function_object {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1751 function_object {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1790 tie address {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1811 queue address replace {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1820 boxes replace {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1832 accumulate atomic derived {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1856 span atomic heap_box variable {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1880 emplace replace inner_vector {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1885 copy array vector function_object {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1889 tie reference {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1897 queue heap_box atomic {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1927 for_each wrapper key replace {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1933 unique function_object {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1951 iterator transform {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1957 heap_boxes tie queue {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1965 for_each function function_object inner_vector {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 1991 transform lambda resized {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2040 method function tie {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2055 shared atomic {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2118 transform reverse address {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2131 copy replace function_object heap_box {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2140 method lambda replace {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2148 accumulate map template_box {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2156 structured transform heap_box copy {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2197 map emplace lambda function_object {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2211 emplace by_reference atomic {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2241 span function_object key {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2246 variable braces accumulate alias {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2264 moved braces reverse replace {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2285 variant map back_inserter by_pointer {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2288 method function_object deque {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2309 moved wrapper shared alias {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2320 copy_to_array function_object copy_to_array {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2326 accumulate wrapper registry {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2372 derived transform template_box {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2456 list function_object variant {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2471 replace plain_array transform {'main': 0, 'c87': 1, 'now': 1}
+INVENTED 2491 optional reference reverse atomic {'main': 0, 'c87': 1, 'now': 1}
+1500 programs; main {'right': 433, 'missed': 1067}; c87 {'invented': 433, 'right': 1067}; now {'right': 1422, 'invented': 78}
+exit=0
