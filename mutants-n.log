@@ -1,0 +1,133 @@
+{'suite': 677, 'corpus': 1073, 'probes': 2708, 'truth': 1600} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 0
+75 mutants, 0 already judged
+n01_library_stays_where_it_was KILLED 
+    truth: 3: copy_base-thread.cpp 1/0 -> 0/0; emplace_back_base-thread.cpp 1/0 -> 0/0; fill_base-thread.cpp 1/0 -> 0/0
+n02_no_base_past_the_start KILLED 
+    truth: 3: copy_base-thread.cpp 1/0 -> 0/0; emplace_back_base-thread.cpp 1/0 -> 0/0; fill_base-thread.cpp 1/0 -> 0/0
+n03_no_derived_class SURVIVED 
+n04_every_class_named KILLED 
+    truth: 1: first_base-count.cpp 0/0 -> 1/0
+n05_members_lead_nowhere KILLED 
+    suite: 1: cpp_task_whose_handle_a_pointer_to_a_member_leads_to_race.cpp 1/1 -> 0/1
+n06_bytes_lead_nowhere KILLED 
+    truth: 3: bytes_copied-count.cpp 1/0 -> 0/0; bytes_in_string-count.cpp 1/0 -> 0/0; bytes_iterator_kept-derived.cpp 1/0 -> 0/0
+n07_no_note_of_the_owner KILLED 
+    suite: 1: cpp_task_whose_handle_its_owner_leads_to_race.cpp 1/1 -> 0/1
+n08_functions_run_back_unseen KILLED 
+    truth: 3: apply_function-thread.cpp 1/0 -> 0/0; for_each_function-thread.cpp 1/0 -> 0/0; invoke_function-thread.cpp 1/0 -> 0/0
+n09_program_gives_the_library_nothing KILLED 
+    truth: 3: binding-count.cpp 1/0 -> 0/0; pairs-count.cpp 1/0 -> 0/0; projection_function-thread.cpp 1/0 -> 0/0
+n10_unnamed_records_trusted KILLED 
+    suite: 2: cpp_task_whose_handle_a_list_of_its_bases_leads_to_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_its_owner_leads_to_race.cpp 1/1 -> 0/1
+n11_first_class_laid_out_alike SURVIVED 
+n12_no_class_laid_out_alike KILLED 
+    suite: 3: cpp_listed_constant_task_whose_thread_changes_its_text_no_fp.cpp 0/0 -> 1/0; cpp_task_listed_between_braces_whose_thread_counts_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_a_captured_list_leads_to_no_fp.cpp 0/0 -> 1/0
+n13_padding_counts_as_a_field SURVIVED 
+n14_string_text_kept_by_the_library KILLED 
+    suite: 3: cpp_listed_constant_task_whose_thread_changes_its_text_no_fp.cpp 0/0 -> 1/0; cpp_task_listed_between_braces_whose_thread_counts_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_a_captured_list_leads_to_no_fp.cpp 0/0 -> 1/0
+n15_own_text_read_beside KILLED 
+    suite: 1: cpp_listed_constant_task_whose_thread_changes_its_text_no_fp.cpp 0/0 -> 1/0
+n16_flags_beside_an_iterator_lose_it KILLED 
+    truth: 3: set-local-count.cpp 1/1 -> 2/1; set-static-count.cpp 0/1 -> 1/1; set-local_map-local.cpp 0/0 -> 1/0
+n17_numbers_kept_in_memory KILLED 
+    truth: 3: bit_cast-count.cpp 1/0 -> 0/0; number-count.cpp 1/0 -> 0/0; number-thread.cpp 1/0 -> 0/0
+n18_numbers_handed_to_the_library SURVIVED 
+n19_destructors_at_exit_run_now KILLED 
+    truth: 1: singleton-count.cpp 0/0 -> 1/0
+n78_padding_allowed_everywhere KILLED 
+    truth: 3: handle_reference-local-count.cpp 0/1 -> 1/1; handle_reference-static-count.cpp 0/1 -> 1/1; handle_reference-visible-count.cpp 0/1 -> 1/1
+n79_lists_between_braces_kept KILLED 
+    truth: 3: local_list-count.cpp 0/0 -> 1/0; vector_at-local-count.cpp 1/1 -> 2/1; vector_at-static-count.cpp 0/1 -> 1/1
+n20_unknown_places_of_views_dropped KILLED 
+    truth: 3: more_array_of_iterators.cpp 1/0 -> 0/0; more_array_of_pointers.cpp 1/0 -> 0/0; more_back_inserter_kept.cpp 1/0 -> 0/0
+n21_views_lead_nowhere KILLED 
+    suite: 2: cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_another_unit_finds_in_a_list_race.cpp 1/0 -> 0/0
+n22_stores_through_the_library_lead_nowhere KILLED 
+    truth: 3: binding-count.cpp 1/0 -> 0/0; exchange.cpp 1/0 -> 0/0; global_iterator.cpp 1/0 -> 0/0
+n23_library_stores_lead_nowhere KILLED 
+    truth: 1: generate_span-thread.cpp 1/0 -> 0/0
+n24_code_of_other_units_gives_no_view KILLED 
+    truth: 1: more_invoke_other_unit.cpp 1/0 -> 0/0
+n25_program_gives_the_library_no_view KILLED 
+    truth: 2: more_invoke_reference.cpp 1/0 -> 0/0; more_invoke_result.cpp 1/0 -> 0/0
+n26_every_member_a_container_s KILLED 
+    suite: 1: cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1
+n27_no_container KILLED 
+    truth: 3: accumulate-count.cpp 0/0 -> 1/0; map_of_vectors-count.cpp 0/0 -> 1/0; map_of_pointer-count.cpp 0/0 -> 1/0
+n28_every_operand_led_to_alone KILLED 
+    suite: 1: cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1
+n29_content_of_every_operand KILLED 
+    suite: 2: cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_a_tied_pointer_leads_to_no_fp.cpp 0/0 -> 1/0
+n30_kept_views_unchanged KILLED 
+    truth: 3: more_array_of_iterators.cpp 1/0 -> 0/0; more_array_of_pointers.cpp 1/0 -> 0/0; more_iterator_by_kept_pointer.cpp 1/0 -> 0/0
+n31_no_initial_view KILLED 
+    truth: 3: more_constant_span.cpp 1/0 -> 0/0; more_initial_span.cpp 1/0 -> 0/0; more_initial_span_copy.cpp 1/0 -> 0/0
+n32_copied_views_unread KILLED 
+    truth: 3: more_iterator_by_pointer.cpp 1/0 -> 0/0; more_iterator_by_reference.cpp 1/0 -> 0/0; more_iterator_in_struct.cpp 1/0 -> 0/0
+n33_views_filled_by_calls_unread KILLED 
+    truth: 3: unique_holder-count.cpp 0/0 -> 1/0; shared_array-count.cpp 0/0 -> 1/0; unique_array-count.cpp 0/0 -> 1/0
+n34_views_filled_elsewhere_trusted SURVIVED 
+n35_library_leaves_views_alone KILLED 
+    suite: 1: cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1
+n36_unknown_functions_give_no_view KILLED 
+    truth: 2: more_unknown_iterator.cpp 1/0 -> 0/0; more_unknown_span.cpp 1/0 -> 0/0
+n37_parameters_lead_nowhere KILLED 
+    truth: 3: more_param_iterator_struct.cpp 1/0 -> 0/0; parameter_iterator_called.cpp 1/0 -> 0/0; parameter_span_called.cpp 1/0 -> 0/0
+n38_constants_hold_addresses KILLED 
+    truth: 2: generate_span-count.cpp 0/0 -> 1/0; ranges_fill_span-count.cpp 0/0 -> 1/0
+n39_records_in_registers_only KILLED 
+    truth: 3: more_deque_iterator.cpp 1/0 -> 0/0; more_reverse.cpp 1/0 -> 0/0; reverse-thread.cpp 1/0 -> 0/0
+n40_elements_of_containers_lead_nowhere KILLED 
+    truth: 3: more_back_inserter_kept.cpp 1/0 -> 0/0; more_iterator_thread_local.cpp 1/0 -> 0/0; more_optional_iterator.cpp 1/0 -> 0/0
+n41_every_kept_holder_followed KILLED 
+    suite: 1: data_race_static_task_known_to_a_static_pointer_other_units_read_race.c 1/0 -> 0/0
+n42_no_kept_holder_followed KILLED 
+    suite: 3: cpp_task_listed_between_braces_whose_thread_counts_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_a_captured_list_leads_to_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_a_listed_holder_leads_to_no_fp.cpp 0/0 -> 1/0
+n43_nothing_read_through_what_leads_to_a_holder KILLED 
+    suite: 1: cpp_task_whose_handle_a_list_between_braces_leads_to_race.cpp 1/1 -> 0/1
+n44_library_stops_at_the_first_pointer SURVIVED 
+n45_short_reads_beyond_lose_the_address SURVIVED 
+n46_iterators_in_registers_lead_to_no_holder SURVIVED 
+n47_unnamed_reads_reach_every_kept_holder KILLED 
+    suite: 2: cpp_task_listed_between_braces_whose_thread_counts_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_a_listed_holder_leads_to_no_fp.cpp 0/0 -> 1/0
+n48_unnamed_reads_reach_no_kept_holder SURVIVED 
+n49_whole_holders_asked_about SURVIVED 
+n50_no_nested_object KILLED 
+    suite: 3: cpp_task_listed_between_braces_whose_thread_counts_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_a_captured_list_leads_to_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_a_listed_holder_leads_to_no_fp.cpp 0/0 -> 1/0
+n51_functions_give_no_place KILLED 
+    suite: 1: cpp_task_whose_count_a_registry_leads_to_no_fp.cpp 0/0 -> 1/0
+n52_static_pointers_give_no_place KILLED 
+    truth: 3: heap_registry-count.cpp 0/0 -> 1/0; assigned_whole-count.cpp 0/0 -> 1/0; both_through_pointers-count.cpp 0/0 -> 1/0
+n53_parameters_of_another_call_skipped SURVIVED 
+n54_static_pointers_changed_unseen SURVIVED 
+n55_first_value_of_a_static_pointer_forgotten KILLED 
+    truth: 3: assigned_whole-thread.cpp 1/0 -> 0/0; both_through_pointers-thread.cpp 1/0 -> 0/0; put_through_pointer-thread.cpp 1/0 -> 0/0
+n60_no_class_named KILLED 
+    suite: 1: cpp_task_whose_handle_its_owner_leads_to_race.cpp 1/1 -> 0/1
+n61_parts_of_names_count SURVIVED 
+n62_no_member KILLED 
+    suite: 1: cpp_task_whose_handle_a_pointer_to_a_member_leads_to_race.cpp 1/1 -> 0/1
+n63_no_bytes KILLED 
+    truth: 3: bytes_copied-count.cpp 1/0 -> 0/0; bytes_in_string-count.cpp 1/0 -> 0/0; bytes_iterator_kept-derived.cpp 1/0 -> 0/0
+n64_tied_references_of_no_size KILLED 
+    truth: 2: handle_ref_tuple_kept-thread.cpp 0/0 -> 1/0; tied-count.cpp 0/0 -> 1/0
+n65_tied_references_of_the_smallest SURVIVED 
+n66_tied_pointers_are_plain SURVIVED 
+n67_no_pointer_copied KILLED 
+    suite: 1: cpp_task_whose_count_a_tied_pointer_leads_to_no_fp.cpp 0/0 -> 1/0
+n68_every_pointer_copied KILLED 
+    truth: 2: exchanged-thread.cpp 1/0 -> 0/0; tied-thread.cpp 1/0 -> 0/0
+n69_classes_of_the_program_copy SURVIVED 
+n70_no_search KILLED 
+    truth: 3: raw-find.cpp 0/0 -> 1/0; count-text.cpp 0/0 -> 1/0; find-text.cpp 0/0 -> 1/0
+n71_code_of_the_program_compares SURVIVED 
+n72_searches_with_an_order SURVIVED 
+n73_consts_lead_on SURVIVED 
+n74_smart_pointers_do_not_lead_on KILLED 
+    truth: 2: more_shared_assigned.cpp 1/0 -> 0/0; shared.cpp 1/0 -> 0/0
+n75_tied_objects_lead_on KILLED 
+    suite: 1: cpp_task_whose_count_a_tied_pointer_leads_to_no_fp.cpp 0/0 -> 1/0
+n77_pointers_are_what_they_lead_to SURVIVED 
+n76_references_to_functions_forgotten SURVIVED 
+{'KILLED': 54, 'SURVIVED': 21}
+exit=0
