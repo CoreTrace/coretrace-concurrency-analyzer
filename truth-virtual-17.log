@@ -1,0 +1,10 @@
+endl.cpp                                     none main:right(0) c87:invented(1) now:right(0)
+function.cpp                                 none main:right(0) c87:invented(1) now:invented(1)
+print_int.cpp                                none main:right(0) c87:invented(1) now:right(0)
+print_text.cpp                               none main:invented(1) c87:invented(1) now:right(0)
+shape.cpp                                    none main:right(0) c87:invented(1) now:invented(1)
+shape_area.cpp                               none main:right(0) c87:invented(1) now:invented(1)
+shared.cpp                                   none main:right(0) c87:invented(1) now:right(0)
+sort.cpp                                     none main:right(0) c87:invented(1) now:right(0)
+virtual 9 programs main {'right': 8, 'invented': 1}; c87 {'invented': 8, 'right': 1}; now {'right': 6, 'invented': 3}
+exit=0
