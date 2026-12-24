@@ -1,0 +1,28 @@
+// Truth: 0
+#include <pthread.h>
+#include <stdlib.h>
+extern int turn(void);
+struct Task { int count; const char* name; pthread_t thread; struct Task* self; pthread_t* where; };
+static int shared;
+static struct Task* saved;
+static pthread_t* place;
+static pthread_t spare;
+static void* idle(void* argument) { (void)argument; return 0; }
+static void* entry(void* argument)
+{
+    shared += 1;
+    return 0;
+}
+static void start(struct Task* task)
+{
+    task->where = &task->thread;
+    pthread_create(&task->thread, 0, entry, task);
+}
+static void stop(struct Task* task) { pthread_join(task->thread, 0); }
+int main(void)
+{
+    struct Task one = {0};
+    start(&one);
+    stop(&one);
+    return shared;
+}
