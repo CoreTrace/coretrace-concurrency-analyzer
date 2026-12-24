@@ -1,0 +1,92 @@
+{'suite': 717, 'corpus': 1073, 'probes': 2708, 'truth': 2762} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 0
+45 mutants, 0 already judged
+p01_replaced_packs_unread KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: iterators over numbers and references to some lead to numbers, not those to tasks or to pairs / call 24 hands v v, expected v -
+    oracle: nothing
+p02_packs_of_aliases_unread KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: call 25 hands v v, expected m c
+    oracle: nothing
+p03_replaced_packs_take_no_number SURVIVED 
+    oracle: nothing
+p04_variants_of_darwin_unread SURVIVED 
+p05_variants_of_darwin_unread_there SURVIVED 
+p06_functions_llvm_does_not_know_run_anything KILLED 
+    suite: 2: cpp_visible_task_whose_thread_works_on_its_values_no_fp.cpp 0/0 -> 1/0; data_race_visible_task_whose_thread_calls_the_c_library_no_fp.c 0/0 -> 1/0
+p07_no_class_of_the_program KILLED 
+    suite: 1: cpp_task_whose_handle_a_destructor_the_library_calls_replaces_race.cpp 1/1 -> 0/1
+    unit: 1: testTheStandardLibraryIsToldByItsNames: _ZNKSt14default_deleteI4StepEclEPS0_ does not name the library alone / _ZNKSt3__114default_deleteIN12_GLOBAL__N_14StepEEclB8ne200100EPS2_ does not name the library alone / _ZSt8for_eachIPiZ4mainEUlRiE_ET0_T_S4_S3_ does not name the library alone
+p08_always_a_class_of_the_program KILLED 
+    suite: 1: cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0
+    unit: 1: testTheStandardLibraryIsToldByItsNames: _ZNKSt3__15ctypeIcE5widenB8ne200100Ec names the library alone / _ZNKSt5ctypeIcE5widenEc names the library alone / _ZNKSt8functionIFvvEEclEv names the library alone / _ZNSt16_Sp_counted_baseILN9__gnu_cxx12_Lock_policyE2EE10_M_releaseEv names the library alone
+p09_no_class_named KILLED 
+    suite: 1: cpp_task_whose_handle_its_owner_leads_to_race.cpp 1/1 -> 0/1
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: the name of a function tells of the classes it converts, and no other
+p10_no_count_stored KILLED 
+    suite: 1: data_race_count_a_print_stores_race.c 1/0 -> 0/0
+    unit: 1: testWhatACallWritesThroughItsOperands: call 1 only reads rr
+p11_printed_addresses_unread KILLED 
+    suite: 1: data_race_task_whose_handle_a_printed_address_leads_to_race.c 1/1 -> 0/1
+p12_every_address_printed_lost KILLED 
+    probes: 3: r08_formats_from_a_name_extern_calls.c 0/0 -> 1/0; r08_formats_from_a_name_extern_direct.c 0/0 -> 1/0; r08_formats_from_a_name_local_calls.c 0/0 -> 1/0
+p20_no_view_of_numbers KILLED 
+    suite: 1: cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: iterators over numbers and references to some lead to numbers, not those to tasks or to pairs
+p21_records_viewed_as_their_first_field KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: iterators over numbers and references to some lead to numbers, not those to tasks or to pairs
+p22_tied_pointers_are_plain SURVIVED 
+p23_tied_values_are_references SURVIVED 
+p24_views_write_anywhere KILLED 
+    suite: 1: cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0
+p25_views_of_numbers_lead_nowhere KILLED 
+    suite: 2: cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_another_unit_finds_in_a_list_race.cpp 1/0 -> 0/0
+p26_classes_of_the_program_copy SURVIVED 
+p27_pointers_are_what_they_lead_to KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: call 7 hands t cb, expected t cba / call 11 hands m -, expected m a / call 19 hands b - b, expected ba - ba
+p30_no_coroutine_goes_on KILLED 
+    suite: 1: cpp_task_whose_handle_a_coroutine_replaces_race.cpp 1/1 -> 0/1
+p31_the_runtime_keeps_nothing KILLED 
+    suite: 1: cpp_task_whose_handle_a_new_handler_replaces_race.cpp 1/1 -> 0/1
+p32_no_destructor_of_a_key KILLED 
+    truth: 2: key_destructor_by_name-name.c 1/0 -> 0/0; key_destructor_by_name-visible.c 1/0 -> 0/0
+p33_no_new_handler KILLED 
+    suite: 1: cpp_task_whose_handle_a_new_handler_replaces_race.cpp 1/1 -> 0/1
+p34_no_callback_of_a_stream KILLED 
+    truth: 2: stream_callback-name.cpp 1/0 -> 0/0; stream_callback-visible.cpp 1/0 -> 0/0
+p40_operands_hold_nothing KILLED 
+    suite: 3: cpp_constant_task_laid_out_as_another_whose_handle_a_cast_leads_to_race.cpp 1/1 -> 0/1; cpp_task_kept_by_name_in_a_map_other_units_read_race.cpp 1/0 -> 0/0; cpp_task_whose_address_a_pointer_of_another_unit_takes_race.cpp 1/0 -> 0/0
+p41_unnamed_operands_hold_nothing KILLED 
+    truth: 3: parameter_plain_called.cpp 1/0 -> 0/0; kept_pointer_fill-count.cpp 1/0 -> 0/0; kept_pointer_fill-thread.cpp 1/0 -> 0/0
+p42_its_own_places_hide_the_rest KILLED 
+    suite: 1: cpp_task_whose_handle_a_reference_to_a_padded_class_leads_to_race.cpp 1/1 -> 0/1
+p43_library_stops_at_the_first_pointer KILLED 
+    truth: 1: invoked_through-count.cpp 1/0 -> 0/0
+p44_numbers_kept_in_memory KILLED 
+    truth: 3: bit_cast-count.cpp 1/0 -> 0/0; number-count.cpp 1/0 -> 0/0; number-thread.cpp 1/0 -> 0/0
+p45_only_fields_hold_pointers KILLED 
+    suite: 2: data_race_task_whose_count_a_queue_leads_to_no_fp.c 0/0 -> 1/0; data_race_task_whose_count_a_table_leads_to_no_fp.c 0/0 -> 1/0
+p46_no_number_in_a_record KILLED 
+    suite: 2: data_race_task_whose_count_a_queue_leads_to_no_fp.c 0/0 -> 1/0; data_race_task_whose_count_a_table_leads_to_no_fp.c 0/0 -> 1/0
+p47_unions_lay_out_records KILLED 
+    truth: 3: halves_by_pointer-race.c 1/0 -> 0/0; halves_in_slots-race.c 1/0 -> 0/0; halves_set-race.c 1/0 -> 0/0
+p48_records_looked_for_in_unions SURVIVED 
+p49_arrays_hold_no_bytes_copied KILLED 
+    truth: 2: bytes_one_by_one-race.c 1/0 -> 0/0; words-race.c 1/0 -> 0/0
+p50_arrays_hold_bytes KILLED 
+    suite: 1: data_race_task_whose_count_a_queue_leads_to_no_fp.c 0/0 -> 1/0
+p51_first_fields_lie_anywhere KILLED 
+    suite: 1: data_race_task_whose_count_a_queue_leads_to_no_fp.c 0/0 -> 1/0
+p52_any_field_is_a_number KILLED 
+    suite: 3: cpp_constant_task_laid_out_as_another_whose_handle_a_cast_leads_to_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_a_cast_to_its_class_leads_to_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_a_copied_view_leads_to_race.cpp 1/1 -> 0/1
+p53_exchanges_give_nothing_back KILLED 
+    probes: 2: s08_atomic_compare_exchange.c 1/0 -> 0/0; s08_atomic_compare_exchange.c in a project 1/0 -> 0/0
+p54_addresses_stored_aside_whole SURVIVED 
+p55_texts_hold_addresses KILLED 
+    suite: 1: data_race_task_whose_count_a_queue_leads_to_no_fp.c 0/0 -> 1/0
+p56_every_function_works_on_texts KILLED 
+    suite: 1: data_race_static_task_sending_its_kept_address_race.c 1/0 -> 0/0
+p57_what_is_given_back_kept SURVIVED 
+p58_what_is_given_back_forgotten SURVIVED 
+p59_the_library_keeps_what_it_destroys KILLED 
+    truth: 3: unique_holder-count.cpp 1/0 -> 0/0; shared-copy-task-count.cpp 1/0 -> 0/0; shared-store-task-count.cpp 1/0 -> 0/0
+{'KILLED': 35, 'SURVIVED': 10}
+exit=0
