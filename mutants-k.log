@@ -1,0 +1,92 @@
+{'suite': 717, 'corpus': 1073, 'probes': 2708, 'truth': 2445} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 0
+42 mutants, 0 already judged
+k01_no_const KILLED 
+    suite: 3: cpp_listed_constant_task_whose_thread_changes_its_text_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0
+    unit: 2: testWhatACallWritesThroughItsOperands: call 9 only reads wW; testWhatTheStandardLibraryTakesIsToldByItsTypes: call 0 hands vr vr -, expected vr vr c / call 1 hands vr vr -, expected vr vr c / call 4 hands t r -, expected t r c / call 5 hands t -, expected t c / call 7 hands t ba, expected t cba / call 15 hands vr vr -, expected vr vr c / call 17 hands m -, expected m c / call 22 hands mt r r -, expected mt 
+k02_every_reference_a_const KILLED 
+    suite: 3: cpp_task_whose_handle_an_exchanged_pointer_leads_to_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_the_library_swaps_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_tied_references_replace_race.cpp 1/1 -> 0/1
+    unit: 2: testWhatACallWritesThroughItsOperands: call 9 only reads rR; testWhatTheStandardLibraryTakesIsToldByItsTypes: call 6 hands t c, expected t - / call 8 hands c c, expected - - / call 9 hands v c, expected v - / call 10 hands m ct ct, expected m t t / call 13 hands c ct Vr, expected c t Vr / call 16 hands ct, expected t / call 18 hands c c, expected - - / call 21 hands ct, expected t / call 23 hands v c, expec
+k05_no_view KILLED 
+    suite: 3: cpp_task_whose_handle_a_span_leads_to_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_a_view_of_its_bytes_leads_to_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: iterators over numbers and references to some lead to numbers, not those to tasks or to pairs / call 0 hands r r c, expected vr vr c / call 1 hands r r c, expected vr vr c / call 2 hands r r -, expected Vr Vr - / call 3 hands r r -, expected Vr Vr - / call 13 hands c t r, expected c t Vr / call 15 h
+k06_no_references_held KILLED 
+    suite: 1: cpp_task_whose_handle_swapped_references_replace_race.cpp 1/1 -> 0/1
+k07_views_write_nothing_themselves KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: iterators over numbers and references to some lead to numbers, not those to tasks or to pairs / call 9 hands - -, expected v - / call 23 hands - -, expected v - / call 24 hands - -, expected v -
+k08_members_of_containers_write_where_iterators_lead KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: call 4 hands t Vr c, expected t r c / call 22 hands mt Vr Vr c, expected mt r r c / call 25 hands m cv, expected m c
+k09_operators_write_where_iterators_lead KILLED 
+    truth: 3: pairs_copied-count.cpp 0/0 -> 1/0; map_iterators-count.cpp 0/0 -> 1/0; inner_iterator-count.cpp 0/0 -> 1/0
+k10_function_objects_write_nothing KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: call 13 hands c t r, expected c t Vr
+k11_lists_of_pointers_lead_to_handles KILLED 
+    suite: 1: cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: call 2 hands vr vr -, expected Vr Vr - / call 3 hands vr vr -, expected Vr Vr - / call 13 hands c t vr, expected c t Vr
+k12_wrapped_pointers_unchecked KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: call 1 hands Vr Vr c, expected vr vr c
+k19_empty_classes_take_an_operand KILLED 
+    suite: 1: cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: call 11 hands rm r, expected m a
+k20_operands_not_counted KILLED 
+    unit: 1: testTheFunctionsHandedToTheStandardLibraryAreTold: each call hands the library the functions expected
+k21_no_object_made KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: call 10 hands - t t, expected m t t
+k22_constructors_read_what_was_there KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: call 11 hands - a, expected m a / call 17 hands - c, expected m c / call 22 hands t r r c, expected mt r r c / call 25 hands - c, expected m c
+k23_function_pointers_are_records KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: call 2 hands Vr Vr r, expected Vr Vr - / call 3 hands Vr Vr r, expected Vr Vr -
+k30_consts_change_a_local KILLED 
+    suite: 3: cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_a_listed_holder_leads_to_no_fp.cpp 0/0 -> 1/0
+k31_calls_leave_a_local_alone KILLED 
+    suite: 1: data_race_task_whose_handle_a_printed_address_leads_to_race.c 1/1 -> 0/1
+k32_what_comes_back_forgotten KILLED 
+    truth: 3: base_of_task-thread.cpp 1/0 -> 0/0; library_method-copy-task-count.cpp 1/0 -> 0/0; library_method-emplace-task-count.cpp 1/0 -> 0/0
+k40_records_by_value_hold_addresses SURVIVED 
+k44_nothing_kept_out_of_sight SURVIVED 
+k45_pointers_stay_in_place KILLED 
+    truth: 3: union_member-count.cpp 1/0 -> 0/0; static-copied.cpp 1/0 -> 0/0; static-find.cpp 1/0 -> 0/0
+k46_an_array_is_no_range KILLED 
+    truth: 2: pool_by_reference-count.cpp 1/0 -> 0/0; pool_of_bytes-count.cpp 1/0 -> 0/0
+k48_references_lead_anywhere KILLED 
+    truth: 3: braces_nested-count.cpp 0/0 -> 1/0; map_of_vectors-count.cpp 0/0 -> 1/0; nested_vector-count.cpp 0/0 -> 1/0
+k49_references_of_that_very_size KILLED 
+    suite: 1: cpp_task_whose_handle_a_reference_to_a_padded_class_leads_to_race.cpp 1/1 -> 0/1
+k50_bytes_hold_nothing_else SURVIVED 
+k51_no_allocation_has_a_type KILLED 
+    suite: 3: cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_a_listed_holder_leads_to_no_fp.cpp 0/0 -> 1/0
+k54_nothing_thrown_by_the_library KILLED 
+    truth: 2: exception_ptr-thread.cpp 1/0 -> 0/0; thrown_from_a_static-race.cpp 1/0 -> 0/0
+k55_bits_cast_are_numbers KILLED 
+    truth: 2: bit_cast-count.cpp 1/0 -> 0/0; bit_cast-thread.cpp 1/0 -> 0/0
+k58_updates_leave_the_address SURVIVED 
+k59_copies_of_library_memory_lost KILLED 
+    truth: 3: bytes_copied-count.cpp 1/0 -> 0/0; bytes_copied-thread.cpp 1/0 -> 0/0; bytes_in_string-count.cpp 1/0 -> 0/0
+k60_no_number_copied KILLED 
+    truth: 1: data_as_number-thread.cpp 1/0 -> 0/0
+k61_registered_destructors_read_elsewhere KILLED 
+    suite: 3: cpp_listed_constant_task_whose_thread_changes_its_text_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0
+k62_views_write_nothing KILLED 
+    suite: 3: cpp_task_whose_handle_a_span_leads_to_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_a_view_of_its_bytes_leads_to_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_swapped_references_replace_race.cpp 1/1 -> 0/1
+k64_iterators_written_as_pointers KILLED 
+    suite: 2: cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0
+k65_library_functions_give_their_operand KILLED 
+    suite: 1: cpp_task_whose_count_a_tied_pointer_leads_to_no_fp.cpp 0/0 -> 1/0
+k66_no_function_called_back_with_addresses KILLED 
+    truth: 1: projection_function-thread.cpp 1/0 -> 0/0
+k67_choices_past_a_parameter_anywhere KILLED 
+    suite: 1: data_race_count_its_thread_chooses_in_its_task_no_fp.c 0/0 -> 1/0
+k68_a_choice_of_anything_past_a_parameter SURVIVED 
+k47_a_union_tells_its_types KILLED 
+    truth: 3: union_member-count.cpp 1/0 -> 0/0; static-copied.cpp 1/0 -> 0/0; static-find.cpp 1/0 -> 0/0
+k73_views_take_one_register KILLED 
+    suite: 1: cpp_task_listed_between_braces_whose_thread_counts_no_fp.cpp 0/0 -> 1/0
+    unit: 2: testTheFunctionsHandedToTheStandardLibraryAreTold: each call hands the library the functions expected; testWhatTheStandardLibraryTakesIsToldByItsTypes: call 14 hands r r r, expected t ri ri
+k74_templates_arguments_unread KILLED 
+    suite: 1: cpp_visible_task_whose_thread_sorts_a_range_by_another_unit_race.cpp 1/0 -> 0/0
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: call 13 hands c - r, expected c t Vr
+    oracle: nothing
+k75_references_to_references KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: call 13 hands c - Vr, expected c t Vr
+    oracle: nothing
+{'KILLED': 37, 'SURVIVED': 5}
+exit=0
