@@ -1,0 +1,12 @@
+both_append_from.cpp                         none main:invented(1) c87:invented(1) now:right(0)
+both_assign.cpp                              none main:invented(1) c87:invented(1) now:right(0)
+both_compare.cpp                             none main:invented(1) c87:invented(1) now:right(0)
+both_concat.cpp                              none main:invented(1) c87:invented(1) now:right(0)
+both_copy.cpp                                none main:invented(1) c87:invented(1) now:right(0)
+both_print.cpp                               none main:invented(1) c87:invented(1) now:right(0)
+both_stoi.cpp                                none main:invented(1) c87:invented(1) now:right(0)
+both_stream.cpp                              none main:invented(1) c87:invented(1) now:right(0)
+both_sum.cpp                                 none main:invented(2) c87:invented(2) now:invented(2)
+both_vector_copy.cpp                         none main:invented(2) c87:invented(2) now:invented(2)
+const 33 programs main {'right': 23, 'invented': 10}; c87 {'right': 23, 'invented': 10}; now {'right': 31, 'invented': 2}
+exit=0
