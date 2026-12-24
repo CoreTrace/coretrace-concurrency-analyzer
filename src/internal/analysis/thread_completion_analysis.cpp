@@ -14,6 +14,7 @@
 #include <llvm/ADT/STLExtras.h>
 #include <llvm/ADT/STLFunctionalExtras.h>
 #include <llvm/ADT/SmallPtrSet.h>
+#include <llvm/ADT/StringExtras.h>
 #include <llvm/Analysis/AliasAnalysis.h>
 #include <llvm/Analysis/CFG.h>
 #include <llvm/Analysis/CaptureTracking.h>
@@ -21,10 +22,13 @@
 #include <llvm/Analysis/TargetLibraryInfo.h>
 #include <llvm/Analysis/LoopInfo.h>
 #include <llvm/Analysis/ValueTracking.h>
+#include <llvm/BinaryFormat/Dwarf.h>
 #include <llvm/Demangle/Demangle.h>
 #include <llvm/IR/CFG.h>
 #include <llvm/IR/Constants.h>
+#include <llvm/IR/DebugInfoMetadata.h>
 #include <llvm/IR/Dominators.h>
+#include <llvm/IR/GetElementPtrTypeIterator.h>
 #include <llvm/IR/InstIterator.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/IntrinsicInst.h>
@@ -87,6 +91,31 @@ namespace ctrace::concurrency::internal::analysis
             return result;
         }
 
+        /// The values stored in `local`, when all that uses it otherwise reads it: what the local
+        /// holds is one of them. The C++ library reads what it takes a const reference to, or
+        /// copies, and may keep the value. Nothing when the local may be written otherwise.
+        std::optional<std::vector<const llvm::Value*>> valuesStoredIn(const llvm::AllocaInst& local)
+        {
+            std::vector<const llvm::Value*> values;
+            for (const llvm::Use& use : local.uses())
+            {
+                const llvm::User* user = use.getUser();
+                if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(user))
+                {
+                    if (store->getPointerOperand() != &local)
+                        return std::nullopt;
+                    values.push_back(store->getValueOperand());
+                    continue;
+                }
+                const auto* call = llvm::dyn_cast<llvm::CallBase>(user);
+                if (!llvm::isa<llvm::LoadInst, llvm::DbgInfoIntrinsic>(user) &&
+                    (call == nullptr || !call->isArgOperand(&use) ||
+                     !ConcurrencySymbolClassifier::copiesFrom(*call, call->getArgOperandNo(&use))))
+                    return std::nullopt;
+            }
+            return values;
+        }
+
         bool isZero(const llvm::Value* value)
         {
             const auto* constant = llvm::dyn_cast<llvm::ConstantInt>(value);
@@ -130,6 +159,20 @@ namespace ctrace::concurrency::internal::analysis
             return local;
         }
 
+        /// Whether `local` is only read and written, whole: nothing takes its address.
+        bool onlyReadAndWritten(const llvm::AllocaInst& local)
+        {
+            return llvm::all_of(local.users(),
+                                [&](const llvm::User* user)
+                                {
+                                    const auto* store = llvm::dyn_cast<llvm::StoreInst>(user);
+                                    return store != nullptr
+                                               ? store->getPointerOperand() == &local
+                                               : llvm::isa<llvm::LoadInst, llvm::DbgInfoIntrinsic>(
+                                                     user);
+                                });
+        }
+
         /// Whether `value` reads `result` back from a local only the store of `result` writes. A
         /// defined program reads such a local only once that store has run.
         bool readsBack(const llvm::Value* value, const llvm::Value& result)
@@ -157,12 +200,15 @@ namespace ctrace::concurrency::internal::analysis
             {
                 value = stripIntegerCasts(value);
                 const auto* load = llvm::dyn_cast<llvm::LoadInst>(value);
-                if (load == nullptr || !llvm::isa<llvm::AllocaInst>(load->getPointerOperand()))
+                const auto* local =
+                    load != nullptr ? llvm::dyn_cast<llvm::AllocaInst>(load->getPointerOperand())
+                                    : nullptr;
+                if (local == nullptr)
                     return value;
-                const auto* store = uniqueStore(load->getPointerOperand());
-                if (store == nullptr)
+                const auto values = valuesStoredIn(*local);
+                if (!values.has_value() || values->size() != 1)
                     return value;
-                value = store->getValueOperand();
+                value = values->front();
             }
             return nullptr;
         }
@@ -211,7 +257,7 @@ namespace ctrace::concurrency::internal::analysis
             else if (kind == CallKind::Unknown)
                 runs = classifier.directCallee(call);
             if (runs == nullptr || runs->isDeclaration() || runs->isInterposable() ||
-                runs->isVarArg())
+                parameter >= runs->arg_size())
                 return true;
             return parameterMayWrite(
                 *runs, parameter, *at,
@@ -1073,8 +1119,9 @@ namespace ctrace::concurrency::internal::analysis
             if (forwarded == nullptr || !forwarded->getType()->isPointerTy())
                 return std::nullopt;
             llvm::APInt step(offset.getBitWidth(), 0);
+            // The offsets clang computes into a global are constant, and not marked in bounds.
             const llvm::Value* base = forwarded->stripAndAccumulateConstantOffsets(
-                layout, step, /*AllowNonInbounds=*/false);
+                layout, step, /*AllowNonInbounds=*/llvm::isa<llvm::Constant>(forwarded));
             bool overflow = false;
             offset = offset.sadd_ov(step, overflow);
             if (overflow)
@@ -1087,6 +1134,280 @@ namespace ctrace::concurrency::internal::analysis
         if (!bytes)
             return std::nullopt;
         return std::pair{value, *bytes};
+    }
+
+    namespace
+    {
+        /// Finds the places `placesPointed` gives.
+        class PointedPlaces
+        {
+          public:
+            explicit PointedPlaces(const llvm::DataLayout& layout) : layout_(layout) {}
+
+            /// Adds to `places` those of `pointer`, through which an object of `width` bytes is
+            /// reached. False when one is not found.
+            [[nodiscard]] bool add(const llvm::Value& pointer, std::uint64_t width,
+                                   std::vector<PointedPlace>& places)
+            {
+                // ponytail: bounded steps; past them the pointer may lie anywhere.
+                constexpr unsigned kMaxSteps = 256;
+                const auto exact = constantOffsetFrom(pointer, 0, layout_);
+                if (!exact.has_value() || ++steps_ > kMaxSteps)
+                    return false;
+                const auto& [value, offset] = *exact;
+                const auto [widest, fields] = stepsBetween(pointer, *value);
+                width = std::max(width, widest);
+                std::vector<PointedPlace> found;
+                if (const auto* step = llvm::dyn_cast<llvm::GEPOperator>(value))
+                {
+                    if (!addIndexed(*step, width, found))
+                        return false;
+                }
+                else if (const std::vector<const llvm::Value*> sides = sidesOf(*value);
+                         !sides.empty())
+                {
+                    if (!addSides(*value, sides, width, found))
+                        return false;
+                }
+                else
+                    found.push_back({.base = value});
+                // Past an element of an array, at another one or inside it.
+                for (PointedPlace& place : found)
+                {
+                    if (place.array == 0)
+                        place.offset += offset;
+                    for (const auto& [distance, unit] : fields)
+                        if (place.array != 0 && unit != place.element)
+                            place.within += distance;
+                    places.push_back(place);
+                }
+                return true;
+            }
+
+          private:
+            [[nodiscard]] std::uint64_t sizeOf(const llvm::Type& type) const
+            {
+                return layout_.getTypeAllocSize(const_cast<llvm::Type*>(&type)).getKnownMinValue();
+            }
+
+            /// The constant steps from `pointer` to `value`: how far each goes, with the size of
+            /// what it moves by when it moves the pointer itself, zero when it picks a place in
+            /// what the pointer leads to; and the size of the largest record a field is picked in.
+            [[nodiscard]] std::pair<std::uint64_t,
+                                    std::vector<std::pair<std::int64_t, std::uint64_t>>>
+            stepsBetween(const llvm::Value& pointer, const llvm::Value& value) const
+            {
+                std::uint64_t widest = 0;
+                std::vector<std::pair<std::int64_t, std::uint64_t>> steps;
+                const llvm::Value* at = invariantValue(&pointer);
+                while (at != nullptr && at != &value)
+                {
+                    const auto* step = llvm::dyn_cast<llvm::GEPOperator>(at);
+                    if (step != nullptr)
+                    {
+                        const std::uint64_t unit = sizeOf(*step->getSourceElementType());
+                        llvm::APInt distance(layout_.getIndexTypeSizeInBits(step->getType()), 0);
+                        step->accumulateConstantOffset(layout_, distance);
+                        steps.emplace_back(distance.getSExtValue(),
+                                           step->getNumIndices() == 1 ? unit : 0);
+                        if (step->getSourceElementType()->isStructTy())
+                            widest = std::max(widest, unit);
+                    }
+                    const llvm::Value* from =
+                        step != nullptr ? step->getPointerOperand() : at->stripPointerCasts();
+                    at = from != at ? invariantValue(from) : nullptr;
+                }
+                return {widest, std::move(steps)};
+            }
+
+            /// The values `value` may be: each side of a choice, or each value a local variable
+            /// takes that is only read and written; none for any other value.
+            [[nodiscard]] static std::vector<const llvm::Value*> sidesOf(const llvm::Value& value)
+            {
+                std::vector<const llvm::Value*> sides;
+                if (const auto* merge = llvm::dyn_cast<llvm::PHINode>(&value))
+                    sides.assign(merge->value_op_begin(), merge->value_op_end());
+                else if (const auto* select = llvm::dyn_cast<llvm::SelectInst>(&value))
+                    sides = {select->getTrueValue(), select->getFalseValue()};
+                else if (const auto* read = llvm::dyn_cast<llvm::LoadInst>(&value))
+                    if (const auto* local =
+                            llvm::dyn_cast<llvm::AllocaInst>(read->getPointerOperand()))
+                        sides = valuesStoredIn(*local).value_or(sides);
+                return sides;
+            }
+
+            /// Adds the places of a pointer that may be any of `sides`. One of them computed from
+            /// the pointer itself moves it along the arrays the others start in.
+            [[nodiscard]] bool addSides(const llvm::Value& value,
+                                        const std::vector<const llvm::Value*>& sides,
+                                        std::uint64_t width, std::vector<PointedPlace>& places)
+            {
+                const auto* read = llvm::dyn_cast<llvm::LoadInst>(&value);
+                const llvm::Value* choice = read != nullptr ? read->getPointerOperand() : &value;
+                if (const auto [known, first] = moved_.try_emplace(choice, false); !first)
+                {
+                    known->second = true;
+                    return true;
+                }
+                std::vector<std::pair<const llvm::Value*, std::vector<PointedPlace>>> found;
+                for (const llvm::Value* side : sides)
+                    if (!add(*side, width,
+                             found.emplace_back(side, std::vector<PointedPlace>{}).second))
+                        return false;
+                const bool moved = moved_.at(choice);
+                moved_.erase(choice);
+                // The side moving the pointer gives no place, and tells by which elements.
+                std::uint64_t element = 0;
+                for (const auto& [side, starts] : found)
+                    if (const auto* step = llvm::dyn_cast<llvm::GEPOperator>(side);
+                        step != nullptr && starts.empty())
+                        element = sizeOf(*step->getSourceElementType());
+                for (const auto& [side, starts] : found)
+                    for (const PointedPlace& start : starts)
+                        if (!moved)
+                            places.push_back(start);
+                        else if (!addAround(start, *side, width, element, places))
+                            return false;
+                return true;
+            }
+
+            /// Adds the places of `step`, an indexing step that is not constant.
+            [[nodiscard]] bool addIndexed(const llvm::GEPOperator& step, std::uint64_t width,
+                                          std::vector<PointedPlace>& places)
+            {
+                const llvm::Value& start = *step.getPointerOperand();
+                std::vector<PointedPlace> starts;
+                const std::uint64_t stepped =
+                    step.getSourceElementType()->isStructTy()
+                        ? std::max(width, sizeOf(*step.getSourceElementType()))
+                        : width;
+                if (!add(start, stepped, starts))
+                    return false;
+                // The array the first variable index picks an element of, unless that index moves
+                // the pointer itself, then what is reached in that element.
+                PointedPlace picked;
+                bool found = false;
+                const llvm::Type* indexed = nullptr;
+                for (auto index = llvm::gep_type_begin(step); index != llvm::gep_type_end(step);
+                     ++index)
+                {
+                    std::int64_t& reached = found ? picked.within : picked.offset;
+                    const auto* constant = llvm::dyn_cast<llvm::ConstantInt>(index.getOperand());
+                    if (llvm::StructType* record = index.getStructTypeOrNull())
+                        reached += static_cast<std::int64_t>(
+                            layout_.getStructLayout(record)->getElementOffset(
+                                static_cast<unsigned>(constant->getZExtValue())));
+                    else if (const std::uint64_t element =
+                                 index.getSequentialElementStride(layout_).getKnownMinValue();
+                             constant != nullptr)
+                        reached += constant->getSExtValue() * static_cast<std::int64_t>(element);
+                    else if (found)
+                    {
+                        picked.span = sizeOf(*indexed);
+                        break;
+                    }
+                    else
+                    {
+                        found = true;
+                        picked.array = indexed != nullptr ? sizeOf(*indexed) : 0;
+                        picked.element = element;
+                    }
+                    indexed = index.getIndexedType();
+                }
+                for (PointedPlace place : starts)
+                {
+                    if (picked.array == 0)
+                    {
+                        if (!addAround(place, start, stepped, picked.element, places))
+                            return false;
+                        if (places.back().span == 0)
+                        {
+                            places.back().within += picked.within;
+                            places.back().span = picked.span;
+                        }
+                        continue;
+                    }
+                    if (width > picked.array)
+                        return false;
+                    if (place.array == 0)
+                    {
+                        picked.base = place.base;
+                        places.push_back(picked);
+                        places.back().offset += place.offset;
+                        continue;
+                    }
+                    // An array inside an element of the one the pointer lies in.
+                    if (place.span == 0)
+                    {
+                        place.within += picked.offset;
+                        place.span = picked.array;
+                    }
+                    places.push_back(place);
+                }
+                return true;
+            }
+
+            /// Adds the array `pointer`, which lies at `place`, points into. False when what is
+            /// reached is larger than that array, or than an `element` of one of unknown bounds:
+            /// the pointer went from an element back to what holds it.
+            [[nodiscard]] bool addAround(const PointedPlace& place, const llvm::Value& pointer,
+                                         std::uint64_t width, std::uint64_t element,
+                                         std::vector<PointedPlace>& places) const
+            {
+                const std::optional<DesignatedObject> array = designatedObject(pointer, layout_);
+                PointedPlace around = place;
+                if (place.array == 0)
+                {
+                    if (width > (array.has_value() ? array->bytes : element))
+                        return false;
+                    around.offset += array.has_value() ? array->begin : 0;
+                    around.array = array.has_value() ? array->bytes : PointedPlace::kUnbounded;
+                    around.element = element;
+                }
+                // In an element of another array already: an array of that element, or anywhere.
+                else if (place.span == 0 && array.has_value())
+                {
+                    around.within += array->begin;
+                    around.span = array->bytes;
+                }
+                else if (place.span == 0)
+                    around.element = 0;
+                places.push_back(around);
+                return true;
+            }
+
+            const llvm::DataLayout& layout_;
+            /// The choices being followed, and whether a side of each leads back to it.
+            std::map<const llvm::Value*, bool> moved_;
+            unsigned steps_ = 0;
+        };
+    } // namespace
+
+    WrittenBytes PointedPlace::written(std::optional<std::uint64_t> bytes) const
+    {
+        if (array == 0)
+            return {.offset = offset, .bytes = bytes};
+        if (array == kUnbounded)
+            return {.offset = offset};
+        // Before an element, in what is no other one: out of the array.
+        if (within < 0)
+            return {.offset = offset};
+        const std::uint64_t reached = span != 0 ? span : bytes.value_or(element);
+        if (element == 0 || within + reached > element || array % element != 0)
+            return {.offset = offset, .bytes = array};
+        return {.offset = offset + within,
+                .bytes = reached,
+                .every = element,
+                .times = array / element};
+    }
+
+    std::optional<std::vector<PointedPlace>>
+    placesPointed(const llvm::Value& pointer, std::uint64_t width, const llvm::DataLayout& layout)
+    {
+        std::vector<PointedPlace> places;
+        if (!PointedPlaces(layout).add(pointer, width, places))
+            return std::nullopt;
+        return places;
     }
 
     namespace
@@ -1404,6 +1725,26 @@ namespace ctrace::concurrency::internal::analysis
             return parameterMayWrite(entry, 0, offset, handle, footprints);
         }
 
+        /// Whether some of the bytes `written` lie between `begin` and `end`.
+        bool reaches(const WrittenBytes& written, std::int64_t begin, std::int64_t end)
+        {
+            if (!written.bytes.has_value())
+                return true;
+            // Of those that come again, the ones around `begin`: the last to start before it, and
+            // the next.
+            const auto every = static_cast<std::int64_t>(written.every);
+            const std::int64_t near =
+                every == 0 ? 0 : std::max<std::int64_t>((begin - written.offset) / every, 0);
+            for (std::int64_t round = near;
+                 round <= near + 1 && round < static_cast<std::int64_t>(written.times); ++round)
+            {
+                const std::int64_t start = written.offset + round * every;
+                if (start < end && begin < start + static_cast<std::int64_t>(*written.bytes))
+                    return true;
+            }
+            return false;
+        }
+
         /// Whether the thread `question` is about may write some of `handle`'s bytes through the
         /// pointer it asks of, lying `offset` bytes into their object: by what its entry writes
         /// past it, by the bytes it writes there directly, or anywhere when neither is known.
@@ -1415,9 +1756,53 @@ namespace ctrace::concurrency::internal::analysis
                 return threadMayWrite(*question.entry, offset, handle, footprints);
             if (!question.written.has_value())
                 return true;
-            const ParameterFootprint::Range written{
-                .begin = 0, .end = static_cast<std::int64_t>(*question.written), .isAtomic = false};
-            return overlapsAt(written, offset, handle);
+            return reaches({.offset = offset,
+                            .bytes = question.written,
+                            .every = question.every,
+                            .times = question.times},
+                           handle.begin, handle.end);
+        }
+
+        /// Whether the thread `creation` starts writes the handle it fills through the pointer it
+        /// is handed, at a place its code gives: a join of that handle may wait for another. Its
+        /// own identifier, stored there by the thread, leaves the handle as it is.
+        bool threadWritesOwnHandle(const llvm::CallBase& creation,
+                                   const ConcurrencySymbolClassifier& classifier,
+                                   ParameterFootprints& footprints)
+        {
+            constexpr unsigned kThreadArgumentOperand = 3;
+            const llvm::Function* entry = entryNamedBy(creation);
+            if (classifier.classify(creation) != CallKind::PThreadCreate || entry == nullptr ||
+                entry->isDeclaration() || entry->arg_empty())
+                return false;
+            const llvm::DataLayout& layout = creation.getModule()->getDataLayout();
+            const auto handed =
+                constantOffsetFrom(*creation.getArgOperand(kThreadArgumentOperand), 0, layout);
+            const auto handle = constantOffsetFrom(*creation.getArgOperand(0), 0, layout);
+            const auto size = handleSize(*creation.getArgOperand(0), layout);
+            if (!handed.has_value() || !handle.has_value() || !size.has_value() ||
+                handed->first != handle->first)
+                return false;
+            const ParameterFootprint::Range bytes{.begin = handle->second,
+                                                  .end = handle->second +
+                                                         static_cast<std::int64_t>(*size),
+                                                  .isAtomic = false};
+            const auto writesHandle = [&](ParameterFootprints& read)
+            {
+                return llvm::any_of(
+                    read.of(*entry, 0).all.writes, [&](const ParameterFootprint::Range& written)
+                    { return !written.isPicked && overlapsAt(written, handed->second, bytes); });
+            };
+            ParameterFootprints others(
+                classifier, layout,
+                [&](const llvm::StoreInst& store)
+                {
+                    const auto* stored = llvm::dyn_cast_or_null<llvm::CallBase>(
+                        invariantValue(store.getValueOperand()));
+                    return stored != nullptr && classifier.identifiesCallingThread(*stored);
+                },
+                /*heldToTheLanguage=*/true);
+            return writesHandle(footprints) && writesHandle(others);
         }
 
         /// Whether a thread started on `entry` writes anything through the pointer it is handed,
@@ -1432,6 +1817,279 @@ namespace ctrace::concurrency::internal::analysis
                    footprint.locks.wholeObject || !footprint.locks.ranges.empty();
         }
 
+        std::optional<llvm::LibFunc> libraryFunctionOf(const llvm::Function& function);
+
+        /// Whether `function` is the runtime's giving the exception a handler catches.
+        bool catchesException(const llvm::Function& function)
+        {
+            return function.getName() == "__cxa_begin_catch";
+        }
+
+        /// Whether `holds` of the name of each type the handlers of `function` catch, empty for one
+        /// catching anything.
+        bool eachCaughtType(const llvm::Function& function,
+                            llvm::function_ref<bool(llvm::StringRef)> holds)
+        {
+            for (const llvm::Instruction& instruction : llvm::instructions(function))
+                if (const auto* pad = llvm::dyn_cast<llvm::LandingPadInst>(&instruction))
+                    for (unsigned clause = 0; clause < pad->getNumClauses(); ++clause)
+                        if (pad->isCatch(clause) && !holds(pad->getClause(clause)->getName()))
+                            return false;
+            return true;
+        }
+
+        /// Whether `value` is the address of an exception: what a landing pad is given, or what a
+        /// handler catches, unless one there may catch a pointer, which it finds itself.
+        bool isException(const llvm::Value* value)
+        {
+            if (const auto* part = llvm::dyn_cast_or_null<llvm::ExtractValueInst>(value))
+                return llvm::isa<llvm::LandingPadInst>(part->getAggregateOperand());
+            const auto* call = llvm::dyn_cast_or_null<llvm::CallBase>(value);
+            const llvm::Function* callee = call != nullptr ? call->getCalledFunction() : nullptr;
+            return callee != nullptr && catchesException(*callee) &&
+                   eachCaughtType(*call->getFunction(),
+                                  [](llvm::StringRef type) { return !type.starts_with("_ZTIP"); });
+        }
+
+        /// Whether `value` is the address of a fresh object: what a call declared to alias nothing
+        /// returns, or malloc and the like, which some headers do not declare so, or an exception.
+        bool isAllocation(const llvm::Value* value)
+        {
+            if (isException(value))
+                return true;
+            const auto* call = llvm::dyn_cast_or_null<llvm::CallBase>(value);
+            if (call == nullptr || llvm::isNoAliasCall(call))
+                return call != nullptr;
+            const llvm::Function* callee = call->getCalledFunction();
+            const llvm::LibFunc made =
+                callee != nullptr && callee->isDeclaration()
+                    ? libraryFunctionOf(*callee).value_or(llvm::LibFunc::NumLibFuncs)
+                    : llvm::LibFunc::NumLibFuncs;
+            return made == llvm::LibFunc_malloc || made == llvm::LibFunc_calloc ||
+                   made == llvm::LibFunc_aligned_alloc ||
+                   (callee != nullptr && callee->getName() == "__cxa_allocate_exception");
+        }
+
+        /// Whether `call` has the runtime call its first operand, a destructor, on its second once
+        /// the program exits.
+        bool registersDestructor(const llvm::CallBase& call)
+        {
+            const llvm::Function* callee = call.getCalledFunction();
+            return callee != nullptr && callee->getName() == "__cxa_atexit" && call.arg_size() == 3;
+        }
+
+        /// Whether `function` is declared to return one of its parameters, as constructors and
+        /// destructors are on some targets: each call finds there what it passes, and no more.
+        bool returnsWhatItIsHanded(const llvm::Function& function)
+        {
+            return llvm::any_of(function.args(), [](const llvm::Argument& parameter)
+                                { return parameter.hasReturnedAttr(); });
+        }
+
+        /// Whether `call` names a function of the C++ library.
+        bool callsStandardLibrary(const llvm::CallBase& call,
+                                  const ConcurrencySymbolClassifier& classifier)
+        {
+            const llvm::Function* callee = classifier.directCallee(call);
+            return callee != nullptr && ConcurrencySymbolClassifier::isStandardLibrary(*callee);
+        }
+
+        /// The function of the C++ library whose code, held here, `call` runs; null for any other
+        /// call. It may run the program's in turn even in a call the analyses understand, as a wait
+        /// does the condition it checks.
+        const llvm::Function* libraryCodeRunBy(const llvm::CallBase& call,
+                                               const ConcurrencySymbolClassifier& classifier)
+        {
+            const llvm::Function* callee = classifier.directCallee(call);
+            return callsStandardLibrary(call, classifier) && !callee->isDeclaration() ? callee
+                                                                                      : nullptr;
+        }
+
+        /// Whether `function` calls what a std::function holds, or goes on with a coroutine, which
+        /// any unit may have put there; but in the one libstdc++ sets a future by.
+        bool callsAnyFunction(const llvm::Function& function)
+        {
+            const llvm::StringRef name = function.getName();
+            if (name.contains("coroutine_handleI"))
+                return name.contains("6resume") || name.contains("7destroy") ||
+                       name.contains("Ecl");
+            return name.contains("EEcl") && !name.contains("__future_base") &&
+                   (name.contains("functionI") || name.contains("__value_funcI"));
+        }
+
+        /// `type` without the names given to it, nor its qualifiers.
+        const llvm::DIType* withoutNames(const llvm::DIType* type)
+        {
+            const auto* named = llvm::dyn_cast_or_null<llvm::DIDerivedType>(type);
+            const unsigned tag = named != nullptr ? named->getTag() : 0;
+            return tag == llvm::dwarf::DW_TAG_typedef || tag == llvm::dwarf::DW_TAG_const_type ||
+                           tag == llvm::dwarf::DW_TAG_volatile_type ||
+                           tag == llvm::dwarf::DW_TAG_restrict_type
+                       ? withoutNames(named->getBaseType())
+                       : type;
+        }
+
+        /// The types of what `function`, one whose code is held here, gives back then takes, as its
+        /// declaration tells; none when it does not.
+        llvm::DITypeRefArray declaredTypes(const llvm::Function& function)
+        {
+            const llvm::DISubprogram* definition = function.getSubprogram();
+            return definition != nullptr ? definition->getType()->getTypeArray()
+                                         : llvm::DITypeRefArray{};
+        }
+
+        /// The type of what `function` gives back; null when nothing tells it.
+        const llvm::DIType* typeGivenBack(const llvm::Function& function)
+        {
+            const llvm::DITypeRefArray types = declaredTypes(function);
+            return types && types.size() > 0 ? withoutNames(types[0]) : nullptr;
+        }
+
+        /// The type of `parameter`; null when nothing tells it, as for a record handed in parts.
+        const llvm::DIType* typeOf(const llvm::Argument& parameter)
+        {
+            const llvm::Function& function = *parameter.getParent();
+            const unsigned first = function.hasStructRetAttr() ? 1 : 0;
+            const llvm::DITypeRefArray types = declaredTypes(function);
+            return types && types.size() + first == function.arg_size() + 1 &&
+                           parameter.getArgNo() >= first
+                       ? withoutNames(types[parameter.getArgNo() - first + 1])
+                       : nullptr;
+        }
+
+        /// Whether `function`, one of the C++ library, gives a number back, and not the bytes of
+        /// what it is handed.
+        bool givesNumber(const llvm::Function& function)
+        {
+            return !function.getName().contains("bit_cast") &&
+                   llvm::isa_and_nonnull<llvm::DIBasicType>(typeGivenBack(function));
+        }
+
+        /// What a pointer or a reference leads to, as far as its type tells: its size, or 0, and the
+        /// names, without scope nor template arguments, of the classes laid out from its start: its
+        /// own, and those of the base and of the field that start there.
+        struct LedTo
+        {
+            std::uint64_t bytes = 0;
+            std::vector<llvm::StringRef> names;
+        };
+
+        /// Adds to `names` those of the classes laid out from the start of `type`, that of a `field`
+        /// or not: an empty one, which may be any, for a class only declared, or whose name a
+        /// typedef gives. LLVM calls "anon" a field's that has none.
+        void addNames(const llvm::DIType* type, std::vector<llvm::StringRef>& names,
+                      bool field = false)
+        {
+            const auto* record = llvm::dyn_cast_or_null<llvm::DICompositeType>(withoutNames(type));
+            if (record == nullptr)
+                return;
+            const bool unnamed = field && record == type && record->getName().empty();
+            names.push_back(unnamed                   ? "anon"
+                            : record->isForwardDecl() ? ""
+                                                      : record->getName().split('<').first);
+            for (const llvm::DINode* element : record->getElements())
+                if (const auto* part = llvm::dyn_cast<llvm::DIDerivedType>(element);
+                    part != nullptr && !part->isStaticMember() && part->getOffsetInBits() == 0 &&
+                    (part->getTag() == llvm::dwarf::DW_TAG_inheritance ||
+                     part->getTag() == llvm::dwarf::DW_TAG_member))
+                    addNames(part->getBaseType(), names, /*field=*/true);
+        }
+
+        /// What a value of the type `given`, null when nothing tells it, leads to.
+        LedTo ledToBy(const llvm::DIType* given)
+        {
+            const auto* pointer = llvm::dyn_cast_or_null<llvm::DIDerivedType>(given);
+            const unsigned tag = pointer != nullptr ? pointer->getTag() : 0;
+            const llvm::DIType* type = tag == llvm::dwarf::DW_TAG_pointer_type ||
+                                               tag == llvm::dwarf::DW_TAG_reference_type ||
+                                               tag == llvm::dwarf::DW_TAG_rvalue_reference_type
+                                           ? withoutNames(pointer->getBaseType())
+                                           : nullptr;
+            LedTo led{.bytes = type != nullptr ? type->getSizeInBits() / 8 : 0};
+            addNames(type, led.names);
+            return led;
+        }
+
+        /// What becomes of a pointer handed to a call: the call may keep it, this unit goes on with
+        /// it as `parameter`, or neither. The call may also give it back as its result.
+        struct HandedPointer
+        {
+            bool mayBeKept = true;
+            const llvm::Argument* parameter = nullptr;
+            bool mayComeBack = false;
+        };
+
+        /// What `call` does with the pointer it takes at `use`. It keeps nothing when it only fills
+        /// or reads the object: a creation filling the handle there or reading its attributes
+        /// there, a `std::thread` member working on the thread object, a copy or a fill of bytes,
+        /// or one that `keepsNoPointer`. A function this unit defines and no other replaces goes on
+        /// with it, as the entry of a thread it starts does, or the destructor registered for the
+        /// object. A function without a body here, or one called through a pointer, may keep it.
+        HandedPointer handedAt(const llvm::CallBase& call, const llvm::Use& use,
+                               const ConcurrencySymbolClassifier& classifier)
+        {
+            if (const auto* intrinsic = llvm::dyn_cast<llvm::IntrinsicInst>(&call))
+                return {.mayBeKept =
+                            !llvm::isa<llvm::DbgInfoIntrinsic, llvm::MemIntrinsic>(intrinsic) &&
+                            !intrinsic->isLifetimeStartOrEnd() &&
+                            // One that touches no memory only tells of the pointer, as its size.
+                            (!intrinsic->doesNotAccessMemory() || call.getType()->isPointerTy())};
+            if (!call.isArgOperand(&use))
+                return {};
+            constexpr unsigned kThreadArgumentOperand = 3;
+            const unsigned operand = call.getArgOperandNo(&use);
+            const CallKind kind = classifier.classify(call);
+            const bool threadObject =
+                kind == CallKind::StdThreadCtor || kind == CallKind::StdThreadJoin ||
+                kind == CallKind::StdThreadDetach || kind == CallKind::StdThreadDtor;
+            if ((operand == 0 && (kind == CallKind::PThreadCreate || threadObject)) ||
+                isThreadAttributes(kind, operand) || classifier.keepsNoPointer(call, operand))
+                return {.mayBeKept = false,
+                        .mayComeBack = call.getType()->isPointerTy() &&
+                                       !classifier.returnsApart(call, operand)};
+            const llvm::Function* runs = classifier.directCallee(call);
+            unsigned parameter = operand;
+            if (kind == CallKind::PThreadCreate && operand == kThreadArgumentOperand)
+            {
+                runs = entryNamedBy(call);
+                parameter = 0;
+            }
+            else if (registersDestructor(call) && operand == 1)
+            {
+                runs = llvm::dyn_cast<llvm::Function>(call.getArgOperand(0)->stripPointerCasts());
+                parameter = 0;
+                // The C++ library keeps nothing of what it destroys.
+                if (runs != nullptr && ConcurrencySymbolClassifier::isStandardLibrary(*runs))
+                    return {.mayBeKept = false};
+            }
+            if (runs == nullptr || runs->isDeclaration() || runs->isInterposable())
+                return {};
+            // What a variadic function is handed past its parameters, only `va_start` reaches.
+            if (parameter >= runs->arg_size())
+                return {.mayBeKept = !runs->isVarArg() ||
+                                     llvm::any_of(llvm::instructions(*runs),
+                                                  [](const llvm::Instruction& each)
+                                                  { return llvm::isa<llvm::VAStartInst>(each); })};
+            const llvm::Argument* given = runs->getArg(parameter);
+            return {
+                .mayBeKept = false, .parameter = given, .mayComeBack = given->hasReturnedAttr()};
+        }
+
+        /// Whether another unit may keep the address of `global`, as `globals` tells. One held not
+        /// to is noted, for this unit to be analysed again once one turns out to.
+        bool keptElsewhere(const llvm::GlobalVariable& global, const GlobalAddressKeeping* globals)
+        {
+            if (global.hasLocalLinkage() || globals == nullptr)
+                return false;
+            const std::string symbol = global.getGlobalIdentifier();
+            if (globals->assumeKept ||
+                (globals->keptElsewhere != nullptr && globals->keptElsewhere->contains(symbol)))
+                return true;
+            if (globals->judgedNotKept != nullptr)
+                globals->judgedNotKept->insert(symbol);
+            return false;
+        }
+
         /// Whether the address of an object is kept where it can be read back from memory or
         /// returned by a call. The object is a local, a fresh allocation, a parameter's or a
         /// global, followed through the pointers formed from it and, for a pointer handed to a
@@ -1440,21 +2098,28 @@ namespace ctrace::concurrency::internal::analysis
         ///
         /// The address is kept once it is stored as a value, anywhere but in a local written by
         /// that store alone and only read otherwise, whose reads are the same pointer; once it
-        /// is handed to a call that may keep it; or once anything but an access through it uses
-        /// it, a return included. An atomic update or exchange through it is such an access. A
-        /// call keeps nothing when it only fills or reads the object: a creation filling the
-        /// handle there or reading its attributes there, a `std::thread` member working on the
-        /// thread object, a copy or a fill of bytes. A function this unit does not define, one
-        /// another unit's definition may replace, or one called through a pointer, may keep it.
-        /// A parameter reached again while it is being followed, as through a recursion, keeps
-        /// what the frame following it finds. A global is judged on what this unit does with its
-        /// address and, within a project, on what `globals` tells of the other units naming it.
+        /// is handed to a call that may keep it, as `handedAt` tells; or once anything but an
+        /// access through it uses it, a return included. An atomic update or exchange through it
+        /// is such an access. A parameter reached again while it is being followed, as through a
+        /// recursion, keeps what the frame following it finds. A global is judged on what this
+        /// unit does with its address and, within a project, on what `globals` tells of the other
+        /// units naming it.
         class KeptAddresses
         {
           public:
+            /// What counts as keeping an address: anything; anything but what the C++ library does;
+            /// or anything but a return of one of its functions to another, which is followed.
+            enum class Counted
+            {
+                All,
+                BesideLibrary,
+                BesideReturns,
+            };
+
             explicit KeptAddresses(const ConcurrencySymbolClassifier& classifier,
-                                   const GlobalAddressKeeping* globals = nullptr)
-                : classifier_(classifier), globals_(globals)
+                                   const GlobalAddressKeeping* globals = nullptr,
+                                   Counted counted = Counted::All)
+                : classifier_(classifier), globals_(globals), counted_(counted)
             {
             }
 
@@ -1468,16 +2133,7 @@ namespace ctrace::concurrency::internal::analysis
             [[nodiscard]] bool keeps(const llvm::Value& root)
             {
                 const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(&root);
-                if (global == nullptr || global->hasLocalLinkage() || globals_ == nullptr)
-                    return keptHere(root);
-                const std::string symbol = global->getGlobalIdentifier();
-                if (globals_->assumeKept || (globals_->keptElsewhere != nullptr &&
-                                             globals_->keptElsewhere->contains(symbol)))
-                    return true;
-                const bool kept = keptHere(root);
-                if (!kept && globals_->judgedNotKept != nullptr)
-                    globals_->judgedNotKept->insert(symbol);
-                return kept;
+                return keptHere(root) || (global != nullptr && keptElsewhere(*global, globals_));
             }
 
           private:
@@ -1535,7 +2191,7 @@ namespace ctrace::concurrency::internal::analysis
                         }
                         else if (const auto* call = llvm::dyn_cast<llvm::CallBase>(user))
                         {
-                            if (callMayKeep(*call, use))
+                            if (callMayKeep(*call, use, root))
                                 return true;
                         }
                         else if (const auto* update = llvm::dyn_cast<llvm::AtomicRMWInst>(user))
@@ -1553,6 +2209,16 @@ namespace ctrace::concurrency::internal::analysis
                             if (use.getOperandNo() != exchange->getPointerOperandIndex())
                                 return true;
                         }
+                        else if (const auto* exit = llvm::dyn_cast<llvm::ReturnInst>(user))
+                        {
+                            const llvm::Function& gives = *exit->getFunction();
+                            if (returnsWhatItIsHanded(gives))
+                                continue;
+                            if (counted_ != Counted::BesideReturns ||
+                                !ConcurrencySymbolClassifier::isStandardLibrary(gives))
+                                return true;
+                            givenBack_.insert(&root);
+                        }
                         else if (!llvm::isa<llvm::LoadInst>(user) &&
                                  !llvm::isa<llvm::ICmpInst>(user))
                             return true;
@@ -1561,43 +2227,37 @@ namespace ctrace::concurrency::internal::analysis
                 return false;
             }
 
-            [[nodiscard]] bool callMayKeep(const llvm::CallBase& call, const llvm::Use& use)
+            [[nodiscard]] bool callMayKeep(const llvm::CallBase& call, const llvm::Use& use,
+                                           const llvm::Value& root)
             {
-                if (const auto* intrinsic = llvm::dyn_cast<llvm::IntrinsicInst>(&call))
-                {
-                    return !llvm::isa<llvm::DbgInfoIntrinsic>(intrinsic) &&
-                           !llvm::isa<llvm::MemIntrinsic>(intrinsic) &&
-                           !intrinsic->isLifetimeStartOrEnd();
-                }
-                if (!call.isArgOperand(&use))
-                    return true;
-                constexpr unsigned kThreadArgumentOperand = 3;
-                const unsigned operand = call.getArgOperandNo(&use);
-                const CallKind kind = classifier_.classify(call);
-                const bool threadObject =
-                    kind == CallKind::StdThreadCtor || kind == CallKind::StdThreadJoin ||
-                    kind == CallKind::StdThreadDetach || kind == CallKind::StdThreadDtor;
-                if ((operand == 0 && (kind == CallKind::PThreadCreate || threadObject)) ||
-                    isThreadAttributes(kind, operand))
+                if (counted_ == Counted::BesideLibrary && callsStandardLibrary(call, classifier_))
                     return false;
-                const llvm::Function* runs = nullptr;
-                unsigned parameter = operand;
-                if (kind == CallKind::PThreadCreate && operand == kThreadArgumentOperand)
-                {
-                    runs = entryNamedBy(call);
-                    parameter = 0;
-                }
-                else if (kind == CallKind::Unknown)
-                    runs = classifier_.directCallee(call);
-                return runs == nullptr || runs->isDeclaration() || runs->isInterposable() ||
-                       runs->isVarArg() || parameter >= runs->arg_size() ||
-                       keptHere(*runs->getArg(parameter));
+                const HandedPointer handed = handedAt(call, use, classifier_);
+                // Reached again, a parameter still followed may turn out to be given back.
+                const bool again =
+                    counted_ == Counted::BesideReturns && handed.parameter != nullptr &&
+                    following_.contains(handed.parameter) &&
+                    ConcurrencySymbolClassifier::isStandardLibrary(*handed.parameter->getParent());
+                if (handed.mayBeKept ||
+                    (handed.parameter != nullptr && keptHere(*handed.parameter)))
+                    return true;
+                const bool back = again || givenBack_.contains(handed.parameter);
+                if (!back && !handed.mayComeBack)
+                    return false;
+                if (keptHere(call))
+                    return true;
+                if (givenBack_.contains(&call))
+                    givenBack_.insert(&root);
+                return false;
             }
 
             const ConcurrencySymbolClassifier& classifier_;
             const GlobalAddressKeeping* globals_ = nullptr;
+            const Counted counted_;
             std::unordered_map<const llvm::Value*, bool> known_;
             llvm::SmallPtrSet<const llvm::Value*, 8> following_;
+            /// The values a function of the C++ library gives back.
+            llvm::SmallPtrSet<const llvm::Value*, 8> givenBack_;
             /// Whether the frames followed since the innermost one started met a value still
             /// being followed.
             bool metFollowed_ = false;
@@ -1624,10 +2284,9 @@ namespace ctrace::concurrency::internal::analysis
             std::optional<std::int64_t> readAt;
             const llvm::GlobalVariable* readFrom = nullptr;
             std::int64_t readFromAt = 0;
+            /// The value of a pointer nothing names, when another frame asks about it.
+            const llvm::Value* given = nullptr;
         };
-
-        bool addressMayBeReadAt(const llvm::Value& object, const llvm::GlobalVariable& global,
-                                std::int64_t at, const ConcurrencySymbolClassifier& classifier);
 
         /// Whether `global` lies under no pointer but where the code names it: no other unit names
         /// it, and every use of its address, past constant distances, is the place of a read, a
@@ -1734,12 +2393,7 @@ namespace ctrace::concurrency::internal::analysis
                 // What a caller left in a parameter's object is the caller's to name.
                 if (one == Named::ReadInParameter)
                     return Alias::AskCallers;
-                // A pointer read from a global holds an address the unit keeps only where it
-                // stores that address.
-                if (kept.keeps(*first) &&
-                    (unnamed->readFrom == nullptr ||
-                     addressMayBeReadAt(*first, *unnamed->readFrom, unnamed->readFromAt,
-                                        kept.classifier())))
+                if (kept.keeps(*first))
                     return Alias::Yes;
                 return one == Named::Parameter ? Alias::AskCallers : Alias::No;
             }
@@ -1901,7 +2555,7 @@ namespace ctrace::concurrency::internal::analysis
                                          ParameterFootprints* footprints = nullptr)
         {
             if (pointer.base == nullptr)
-                return {PointerRoot{}};
+                return {PointerRoot{.offset = pointer.offset, .given = pointer.given}};
             if (pointer.readAt.has_value())
             {
                 if (const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(pointer.base))
@@ -1972,17 +2626,27 @@ namespace ctrace::concurrency::internal::analysis
                 return {PointerRoot{
                     .object = place->first, .offset = root.offset, .readAt = place->second}};
             };
-            // A distance stops at a selection or at a variable index: past either the object is
-            // found below, the distance unknown.
-            if (pointer.offset.has_value())
-            {
-                const auto place = constantOffsetFrom(*pointer.base, *pointer.offset, layout);
-                if (place.has_value() && !llvm::isa<llvm::PHINode>(place->first) &&
-                    !llvm::isa<llvm::SelectInst>(place->first) &&
-                    !llvm::isa<llvm::GEPOperator>(place->first))
-                    return readIn(PointerRoot{.object = place->first, .offset = place->second});
-            }
+            // Past a variable index the objects are found below, the distances unknown. A choice is
+            // each of its sides.
             std::vector<PointerRoot> roots;
+            const auto place = pointer.offset.has_value()
+                                   ? constantOffsetFrom(*pointer.base, *pointer.offset, layout)
+                                   : std::nullopt;
+            if (place.has_value() && llvm::isa<llvm::PHINode, llvm::SelectInst>(place->first))
+            {
+                const auto sides = placesPointed(*place->first, /*width=*/0, layout);
+                if (sides.has_value() &&
+                    llvm::all_of(*sides, [](const PointedPlace& side) { return side.array == 0; }))
+                {
+                    for (const PointedPlace& side : *sides)
+                        for (const PointerRoot& found : readIn(PointerRoot{
+                                 .object = side.base, .offset = place->second + side.offset}))
+                            roots.push_back(found);
+                    return roots;
+                }
+            }
+            else if (place.has_value() && !llvm::isa<llvm::GEPOperator>(place->first))
+                return readIn(PointerRoot{.object = place->first, .offset = place->second});
             llvm::SmallPtrSet<const llvm::Value*, 8> seen;
             std::vector<const llvm::Value*> pending{pointer.base};
             while (!pending.empty())
@@ -2019,21 +2683,1953 @@ namespace ctrace::concurrency::internal::analysis
             if (root.readFrom != nullptr)
                 return PlacedPointer{
                     .base = root.readFrom, .offset = root.offset, .readAt = root.readFromAt};
-            return PlacedPointer{};
+            return PlacedPointer{.offset = root.offset,
+                                 .given = root.object != nullptr ? root.object : root.given};
+        }
+
+        /// Whether what `question` writes past the pointer `handed`, `distance` bytes into the
+        /// object `storage` lies in, reaches the handle's bytes there; it may when a place or the
+        /// handle's size is unknown.
+        bool reachesHandle(const HandleAliasQuestion& question, const PointerRoot& storage,
+                           const PointerRoot& handed, std::int64_t distance,
+                           ParameterFootprints& footprints)
+        {
+            if (!storage.offset.has_value() || !handed.offset.has_value() ||
+                !question.size.has_value())
+                return true;
+            const ParameterFootprint::Range bytes{.begin = *storage.offset,
+                                                  .end = *storage.offset +
+                                                         static_cast<std::int64_t>(*question.size),
+                                                  .isAtomic = false};
+            return questionMayWrite(question, distance + *handed.offset, bytes, footprints);
+        }
+
+        /// The bytes the handle at `address` occupies, from the type the address is formed with:
+        /// a field's type, the first field's included, or the whole local when the address is the
+        /// local itself. The address of a global's first field, or element, is lowered to the
+        /// global's own, whose type says nothing of the handle's: a `pthread_t`, and the
+        /// `std::thread` holding only one, is there as wide as a pointer on Linux and Darwin.
+        std::optional<std::uint64_t> handleSize(const llvm::Value& address,
+                                                const llvm::DataLayout& layout)
+        {
+            const llvm::Value* place = invariantValue(&address);
+            if (place == nullptr)
+                return std::nullopt;
+            place = stripCastsKeepingIndexing(place);
+            if (const auto* field = llvm::dyn_cast<llvm::GEPOperator>(place))
+                return layout.getTypeStoreSize(field->getResultElementType()).getFixedValue();
+            if (const auto* local = llvm::dyn_cast<llvm::AllocaInst>(place))
+            {
+                if (const std::optional<llvm::TypeSize> size = local->getAllocationSize(layout))
+                    return size->getFixedValue();
+            }
+            if (const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(place))
+            {
+                const llvm::Triple triple(global->getParent()->getTargetTriple());
+                if (triple.isOSLinux() || triple.isOSDarwin())
+                    return layout.getPointerSize();
+            }
+            return std::nullopt;
+        }
+
+        bool isLibraryFunction(const llvm::Function& function);
+        bool worksOnText(const llvm::Function& function);
+        std::vector<const llvm::Function*> functionsLedTo(const llvm::Value& pointer,
+                                                          CallsInto callsInto,
+                                                          const llvm::DataLayout& layout);
+        std::vector<const llvm::Function*> functionsCalledBack(const llvm::CallBase& call,
+                                                               CallsInto callsInto);
+
+        /// The bytes of an object a question is about.
+        struct BytesAsked
+        {
+            std::int64_t begin = 0;
+            std::int64_t end = 0;
+
+            friend bool operator<(const BytesAsked& lhs, const BytesAsked& rhs)
+            {
+                return std::tie(lhs.begin, lhs.end) < std::tie(rhs.begin, rhs.end);
+            }
+        };
+
+        BytesAsked bytesAskedAt(std::int64_t begin, std::uint64_t bytes)
+        {
+            return {.begin = begin, .end = begin + static_cast<std::int64_t>(bytes)};
+        }
+
+        /// The calls that may hand `function` what leads to an object of this unit, or nothing when
+        /// some may not show. Other units may call an inline function of C++ too, but it names no
+        /// object local to a unit: it reaches this one only through what a call of this unit
+        /// passes.
+        std::optional<std::vector<CallInto>>
+        callsHanding(const llvm::Function& function, const ConcurrencySymbolClassifier& classifier)
+        {
+            return function.hasLinkOnceODRLinkage() || function.hasWeakODRLinkage()
+                       ? callsHere(function, classifier)
+                       : callsIntoLocal(function, classifier);
+        }
+
+        /// Whether the C++ library may call `function`, one of the program's: it does by name, or
+        /// the function's address goes elsewhere than to a call of it.
+        bool mayBeCalledByLibrary(const llvm::Function& function,
+                                  const ConcurrencySymbolClassifier& classifier)
+        {
+            const auto calls = callsHere(function, classifier);
+            return !calls.has_value() ||
+                   llvm::any_of(*calls,
+                                [](const CallInto& into)
+                                {
+                                    return ConcurrencySymbolClassifier::isStandardLibrary(
+                                        *into.call->getFunction());
+                                });
+        }
+
+        /// Whether `call` may run code of another unit that it is handed.
+        bool runsCodeElsewhere(const llvm::CallBase& call,
+                               const ConcurrencySymbolClassifier& classifier)
+        {
+            const llvm::Function* callee = call.getCalledFunction();
+            const auto into = [&classifier](const llvm::Function& function)
+            { return callsHanding(function, classifier); };
+            return (callee != nullptr && callsAnyFunction(*callee)) ||
+                   llvm::any_of(functionsCalledBack(call, into),
+                                [](const llvm::Function* runs)
+                                {
+                                    return runs == nullptr || runs->isDeclaration() ||
+                                           runs->isInterposable();
+                                });
+        }
+
+        /// Where what the C++ library makes of pointers leads, as an iterator, a view or a smart
+        /// pointer: to the container it comes from, which stands for the memory it owns, or
+        /// wherever all it was made from leads.
+        class LibraryLeads
+        {
+          public:
+            /// The objects of the unit something may lead to; nothing when some of what it was made
+            /// from does not show: what a function without a body here gives, or what lies in a
+            /// container or in an object whose address is kept.
+            using Objects = std::optional<std::set<const llvm::Value*>>;
+
+            LibraryLeads(const llvm::Module& module, const ConcurrencySymbolClassifier& classifier)
+                : module_(module), classifier_(classifier), layout_(module.getDataLayout())
+            {
+            }
+
+            /// Where `made` leads, which is such a thing, or a pointer.
+            [[nodiscard]] const Objects& of(const llvm::Value& made)
+            {
+                return found(&made, [&] { lead(made); });
+            }
+
+            /// Where what `call` takes as `operand` leads.
+            [[nodiscard]] const Objects& of(const llvm::CallBase& call, unsigned operand)
+            {
+                return found(&call.getArgOperandUse(operand), [&] { leadOperand(call, operand); });
+            }
+
+          private:
+            const Objects& found(const void* asked, llvm::function_ref<void()> find)
+            {
+                const auto [known, first] = known_.try_emplace(asked);
+                if (first)
+                {
+                    objects_.emplace();
+                    seen_.clear();
+                    filled_.clear();
+                    find();
+                    known->second = std::exchange(objects_, std::nullopt);
+                }
+                return known->second;
+            }
+
+            void lead(const llvm::Value& made)
+            {
+                if (!objects_.has_value() || !seen_.insert(&made).second)
+                    return;
+                if (llvm::isa<llvm::GlobalVariable, llvm::AllocaInst>(made) || isAllocation(&made))
+                    objects_->insert(&made);
+                else if (const auto* call = llvm::dyn_cast<llvm::CallBase>(&made))
+                {
+                    const llvm::Function* callee = classifier_.directCallee(*call);
+                    if (callsStandardLibrary(*call, classifier_))
+                        leadMadeFrom(*call, std::nullopt);
+                    else if (callee == nullptr || callee->isDeclaration() ||
+                             callee->isInterposable())
+                        objects_.reset();
+                    else
+                        leadReturned(*callee);
+                }
+                else if (const auto* read = llvm::dyn_cast<llvm::LoadInst>(&made))
+                    leadContent(*read->getPointerOperand(), /*itself=*/false);
+                else if (const auto* parameter = llvm::dyn_cast<llvm::Argument>(&made))
+                {
+                    const auto calls = callsHanding(*parameter->getParent(), classifier_);
+                    if (!calls.has_value() || calls->empty() ||
+                        llvm::any_of(*calls,
+                                     [&](const CallInto& into)
+                                     {
+                                         return into.startsThread || into.destroysAtExit ||
+                                                parameter->getArgNo() >= into.call->arg_size();
+                                     }))
+                        objects_.reset();
+                    else
+                        for (const CallInto& into : *calls)
+                            lead(*into.call->getArgOperand(parameter->getArgNo()));
+                }
+                else if (llvm::isa<llvm::Constant, llvm::CastInst, llvm::GetElementPtrInst,
+                                   llvm::PHINode, llvm::SelectInst, llvm::FreezeInst,
+                                   llvm::ExtractValueInst, llvm::InsertValueInst,
+                                   llvm::BinaryOperator>(made))
+                {
+                    if (!llvm::isa<llvm::Function>(made))
+                        for (const llvm::Use& part : llvm::cast<llvm::User>(made).operands())
+                            lead(*part);
+                }
+                else
+                    objects_.reset();
+            }
+
+            /// Where what `function`, one of the program's, returns leads.
+            void leadReturned(const llvm::Function& function)
+            {
+                for (const llvm::BasicBlock& block : function)
+                    if (const auto* exit = llvm::dyn_cast<llvm::ReturnInst>(block.getTerminator()))
+                        lead(*exit->getReturnValue());
+            }
+
+            /// Where what the C++ library makes with `call` leads, but for what the call takes as
+            /// `apart`. The library may give on what a function of the program returned to it.
+            void leadMadeFrom(const llvm::CallBase& call, std::optional<unsigned> apart)
+            {
+                const unsigned object = call.hasStructRetAttr() ? 1 : 0;
+                const bool ofContainer =
+                    ConcurrencySymbolClassifier::isContainerMember(*classifier_.directCallee(call));
+                for (unsigned operand = 0; operand < call.arg_size(); ++operand)
+                    if (operand != apart && (!ofContainer || operand == object))
+                        leadOperand(call, operand);
+                if (ofContainer)
+                    return;
+                if (runsCodeElsewhere(call, classifier_))
+                {
+                    objects_.reset();
+                    return;
+                }
+                if (!returningToLibrary_.has_value())
+                {
+                    returningToLibrary_.emplace();
+                    for (const llvm::Function& function : module_)
+                        if (const llvm::Type& given = *function.getReturnType();
+                            !function.isDeclaration() &&
+                            (given.isPointerTy() || given.isAggregateType() ||
+                             given.isIntegerTy(layout_.getPointerSizeInBits())) &&
+                            !returnsWhatItIsHanded(function) &&
+                            !ConcurrencySymbolClassifier::isStandardLibrary(function) &&
+                            mayBeCalledByLibrary(function, classifier_))
+                            returningToLibrary_->push_back(&function);
+                }
+                for (const llvm::Function* function : *returningToLibrary_)
+                    leadReturned(*function);
+            }
+
+            /// Where what `call` takes as `operand` leads: a pointer, a record in a register, or what
+            /// lies where the operand points.
+            void leadOperand(const llvm::CallBase& call, unsigned operand)
+            {
+                const llvm::Value& part = *call.getArgOperand(operand);
+                const bool pointer = part.getType()->isPointerTy();
+                const bool inRegister =
+                    ConcurrencySymbolClassifier::takesRecord(call, operand, /*ifNotTold=*/true) &&
+                    !(pointer && llvm::isa<llvm::AllocaInst>(llvm::getUnderlyingObject(&part)));
+                if (inRegister || ConcurrencySymbolClassifier::takesPointer(call, operand))
+                    lead(part);
+                else if (pointer)
+                    leadContent(part, ConcurrencySymbolClassifier::leadsThere(call, operand));
+            }
+
+            /// Where what lies in the object `place` leads to leads, that object included, which
+            /// may be what was handed: there alone for `itself`, a container.
+            void leadContent(const llvm::Value& place, bool itself)
+            {
+                const auto into = [this](const llvm::Function& function)
+                { return callsHanding(function, classifier_); };
+                const std::optional<std::vector<RootedPlace>> places =
+                    rootedPlaces(place, 0, into, layout_);
+                if (!places.has_value())
+                    objects_.reset();
+                for (const RootedPlace& each : places.value_or(std::vector<RootedPlace>{}))
+                {
+                    const auto* giving = llvm::dyn_cast_or_null<llvm::CallBase>(each.through);
+                    if (!objects_.has_value())
+                        return;
+                    // A container in another lies in what that one owns.
+                    if (itself && giving != nullptr && callsStandardLibrary(*giving, classifier_))
+                        lead(*giving);
+                    else if (each.object == nullptr)
+                        objects_.reset();
+                    else
+                    {
+                        // Nothing is put in a constant, which may lead on.
+                        const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(each.object);
+                        if (global == nullptr || !global->isConstant())
+                            objects_->insert(each.object);
+                        if (!itself && filled_.insert(each.object).second)
+                            leadPutIn(*each.object);
+                    }
+                }
+            }
+
+            /// Where every value put in `object` leads. One put in through an address of the object
+            /// kept elsewhere does not show.
+            void leadPutIn(const llvm::Value& object)
+            {
+                if (KeptAddresses(classifier_, nullptr, KeptAddresses::Counted::BesideReturns)
+                        .keeps(object))
+                {
+                    objects_.reset();
+                    return;
+                }
+                if (const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(&object);
+                    global != nullptr && global->hasInitializer())
+                    lead(*global->getInitializer());
+                llvm::SmallPtrSet<const llvm::Value*, 8> seen;
+                std::vector<const llvm::Value*> pending{&object};
+                while (!pending.empty() && objects_.has_value())
+                {
+                    const llvm::Value* pointer = pending.back();
+                    pending.pop_back();
+                    if (!seen.insert(pointer).second)
+                        continue;
+                    for (const llvm::Use& use : pointer->uses())
+                    {
+                        const llvm::User* user = use.getUser();
+                        if (llvm::isa<llvm::GEPOperator, llvm::BitCastOperator, llvm::PHINode,
+                                      llvm::SelectInst>(user))
+                            pending.push_back(user);
+                        else if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(user))
+                        {
+                            if (use.getOperandNo() == store->getPointerOperandIndex())
+                                lead(*store->getValueOperand());
+                            else if (llvm::isa<llvm::AllocaInst>(store->getPointerOperand()))
+                                llvm::append_range(pending, store->getPointerOperand()->users());
+                        }
+                        else if (const auto* copy = llvm::dyn_cast<llvm::MemTransferInst>(user))
+                        {
+                            if (use.getOperandNo() == 0)
+                                leadContent(*copy->getRawSource(), /*itself=*/false);
+                        }
+                        else if (const auto* call = llvm::dyn_cast<llvm::CallBase>(user))
+                        {
+                            const HandedPointer handed = handedAt(*call, use, classifier_);
+                            if (call->isArgOperand(&use) &&
+                                callsStandardLibrary(*call, classifier_))
+                            {
+                                if (!classifier_.onlyReads(*call, call->getArgOperandNo(&use)))
+                                    leadMadeFrom(*call, call->getArgOperandNo(&use));
+                            }
+                            else if (handed.parameter != nullptr)
+                                pending.push_back(handed.parameter);
+                            else if (!llvm::isa<llvm::DbgInfoIntrinsic, llvm::LifetimeIntrinsic,
+                                                llvm::MemSetInst>(call) &&
+                                     !registersDestructor(*call) &&
+                                     !(call->isArgOperand(&use) &&
+                                       classifier_.onlyReads(*call, call->getArgOperandNo(&use))))
+                                objects_.reset();
+                        }
+                        else if (llvm::isa<llvm::AtomicRMWInst, llvm::AtomicCmpXchgInst>(user))
+                            objects_.reset();
+                        if (!objects_.has_value())
+                            return;
+                    }
+                }
+            }
+
+            const llvm::Module& module_;
+            const ConcurrencySymbolClassifier& classifier_;
+            const llvm::DataLayout& layout_;
+            std::unordered_map<const void*, Objects> known_;
+            /// The functions of the program the library calls that return a pointer, or a record of
+            /// some, but those that return what it hands them.
+            std::optional<std::vector<const llvm::Function*>> returningToLibrary_;
+            /// What the search under way found, the values it went through, and the objects.
+            Objects objects_;
+            llvm::SmallPtrSet<const llvm::Value*, 32> seen_;
+            llvm::SmallPtrSet<const llvm::Value*, 32> filled_;
+        };
+
+        class FollowedObjects;
+
+        /// Where the address of an object may be read back: the places it is stored at, through the
+        /// values derived from it and those read back from such a place, as rooted places, with how
+        /// far into the object the address stored lies. A read gives the address back only where it
+        /// may overlap one of these places; the object itself is only read through a value followed
+        /// here. The address goes where it is no longer followed, and anything may give it back,
+        /// once it reaches a function without a body here or one another unit may replace, goes
+        /// back to a caller that may not show, is stored where no root names, is used other than to
+        /// be accessed through, compared, copied into a local or handed on to a call, or is read in
+        /// parts where it is stored. It is taken not to be read in parts through a pointer no
+        /// object names.
+        ///
+        /// With `asked`, the only bytes of the object that matter, a part of it that misses them
+        /// may go to the C++ library, which leads back from it to no other. The code of that
+        /// library the unit holds is not read, but for what it does of an address it is handed
+        /// otherwise. Once it stores that one, it may keep it in whatever the call hands it and may
+        /// write, where `LibraryLeads` tells what is among that leads, or where nothing names. It may give
+        /// it back as the result of any call handed such a place, and to the program's functions
+        /// it calls: the very address, or where `ledTo` has the library go from there. What works
+        /// on plain data finds none where nothing names.
+        class AddressHolders
+        {
+          public:
+            AddressHolders(const llvm::Value& object, const ConcurrencySymbolClassifier& classifier,
+                           const llvm::Module& module, std::optional<BytesAsked> asked,
+                           FollowedObjects& others, LibraryLeads& leads)
+                : object_(object), classifier_(classifier), module_(module),
+                  layout_(module.getDataLayout()), asked_(asked), others_(others), leads_(leads)
+            {
+                follow(object, 0);
+                spread();
+            }
+
+            /// Whether the address went where it is no longer followed.
+            [[nodiscard]] bool unknown() const
+            {
+                return unknown_;
+            }
+
+            /// Whether the C++ library keeps the address, and may read or write through it unseen.
+            [[nodiscard]] bool keptByLibrary() const
+            {
+                return !library_.empty();
+            }
+
+            /// The reads that give the address back from where it is stored.
+            [[nodiscard]] const std::vector<const llvm::Instruction*>& readsBack() const
+            {
+                return readsBack_;
+            }
+
+            /// Where in the object `value`, a pointer read from memory or returned by a call, may
+            /// lead: at the distances given, none when it is not its address, or anywhere when
+            /// nothing is returned.
+            /// For a function, any address the library may hand it.
+            [[nodiscard]] std::optional<std::set<std::int64_t>>
+            distancesOf(const llvm::Value& value) const
+            {
+                if (llvm::isa<llvm::Function>(value))
+                    return given(library_);
+                const auto known = followed_.find(&value);
+                return known == followed_.end() ? given({}) : given(known->second);
+            }
+
+            /// Whether `bytes` read at `place` may give the object's address back.
+            [[nodiscard]] bool mayRead(const RootedPlace& place, std::uint64_t bytes) const
+            {
+                return unknown_ || keptByLibrary() || !addressesAt(place, bytes).empty();
+            }
+
+            /// The same of a pointer read at `place`.
+            [[nodiscard]] std::optional<std::set<std::int64_t>>
+            distancesAt(const RootedPlace& place) const
+            {
+                return given(addressesAt(place, pointerBytes()));
+            }
+
+          private:
+            /// How far into the object something lies, when that is known.
+            using Distance = std::optional<std::int64_t>;
+
+            /// `distances` as they are told: nothing once one is unknown, or the address lost.
+            [[nodiscard]] std::optional<std::set<std::int64_t>>
+            given(const std::set<Distance>& distances) const
+            {
+                if (unknown_ || distances.contains(std::nullopt))
+                    return std::nullopt;
+                std::set<std::int64_t> known;
+                for (const Distance at : distances)
+                    known.insert(*at);
+                return known;
+            }
+
+            /// Whether the pointer `call` takes as `operand`, `at` bytes into the object, hands the
+            /// C++ library a part of it that misses the bytes asked about, whichever element an
+            /// index picks.
+            [[nodiscard]] bool handsPartApart(const llvm::CallBase& call, unsigned operand,
+                                              Distance at) const
+            {
+                if (!asked_.has_value() || !callsStandardLibrary(call, classifier_))
+                    return false;
+                const std::optional<DesignatedObject> part = partHanded(call, operand, layout_);
+                if (!part.has_value())
+                    return false;
+                const auto misses = [&](const WrittenBytes& bytes)
+                { return !reaches(bytes, asked_->begin, asked_->end); };
+                if (at.has_value())
+                    return misses({.offset = *at + part->begin, .bytes = part->bytes});
+                const auto places =
+                    placesPointed(*call.getArgOperand(operand), part->bytes, layout_);
+                return places.has_value() &&
+                       llvm::all_of(
+                           *places,
+                           [&](PointedPlace place)
+                           {
+                               (place.array == 0 ? place.offset : place.within) += part->begin;
+                               return place.base == &object_ && misses(place.written(part->bytes));
+                           });
+            }
+
+            /// How bytes are read: as they are, as a pointer, or by the C++ library, which takes
+            /// each pointer among them whole.
+            enum class Read
+            {
+                Bytes,
+                Pointer,
+                Library,
+            };
+
+            struct Holder
+            {
+                RootedPlace place;
+                std::optional<std::uint64_t> bytes;
+                /// Where the address kept there leads.
+                Distance at;
+                /// The C++ library put it there: every pointer read there may be it, whole.
+                bool inLibrary = false;
+            };
+
+            [[nodiscard]] std::optional<std::vector<CallInto>>
+            callsInto(const llvm::Function& function) const
+            {
+                return callsHanding(function, classifier_);
+            }
+
+            /// Follows the values derived from the address, `distance` bytes into the object when
+            /// known, through registers, locals only read and written, and parameters. One reached
+            /// at several distances is followed at each.
+            void follow(const llvm::Value& start, Distance distance)
+            {
+                std::vector<std::pair<const llvm::Value*, Distance>> pending{{&start, distance}};
+                while (!pending.empty() && !unknown_)
+                {
+                    auto [value, at] = pending.back();
+                    pending.pop_back();
+                    // Before the object, or past its end, no pointer leads into it.
+                    if (at.has_value() && size_.has_value() && (*at < 0 || *at > *size_))
+                        continue;
+                    std::set<Distance>& reached = followed_[value];
+                    if (reached.size() == kMaxDistances)
+                        at.reset();
+                    if (reached.contains(std::nullopt) || !reached.insert(at).second)
+                        continue;
+                    grew_ = true;
+                    for (const llvm::Use& use : value->uses())
+                    {
+                        const llvm::User* user = use.getUser();
+                        if (const auto* step = llvm::dyn_cast<llvm::GEPOperator>(user))
+                        {
+                            llvm::APInt delta(layout_.getIndexTypeSizeInBits(step->getType()), 0);
+                            if (!at.has_value() || step->accumulateConstantOffset(layout_, delta))
+                                pending.emplace_back(
+                                    user, at.has_value() ? Distance(*at + delta.getSExtValue())
+                                                         : std::nullopt);
+                            else
+                                for (const Distance picked : elementsPicked(*step))
+                                    pending.emplace_back(user, picked);
+                        }
+                        else if (llvm::isa<llvm::BitCastOperator, llvm::PHINode, llvm::SelectInst,
+                                           llvm::ExtractValueInst, llvm::InsertValueInst,
+                                           llvm::PtrToIntOperator, llvm::IntToPtrInst>(user))
+                        {
+                            // The number next to an iterator in a pair is no address.
+                            if (layout_.getTypeStoreSize(user->getType()) >= pointerBytes())
+                                pending.emplace_back(user, at);
+                            else if (!llvm::isa<llvm::ExtractValueInst>(user))
+                                unknown_ = true;
+                        }
+                        else if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(user))
+                        {
+                            if (use.getOperandNo() == store->getPointerOperandIndex())
+                                continue;
+                            const auto* slot =
+                                llvm::dyn_cast<llvm::AllocaInst>(store->getPointerOperand());
+                            if (slot != nullptr && onlyReadAndWritten(*slot))
+                            {
+                                for (const llvm::User* reader : slot->users())
+                                    if (llvm::isa<llvm::LoadInst>(reader))
+                                        pending.emplace_back(reader, at);
+                                continue;
+                            }
+                            // The library may give back a number of the program's as one, which is
+                            // not followed.
+                            if (value->getType()->isIntegerTy() &&
+                                !holdsPointer(*store->getPointerOperand()))
+                                unknown_ = true;
+                            else if (ConcurrencySymbolClassifier::isStandardLibrary(
+                                         *store->getFunction()))
+                            {
+                                keepUnnamed(at);
+                                keepIn(leads_.of(*store->getPointerOperand()), at);
+                            }
+                            else
+                                hold(*store->getPointerOperand(), *value, at);
+                        }
+                        else if (const auto* update = llvm::dyn_cast<llvm::AtomicRMWInst>(user))
+                        {
+                            if (use.getOperandNo() != update->getPointerOperandIndex())
+                                hold(*update->getPointerOperand(), *value, at);
+                        }
+                        else if (const auto* exchange =
+                                     llvm::dyn_cast<llvm::AtomicCmpXchgInst>(user))
+                        {
+                            // Stored as the new value; what it is compared with is read there.
+                            constexpr unsigned kNewValueOperand = 2;
+                            if (use.getOperandNo() == kNewValueOperand)
+                                hold(*exchange->getPointerOperand(), *value, at);
+                        }
+                        else if (const auto* call = llvm::dyn_cast<llvm::CallBase>(user))
+                        {
+                            // The C++ library takes a record of a pointer in a register, as an
+                            // iterator; it may turn any other number into one that is not followed.
+                            if (value->getType()->isIntegerTy() && call->isArgOperand(&use) &&
+                                callsStandardLibrary(*call, classifier_) &&
+                                !ConcurrencySymbolClassifier::takesRecord(
+                                    *call, call->getArgOperandNo(&use), /*ifNotTold=*/true))
+                                unknown_ = true;
+                            else
+                                handOn(*call, use, at, pending);
+                        }
+                        else if (llvm::isa<llvm::GlobalVariable, llvm::ConstantAggregate>(user))
+                            holdInitially(use, 0, at);
+                        else if (const auto* exit = llvm::dyn_cast<llvm::ReturnInst>(user))
+                            giveBack(*exit->getFunction(), at, pending);
+                        else if (!llvm::isa<llvm::LoadInst, llvm::ICmpInst>(user))
+                            unknown_ = true;
+                    }
+                }
+            }
+
+            /// The distances into the object of the elements `step`, an indexing step that is not
+            /// constant, may pick: an unknown one where they are too many, or not found.
+            [[nodiscard]] std::vector<Distance> elementsPicked(const llvm::GEPOperator& step) const
+            {
+                std::vector<Distance> picked;
+                const auto places = placesPointed(step, /*width=*/0, layout_);
+                for (const PointedPlace& place : places.value_or(std::vector<PointedPlace>{{}}))
+                {
+                    const WrittenBytes first = place.written(1);
+                    if (place.base != &object_ || first.bytes != 1 || first.times > kMaxDistances)
+                        return {std::nullopt};
+                    for (std::uint64_t round = 0; round < first.times; ++round)
+                        picked.emplace_back(first.offset +
+                                            static_cast<std::int64_t>(round * first.every));
+                }
+                return picked;
+            }
+
+            /// A call handed the address, as `handedAt` tells.
+            void handOn(const llvm::CallBase& call, const llvm::Use& use, Distance at,
+                        std::vector<std::pair<const llvm::Value*, Distance>>& pending)
+            {
+                const HandedPointer handed = handedAt(call, use, classifier_);
+                if (call.isArgOperand(&use) && callsStandardLibrary(call, classifier_))
+                {
+                    const unsigned operand = call.getArgOperandNo(&use);
+                    if (handsPartApart(call, operand, at) ||
+                        ConcurrencySymbolClassifier::takesBraces(call, operand) ||
+                        // A stream keeps nothing of what it prints or reads.
+                        classifier_.returnsApart(call, operand))
+                        return;
+                    // Handed on to code of another unit, the address is lost.
+                    unknown_ = unknown_ || runsCodeElsewhere(call, classifier_);
+                    if (handed.mayBeKept ||
+                        (handed.parameter != nullptr &&
+                         KeptAddresses(classifier_, nullptr, KeptAddresses::Counted::BesideReturns)
+                             .keeps(*handed.parameter)))
+                    {
+                        for (const Distance kept : keepInLibrary(call, operand, at))
+                        {
+                            // Without a body here nor anything else to hold it, the function may
+                            // keep it in memory of the library's own; one into that memory, as a
+                            // text in a list, is only written through.
+                            unknown_ = unknown_ ||
+                                       (handed.mayBeKept && !keepInOperands(call, operand, kept) &&
+                                        !isGivenByLibrary());
+                            if (!givesNumber(*classifier_.directCallee(call)))
+                                pending.emplace_back(&call, kept);
+                        }
+                        return;
+                    }
+                }
+                if (handed.mayBeKept)
+                    unknown_ = true;
+                // What a function of this unit returns, `giveBack` follows; one of the library may
+                // give back a place further in the object.
+                else if (handed.parameter != nullptr)
+                {
+                    pending.emplace_back(handed.parameter, at);
+                    if (handed.mayComeBack)
+                        pending.emplace_back(&call, at);
+                }
+                else if (handed.mayComeBack)
+                    pending.emplace_back(&call, std::nullopt);
+            }
+
+            /// Whether `type` holds a record that bears no name, as clang lays out a variable whose
+            /// class has a base or whose initial value takes one member of a union.
+            [[nodiscard]] static bool hasUnnamedRecord(const llvm::Type& type)
+            {
+                if (type.isArrayTy())
+                    return hasUnnamedRecord(*type.getArrayElementType());
+                const auto* record = llvm::dyn_cast<llvm::StructType>(&type);
+                return record != nullptr &&
+                       (!record->hasName() ||
+                        llvm::any_of(record->elements(), [](const llvm::Type* field)
+                                     { return hasUnnamedRecord(*field); }));
+            }
+
+            /// Adds to `starts` where each field of `record` starts, `start` bytes further, and each
+            /// one of the records in it.
+            void addStarts(llvm::StructType& record, std::uint64_t start,
+                           std::set<std::uint64_t>& starts) const
+            {
+                const llvm::StructLayout& layout = *layout_.getStructLayout(&record);
+                for (unsigned field = 0; field < record.getNumElements(); ++field)
+                {
+                    const std::uint64_t at = start + layout.getElementOffset(field).getFixedValue();
+                    starts.insert(at);
+                    if (auto* inner =
+                            llvm::dyn_cast<llvm::StructType>(record.getElementType(field)))
+                        addStarts(*inner, at, starts);
+                }
+            }
+
+            /// The one class the program takes fields of whose fields, or those of the classes in it,
+            /// start where those of `record` do, a record with no name, but for the bytes that pad
+            /// it; null when there is none, or several.
+            [[nodiscard]] llvm::StructType* classLaidOutAs(llvm::StructType& record) const
+            {
+                // Whether each field of `one` starts where some of `other` does, but the bytes that
+                // may pad it: in a class, those too few to hold an address.
+                const auto startIn = [&](llvm::StructType& one, llvm::StructType& other)
+                {
+                    std::set<std::uint64_t> starts;
+                    addStarts(other, 0, starts);
+                    const llvm::StructLayout& layout = *layout_.getStructLayout(&one);
+                    for (unsigned field = 0; field < one.getNumElements(); ++field)
+                    {
+                        llvm::Type& lies = *one.getElementType(field);
+                        const bool pads =
+                            lies.isArrayTy() && lies.getArrayElementType()->isIntegerTy(8) &&
+                            (&one == &record || layout_.getTypeAllocSize(&lies) < pointerBytes());
+                        if (!pads && !starts.contains(layout.getElementOffset(field)))
+                            return false;
+                    }
+                    return true;
+                };
+                const auto isAlike = [&](llvm::StructType& type)
+                {
+                    return startIn(record, type) && startIn(type, record) &&
+                           layout_.getTypeAllocSize(&type) == layout_.getTypeAllocSize(&record);
+                };
+                llvm::StructType* alike = nullptr;
+                for (const llvm::Function& function : module_)
+                    for (const llvm::Instruction& instruction : llvm::instructions(function))
+                    {
+                        const auto* step = llvm::dyn_cast<llvm::GetElementPtrInst>(&instruction);
+                        auto* type =
+                            step != nullptr
+                                ? llvm::dyn_cast<llvm::StructType>(step->getSourceElementType())
+                                : nullptr;
+                        if (type == nullptr || type == alike || classOf(*type).empty() ||
+                            hasUnnamedRecord(*type) || !type->isSized() || !isAlike(*type))
+                            continue;
+                        if (alike != nullptr)
+                            return nullptr;
+                        alike = type;
+                    }
+                return alike;
+            }
+
+            /// The type of the object: the one it is declared with or, for an allocation and for a
+            /// variable whose own type does not name its classes, the one the code takes it as,
+            /// when that has the same size, or that is alone to be laid out so. Null when neither
+            /// tells.
+            [[nodiscard]] llvm::Type* typeOfObject() const
+            {
+                const auto takenAs = [&](const llvm::User& user, std::uint64_t size) -> llvm::Type*
+                {
+                    const auto* step = llvm::dyn_cast<llvm::GEPOperator>(&user);
+                    llvm::Type* type = step != nullptr ? step->getSourceElementType() : nullptr;
+                    return type != nullptr && (type->isStructTy() || type->isArrayTy()) &&
+                                   !hasUnnamedRecord(*type) &&
+                                   layout_.getTypeAllocSize(type) == size &&
+                                   invariantValue(step->getPointerOperand()) == &object_
+                               ? type
+                               : nullptr;
+                };
+                if (const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(&object_))
+                {
+                    llvm::Type* declared = global->getValueType();
+                    if (!hasUnnamedRecord(*declared))
+                        return declared;
+                    for (const llvm::User* user : global->users())
+                        if (llvm::Type* type =
+                                takenAs(*user, layout_.getTypeAllocSize(declared).getFixedValue()))
+                            return type;
+                    auto* record = llvm::dyn_cast<llvm::StructType>(declared);
+                    return record != nullptr ? classLaidOutAs(*record) : nullptr;
+                }
+                if (const auto* local = llvm::dyn_cast<llvm::AllocaInst>(&object_))
+                    return local->isArrayAllocation() ? nullptr : local->getAllocatedType();
+                const auto* made = llvm::dyn_cast<llvm::CallBase>(&object_);
+                const auto* bytes = made != nullptr && made->arg_size() == 1
+                                        ? llvm::dyn_cast<llvm::ConstantInt>(made->getArgOperand(0))
+                                        : nullptr;
+                if (bytes == nullptr)
+                    return nullptr;
+                for (const llvm::Instruction& each : llvm::instructions(*made->getFunction()))
+                    if (llvm::Type* type = takenAs(each, bytes->getZExtValue()))
+                        return type;
+                return nullptr;
+            }
+
+            /// The types of what lies `at` bytes into the object, from the outermost, with where
+            /// each starts; nothing when the type of the object does not tell, as in a union.
+            [[nodiscard]] std::vector<std::pair<llvm::Type*, std::int64_t>>
+            typesAt(std::int64_t at) const
+            {
+                std::vector<std::pair<llvm::Type*, std::int64_t>> types;
+                std::int64_t start = 0;
+                for (llvm::Type* type = type_; type != nullptr;)
+                {
+                    const auto size =
+                        static_cast<std::int64_t>(layout_.getTypeAllocSize(type).getFixedValue());
+                    if (at < start || at >= start + size)
+                        break;
+                    types.emplace_back(type, start);
+                    auto* record = llvm::dyn_cast<llvm::StructType>(type);
+                    if (record != nullptr && record->hasName() &&
+                        record->getName().starts_with("union."))
+                        return {};
+                    if (record != nullptr && record->getNumElements() != 0)
+                    {
+                        const llvm::StructLayout& fields = *layout_.getStructLayout(record);
+                        const unsigned field = fields.getElementContainingOffset(
+                            static_cast<std::uint64_t>(at - start));
+                        start += static_cast<std::int64_t>(fields.getElementOffset(field));
+                        type = record->getElementType(field);
+                    }
+                    else if (type->isArrayTy())
+                    {
+                        type = type->getArrayElementType();
+                        const auto each = static_cast<std::int64_t>(
+                            layout_.getTypeAllocSize(type).getFixedValue());
+                        start += each != 0 ? (at - start) / each * each : 0;
+                    }
+                    else
+                        break;
+                }
+                return types;
+            }
+
+            /// Whether a pointer `at` bytes into the object may be moved to the bytes asked about,
+            /// which lie in one array of it with that place.
+            [[nodiscard]] bool movesOverAsked(std::int64_t at) const
+            {
+                const auto types = typesAt(at);
+                return types.empty() || !asked_.has_value() ||
+                       llvm::any_of(
+                           types,
+                           [&](const auto& typed)
+                           {
+                               const auto& [type, start] = typed;
+                               return type->isArrayTy() && start <= asked_->begin &&
+                                      asked_->end <=
+                                          start +
+                                              static_cast<std::int64_t>(
+                                                  layout_.getTypeAllocSize(type).getFixedValue());
+                           });
+            }
+
+            /// The class of the program `type` is the layout of, as C++ writes it; empty for any other
+            /// type. A dot and a number, or `.base`, may follow it, where layouts of one name differ.
+            [[nodiscard]] static llvm::StringRef classOf(const llvm::Type& type)
+            {
+                const auto* record = llvm::dyn_cast<llvm::StructType>(&type);
+                llvm::StringRef name =
+                    record != nullptr && record->hasName() ? record->getName() : "";
+                if (!name.consume_front("struct.") && !name.consume_front("class."))
+                    return {};
+                if (const llvm::StringRef numbered = name.rtrim("0123456789");
+                    numbered.ends_with("."))
+                    name = numbered.drop_back();
+                name.consume_back(".base");
+                return name.starts_with("std::") || name.starts_with("__gnu_cxx::")
+                           ? llvm::StringRef{}
+                           : name;
+            }
+
+            /// Tells `visit` of each record in `type`, itself included, which starts `start` bytes
+            /// into the object: with where it starts, unknown in an array.
+            static void eachRecord(llvm::Type& type, Distance start, const llvm::DataLayout& layout,
+                                   llvm::function_ref<void(llvm::StructType&, Distance)> visit)
+            {
+                if (type.isArrayTy())
+                    return eachRecord(*type.getArrayElementType(), std::nullopt, layout, visit);
+                auto* record = llvm::dyn_cast<llvm::StructType>(&type);
+                if (record == nullptr)
+                    return;
+                visit(*record, start);
+                const llvm::StructLayout& fields = *layout.getStructLayout(record);
+                for (unsigned field = 0; field < record->getNumElements(); ++field)
+                {
+                    const auto within = static_cast<std::int64_t>(fields.getElementOffset(field));
+                    eachRecord(*record->getElementType(field),
+                               start.has_value() ? Distance(*start + within) : std::nullopt, layout,
+                               visit);
+                }
+            }
+
+            /// How far into the object the C++ library may lead once `call` hands it the address,
+            /// `at` bytes into it, as `operand` when that is told: there; where a base of the class
+            /// that lies there starts, or a class derived from it, when its name tells of one, as
+            /// the library converts pointers; anywhere through a pointer to a member, through one
+            /// to bytes that no array of them holds, or in one array with the bytes asked about.
+            [[nodiscard]] std::set<Distance>
+            ledTo(const llvm::CallBase& call, std::optional<unsigned> operand, Distance at) const
+            {
+                const llvm::Function& callee = *classifier_.directCallee(call);
+                if (!at.has_value() || movesOverAsked(*at) ||
+                    ConcurrencySymbolClassifier::takesMember(callee))
+                    return {std::nullopt};
+                const auto types = typesAt(*at);
+                if (operand.has_value() &&
+                    ConcurrencySymbolClassifier::takesBytes(call, *operand) &&
+                    llvm::none_of(types,
+                                  [](const auto& typed)
+                                  {
+                                      return typed.first->isArrayTy() &&
+                                             typed.first->getArrayElementType()->isIntegerTy(8);
+                                  }))
+                    return {std::nullopt};
+                std::set<Distance> led{at};
+                for (const auto& [type, start] : types)
+                {
+                    const auto add = [&](const llvm::Type& lying, Distance where)
+                    {
+                        const llvm::StringRef name = classOf(lying);
+                        if (!name.empty() && ConcurrencySymbolClassifier::namesClass(callee, name))
+                            led.insert(where);
+                    };
+                    if (start == *at)
+                    {
+                        eachRecord(*type, start, layout_, add);
+                        break;
+                    }
+                    add(*type, start);
+                }
+                return led;
+            }
+
+            /// Whether a pointer the C++ library gives to `object` may lead `at` bytes into this one:
+            /// a class laid out as that one starts there or, where one of them is no class of the
+            /// program, something of that size, but for the bytes that only pad a record; or bytes
+            /// that may hold anything.
+            [[nodiscard]] bool mayLeadThere(const LedTo& object, Distance at) const
+            {
+                const auto& [bytes, names] = object;
+                const auto types = at.has_value() ? typesAt(*at) : decltype(typesAt(0)){};
+                return bytes <= 1 || types.empty() ||
+                       llvm::any_of(
+                           types,
+                           [&](const auto& typed)
+                           {
+                               const auto& [type, start] = typed;
+                               const std::uint64_t size =
+                                   layout_.getTypeAllocSize(type).getFixedValue();
+                               const std::uint64_t padding =
+                                   type->isStructTy() ? pointerBytes() : 1;
+                               const llvm::StringRef lies = classOf(*type);
+                               return (start == *at &&
+                                       (names.empty() || lies.empty()
+                                            ? std::max(size, bytes) - std::min(size, bytes) <
+                                                  padding
+                                            : llvm::any_of(names, [lies](llvm::StringRef name)
+                                                           { return lies.ends_with(name); }))) ||
+                                      (type->isArrayTy() &&
+                                       type->getArrayElementType()->isIntegerTy(8));
+                           });
+            }
+
+            /// The address goes back to every call running `function`, which returns it, but where
+            /// each has handed it, as to a destructor.
+            void giveBack(const llvm::Function& function, Distance at,
+                          std::vector<std::pair<const llvm::Value*, Distance>>& pending)
+            {
+                if (returnsWhatItIsHanded(function))
+                    return;
+                const std::optional<std::vector<CallInto>> calls = callsInto(function);
+                unknown_ = unknown_ || !calls.has_value();
+                for (const CallInto& into : calls.value_or(std::vector<CallInto>{}))
+                {
+                    // Whoever joins a thread finds what its entry returned.
+                    unknown_ = unknown_ || into.startsThread;
+                    // The library may hand on what it asked the program for.
+                    if (ConcurrencySymbolClassifier::isStandardLibrary(*into.call->getFunction()))
+                        keepUnnamed(at);
+                    pending.emplace_back(into.call, at);
+                }
+            }
+
+            /// Records that `address`, which leads `at` bytes into the object, is stored at
+            /// `target`: in the object itself when both are computed from one pointer, and in what
+            /// the C++ library keeps where one of its calls gives the place.
+            void hold(const llvm::Value& target, const llvm::Value& address, Distance at)
+            {
+                const std::uint64_t bytes = layout_.getTypeStoreSize(address.getType());
+                if (!holdsPointer(target))
+                    grew_ = !std::exchange(inBytes_, true) || grew_;
+                if (const auto itself = placesInOneObject(target, address, layout_))
+                {
+                    keep({.object = &object_,
+                          .offset = at.has_value() ? Distance(*at + itself->first - itself->second)
+                                                   : std::nullopt},
+                         bytes, at);
+                    return;
+                }
+                const auto into = [this](const llvm::Function& function)
+                { return callsInto(function); };
+                const std::optional<std::vector<RootedPlace>> places =
+                    rootedPlaces(target, 0, into, layout_);
+                if (!places.has_value())
+                {
+                    unknown_ = true;
+                    return;
+                }
+                for (const RootedPlace& place : *places)
+                    keep(place, bytes, at);
+            }
+
+            /// Records the globals whose initial value holds the address, through `part`, the use
+            /// a constant makes of it or of one holding it, `within` bytes into that one. A
+            /// constant an instruction uses is not followed.
+            void holdInitially(const llvm::Use& part, std::int64_t within, Distance at)
+            {
+                const auto* user = llvm::dyn_cast<llvm::Constant>(part.getUser());
+                if (const auto* global = llvm::dyn_cast_or_null<llvm::GlobalVariable>(user))
+                {
+                    keep({.object = global, .offset = within}, pointerBytes(), at);
+                    return;
+                }
+                if (!llvm::isa_and_nonnull<llvm::ConstantStruct, llvm::ConstantArray>(user))
+                {
+                    unknown_ = true;
+                    return;
+                }
+                const auto element = static_cast<unsigned>(part.getOperandNo());
+                if (auto* record = llvm::dyn_cast<llvm::StructType>(user->getType()))
+                    within += static_cast<std::int64_t>(
+                        layout_.getStructLayout(record)->getElementOffset(element));
+                else
+                    within += static_cast<std::int64_t>(
+                        element * layout_.getTypeAllocSize(user->getType()->getArrayElementType()));
+                for (const llvm::Use& use : user->uses())
+                    holdInitially(use, within, at);
+            }
+
+            /// Whether the address of `object` may be read back from memory, or, with
+            /// `inLibrary`, by other code than the C++ library's. What a function of that library
+            /// gives back of it is followed.
+            [[nodiscard]] bool isKept(const llvm::Value& object, bool inLibrary) const
+            {
+                const auto [known, first] = kept_.try_emplace({&object, inLibrary});
+                if (first)
+                    known->second = KeptAddresses(classifier_, nullptr,
+                                                  inLibrary ? KeptAddresses::Counted::BesideLibrary
+                                                            : KeptAddresses::Counted::BesideReturns)
+                                        .keeps(object);
+                return known->second;
+            }
+
+            /// Whether `pointer`, one the C++ library gives, may reach code this unit does not hold.
+            [[nodiscard]] bool goesElsewhere(const llvm::Value& pointer) const;
+
+            /// What following the address of the object `place` lies in, which holds this one there,
+            /// finds; null when that one is lost.
+            [[nodiscard]] const AddressHolders* beyond(const RootedPlace& place) const;
+
+            /// Whether code this unit does not hold may read an address back, at any time, from
+            /// `place`: in a global another unit names, past a pointer nothing names, or in an
+            /// object whose address may come back and is lost, but from the C++ library when it put
+            /// the address there. This object gives its own to no one who has not got it already.
+            [[nodiscard]] bool readElsewhere(const RootedPlace& place, bool inLibrary) const
+            {
+                const auto* global = llvm::dyn_cast_or_null<llvm::GlobalVariable>(place.object);
+                return place.object == nullptr ||
+                       (place.object != &object_ &&
+                        ((global != nullptr && !global->hasLocalLinkage()) ||
+                         (isKept(*place.object, inLibrary) && beyond(place) == nullptr)));
+            }
+
+            /// Records a holder: in what the C++ library keeps past what one of its calls gives. The
+            /// address is lost once code this unit does not hold may read it back from there.
+            void keep(const RootedPlace& place, std::optional<std::uint64_t> bytes, Distance at,
+                      bool inLibrary = false)
+            {
+                if (const auto* giving = llvm::dyn_cast_or_null<llvm::CallBase>(place.through);
+                    giving != nullptr && callsStandardLibrary(*giving, classifier_))
+                {
+                    keepInLibrary(*giving, std::nullopt, at);
+                    return;
+                }
+                unknown_ = unknown_ || readElsewhere(place, inLibrary);
+                record({.place = place, .bytes = bytes, .at = at, .inLibrary = inLibrary});
+            }
+
+            /// Records that the C++ library keeps the address, `at` bytes into the object, where
+            /// nothing names. Gives how far into the object the library may then lead.
+            Distance keepUnnamed(Distance at)
+            {
+                const Distance kept = at.has_value() && !movesOverAsked(*at) ? at : std::nullopt;
+                grew_ = library_.insert(kept).second || grew_;
+                record({.place = {}, .bytes = pointerBytes(), .at = kept, .inLibrary = true});
+                return kept;
+            }
+
+            void record(const Holder& holder)
+            {
+                const auto same = [&holder](const Holder& other)
+                {
+                    const auto parts = [](const Holder& each)
+                    {
+                        return std::tie(each.place.object, each.place.offset, each.place.through,
+                                        each.bytes, each.at, each.inLibrary);
+                    };
+                    return parts(holder) == parts(other);
+                };
+                if (llvm::any_of(holders_, same))
+                    return;
+                holders_.push_back(holder);
+                grew_ = true;
+            }
+
+            /// Records that the C++ library keeps the address, `at` bytes into the object, which
+            /// `call` hands it past `operand`, or which is stored where that call leads: where
+            /// nothing names, and in whatever else the call hands it and it may write. Gives how
+            /// far into the object the library may then lead.
+            std::set<Distance> keepInLibrary(const llvm::CallBase& call,
+                                             std::optional<unsigned> operand, Distance at)
+            {
+                const std::set<Distance> led = ledTo(call, operand, at);
+                // The object may hold a note of the shared_ptr that owns it, for shared_from_this.
+                const auto note = [&](const llvm::StructType& record, Distance where)
+                {
+                    if (record.hasName() && record.getName().contains("enable_shared_from_this"))
+                        this->record({.place = {.object = &object_, .offset = where},
+                                      .at = at,
+                                      .inLibrary = true});
+                };
+                if (ConcurrencySymbolClassifier::namesClass(*classifier_.directCallee(call),
+                                                            "shared_ptr"))
+                {
+                    if (type_ != nullptr)
+                        eachRecord(*type_, 0, layout_, note);
+                    else
+                        record({.place = {.object = &object_}, .inLibrary = true});
+                }
+                for (const Distance kept : led)
+                {
+                    keepUnnamed(kept);
+                    if (operand.has_value())
+                        keepInOperands(call, *operand, kept);
+                    else
+                        keepIn(leads_.of(call), kept);
+                }
+                return led;
+            }
+
+            /// Records that the C++ library may put the address, `at` bytes into the object, in
+            /// whatever `call` hands it past another operand than `apart` and it may write. The
+            /// address is lost once code this unit does not hold may read it there. False when
+            /// there is no such thing.
+            bool keepInOperands(const llvm::CallBase& call, unsigned apart, Distance at)
+            {
+                const auto into = [this](const llvm::Function& function)
+                { return callsInto(function); };
+                bool any = false;
+                for (const llvm::Use& other : call.args())
+                {
+                    const unsigned number = call.getArgOperandNo(&other);
+                    if (number != apart && ConcurrencySymbolClassifier::takesView(call, number))
+                    {
+                        any = true;
+                        // Where nothing names, characters and numbers are no address.
+                        const LibraryLeads::Objects& objects = leads_.of(call, number);
+                        if (objects.has_value() || !ConcurrencySymbolClassifier::viewsNumbers(
+                                                       call, number, /*orPointers=*/false))
+                            keepIn(objects, at);
+                        continue;
+                    }
+                    // A record handed by value, as an iterator in a register, holds nothing after
+                    // it.
+                    if (number == apart || !other->getType()->isPointerTy() ||
+                        llvm::isa<llvm::Function, llvm::ConstantPointerNull>(other) ||
+                        classifier_.onlyReads(call, number) ||
+                        ConcurrencySymbolClassifier::takesRecord(call, number, /*ifNotTold=*/false))
+                        continue;
+                    any = true;
+
+                    const std::optional<DesignatedObject> part = partHanded(call, number, layout_);
+                    const std::optional<std::vector<RootedPlace>> places =
+                        rootedPlaces(*other, part.has_value() ? part->begin : 0, into, layout_);
+                    bool named = places.has_value();
+                    for (const RootedPlace& place : places.value_or(std::vector<RootedPlace>{}))
+                        if (place.object == nullptr &&
+                            !llvm::isa_and_nonnull<llvm::CallBase>(place.through))
+                            named = false;
+                        else
+                            keep(place,
+                                 part.has_value() ? std::optional(part->bytes) : std::nullopt, at,
+                                 /*inLibrary=*/true);
+                    if (!named)
+                        keepIn(leads_.of(*other), at);
+                }
+                return any;
+            }
+
+            /// Records that the C++ library may put the address, `at` bytes into the object, in any
+            /// of `objects`, where something it is handed leads. The address is lost when that does
+            /// not show.
+            void keepIn(const LibraryLeads::Objects& objects, Distance at)
+            {
+                unknown_ = unknown_ || !objects.has_value();
+                for (const llvm::Value* object : objects.value_or(std::set<const llvm::Value*>{}))
+                    keep({.object = object}, std::nullopt, at, /*inLibrary=*/true);
+            }
+
+            /// Until nothing new holds the address: every read that may overlap a holder gives the
+            /// address back, and every copy of bytes from one fills its destination with it.
+            void spread()
+            {
+                // ponytail: bounded rounds; past them the address may be anywhere.
+                constexpr unsigned kMaxRounds = 8;
+                for (unsigned round = 0;
+                     !unknown_ && !holders_.empty() && std::exchange(grew_, false); ++round)
+                {
+                    if (round == kMaxRounds)
+                    {
+                        unknown_ = true;
+                        return;
+                    }
+                    for (const llvm::Function& function : module_)
+                    {
+                        if (ConcurrencySymbolClassifier::isStandardLibrary(function))
+                            continue;
+                        if (keptByLibrary() && mayBeCalledByLibrary(function, classifier_))
+                            for (const llvm::Argument& parameter : function.args())
+                                for (const Distance at : std::set<Distance>(library_))
+                                    if (parameter.getType()->isPointerTy())
+                                        take(parameter, ledToBy(typeOf(parameter)), at);
+                        for (const llvm::Instruction& instruction : llvm::instructions(function))
+                        {
+                            if (unknown_)
+                                return;
+                            const llvm::Value* place = nullptr;
+                            std::uint64_t bytes = 0;
+                            if (const auto* read = llvm::dyn_cast<llvm::LoadInst>(&instruction))
+                            {
+                                place = read->getPointerOperand();
+                                bytes = layout_.getTypeStoreSize(read->getType()).getFixedValue();
+                            }
+                            else if (const auto* update =
+                                         llvm::dyn_cast<llvm::AtomicRMWInst>(&instruction))
+                            {
+                                place = update->getPointerOperand();
+                                bytes = layout_.getTypeStoreSize(update->getType()).getFixedValue();
+                                // What an update computes of the address stays there.
+                                if (update->getOperation() != llvm::AtomicRMWInst::Xchg &&
+                                    !addressesRead(*place, bytes, Read::Library).empty())
+                                    unknown_ = true;
+                            }
+                            else if (const auto* exchange =
+                                         llvm::dyn_cast<llvm::AtomicCmpXchgInst>(&instruction))
+                            {
+                                place = exchange->getPointerOperand();
+                                bytes =
+                                    layout_
+                                        .getTypeStoreSize(exchange->getNewValOperand()->getType())
+                                        .getFixedValue();
+                            }
+                            else if (const auto* call =
+                                         llvm::dyn_cast<llvm::CallBase>(&instruction);
+                                     call != nullptr &&
+                                     !llvm::isa<llvm::MemIntrinsic, llvm::DbgInfoIntrinsic,
+                                                llvm::LifetimeIntrinsic>(call))
+                            {
+                                if (callsStandardLibrary(*call, classifier_))
+                                    passThroughLibrary(*call);
+                                // The library may throw what it keeps, as an exception_ptr.
+                                else if (const llvm::Function* callee = call->getCalledFunction();
+                                         callee != nullptr && catchesException(*callee) &&
+                                         !isException(call))
+                                    for (const Distance at : std::set<Distance>(library_))
+                                        follow(*call, at);
+                                if (runsCodeHoldersMayReach(*call))
+                                    unknown_ = true;
+                                continue;
+                            }
+                            else if (const auto* copy =
+                                         llvm::dyn_cast<llvm::MemTransferInst>(&instruction);
+                                     copy != nullptr)
+                            {
+                                const auto* length =
+                                    llvm::dyn_cast<llvm::ConstantInt>(copy->getLength());
+                                const std::optional<std::uint64_t> moved =
+                                    length != nullptr ? std::optional(length->getZExtValue())
+                                                      : std::nullopt;
+                                const llvm::Value& source = *copy->getRawSource();
+                                const llvm::Value& target = *copy->getRawDest();
+                                // Each pointer among them stays whole, and is read as one unless it
+                                // is copied into a number.
+                                const auto* number = llvm::dyn_cast<llvm::AllocaInst>(&target);
+                                const bool asNumber =
+                                    number != nullptr && number->getAllocatedType()->isIntegerTy();
+                                const std::set<Distance> own = addressesRead(source, moved);
+                                for (const Distance at : own)
+                                    holdCopy(target, moved, at, /*inLibrary=*/false);
+                                for (const Distance at :
+                                     addressesRead(source, moved, Read::Library))
+                                    if (!own.contains(at))
+                                        holdCopy(target, moved, at, /*inLibrary=*/!asNumber);
+                                continue;
+                            }
+                            if (place == nullptr)
+                                continue;
+                            for (const Distance at :
+                                 addressesRead(*place, bytes, howIsRead(instruction, *place)))
+                            {
+                                if (bytes < pointerBytes())
+                                {
+                                    unknown_ = true;
+                                    return;
+                                }
+                                if (!followed_.contains(&instruction))
+                                    readsBack_.push_back(&instruction);
+                                follow(instruction, at);
+                            }
+                        }
+                    }
+                }
+            }
+
+            /// Whether the object is what a pointer the C++ library gives leads to, which nothing
+            /// names.
+            [[nodiscard]] bool isGivenByLibrary() const
+            {
+                return llvm::isa<llvm::Argument>(object_) ||
+                       (llvm::isa<llvm::CallBase>(object_) && !isAllocation(&object_));
+            }
+
+            /// The type of what `place` names: a variable, or an element or a field of one; null
+            /// for a pointer read from memory or handed.
+            [[nodiscard]] static llvm::Type* typeNamedAt(const llvm::Value& place)
+            {
+                if (const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(&place))
+                    return global->getValueType();
+                if (const auto* local = llvm::dyn_cast<llvm::AllocaInst>(&place))
+                    return local->getAllocatedType();
+                const auto* step = llvm::dyn_cast<llvm::GEPOperator>(&place);
+                return step != nullptr ? step->getResultElementType() : nullptr;
+            }
+
+            /// Whether `place` holds a pointer: a number read or written there is that pointer in a
+            /// register, as an object handed by value or an atomic is.
+            [[nodiscard]] static bool holdsPointer(const llvm::Value& place)
+            {
+                const llvm::Type* type = typeNamedAt(place);
+                return type != nullptr && type->isPointerTy();
+            }
+
+            /// The type of the record of which the `bytes` at `place` are a number: a field of it, or
+            /// an element of an array that is one, unless it may hold the bytes of the address; null
+            /// for anything else.
+            [[nodiscard]] llvm::Type* recordOfNumberAt(const llvm::Value& place,
+                                                       std::uint64_t bytes) const
+            {
+                const auto isNumber = [&](llvm::Type& type)
+                {
+                    return bytes < pointerBytes() && type.isSingleValueType() &&
+                           layout_.getTypeStoreSize(&type) == bytes;
+                };
+                const llvm::Value* at = &place;
+                llvm::Type* array = nullptr;
+                while (const auto* step = llvm::dyn_cast<llvm::GEPOperator>(at))
+                {
+                    llvm::Type* from = step->getSourceElementType();
+                    if (array != nullptr ? step->getResultElementType() != array
+                                         : !isNumber(*step->getResultElementType()))
+                        return nullptr;
+                    if (from->isStructTy())
+                        return from;
+                    if (inBytes_ || !from->isArrayTy())
+                        return nullptr;
+                    array = from;
+                    at = step->getPointerOperand();
+                }
+                // The first field of a variable lies where it does.
+                llvm::Type* record = nullptr;
+                llvm::Type* type = typeNamedAt(*at);
+                while (type != nullptr && type->isStructTy() && type->getStructNumElements() != 0)
+                {
+                    record = type;
+                    type = type->getStructElementType(0);
+                }
+                return record != nullptr && (array != nullptr ? type == array : isNumber(*type))
+                           ? record
+                           : nullptr;
+            }
+
+            /// Whether `type` has a record of type `record` in it, but in a union, where another
+            /// member may lie over that one.
+            [[nodiscard]] static bool laysOut(const llvm::Type& type, const llvm::Type& record)
+            {
+                const auto* own = llvm::dyn_cast<llvm::StructType>(&type);
+                return &type == &record ||
+                       (type.isArrayTy() && laysOut(*type.getArrayElementType(), record)) ||
+                       (own != nullptr &&
+                        !(own->hasName() && own->getName().starts_with("union.")) &&
+                        llvm::any_of(own->elements(), [&](const llvm::Type* field)
+                                     { return laysOut(*field, record); }));
+            }
+
+            /// Whether the `bytes` read through `pointer` in `object`, a variable, are a number in a
+            /// record of it: whichever record an index picks, no part of a pointer beside it.
+            [[nodiscard]] bool readsNumber(const llvm::Value& pointer,
+                                           std::optional<std::uint64_t> bytes,
+                                           const llvm::Value& object) const
+            {
+                const llvm::Type* type = typeNamedAt(object);
+                const llvm::Type* record = type != nullptr && bytes.has_value()
+                                               ? recordOfNumberAt(pointer, *bytes)
+                                               : nullptr;
+                return record != nullptr && laysOut(*type, *record);
+            }
+
+            /// How `read` takes what lies at `place`: as a pointer when it is one, or a record.
+            [[nodiscard]] static Read howIsRead(const llvm::Instruction& read,
+                                                const llvm::Value& place)
+            {
+                return (!read.getType()->isIntegerTy() && !read.getType()->isFloatingPointTy()) ||
+                               holdsPointer(place)
+                           ? Read::Pointer
+                           : Read::Bytes;
+            }
+
+            /// A call of the C++ library may read the address where it is handed a place holding
+            /// it, keep it in turn, and give it back.
+            void passThroughLibrary(const llvm::CallBase& call)
+            {
+                // A stream keeps nothing of what it prints or reads, and is given back.
+                if (classifier_.returnsApart(call, /*operand=*/1))
+                    return;
+                const llvm::Function& callee = *classifier_.directCallee(call);
+                std::set<Distance> given;
+
+                for (const llvm::Use& argument : call.args())
+                {
+                    const unsigned operand = call.getArgOperandNo(&argument);
+                    if (classifier_.usedByRuntimeOnly(call, operand) ||
+                        ConcurrencySymbolClassifier::makesObjectAt(call, operand))
+                        continue;
+                    // An iterator in a register may lead to what holds the address.
+                    if (!argument->getType()->isPointerTy())
+                    {
+                        for (const Distance at :
+                             addressesReadBeyond(*argument, std::nullopt, Read::Library))
+                            given.merge(keepInLibrary(call, operand, at));
+                        continue;
+                    }
+                    const std::optional<DesignatedObject> part = partHanded(call, operand, layout_);
+                    const std::optional<std::uint64_t> bytes = part.has_value() && part->begin == 0
+                                                                   ? std::optional(part->bytes)
+                                                                   : std::nullopt;
+
+                    // What a part of the object keeps of its own places, as a string where its text
+                    // is, tells the library nothing.
+                    for (const Distance at :
+                         bytes.has_value() && keepsOnlyItsOwn(*argument, *bytes)
+                             ? addressesReadBeside(*argument, bytes, Read::Library)
+                             : addressesRead(*argument, bytes, Read::Library))
+                        given.merge(keepInLibrary(call, operand, at));
+                }
+                // Handed to code of another unit, the address is lost.
+                unknown_ = unknown_ || (!given.empty() && runsCodeElsewhere(call, classifier_));
+                for (const Distance at : given)
+                    if (givesNumber(callee))
+                        followed_[&call].insert(at);
+                    else
+                        take(call, ledToBy(typeGivenBack(callee)), at);
+            }
+
+            /// The program takes `pointer` from the C++ library, which may give it the address, `at`
+            /// bytes into the object, or a pointer to where it keeps that address: this one shows it
+            /// to whoever gets it.
+            void take(const llvm::Value& pointer, const LedTo& object, Distance at)
+            {
+                if (mayLeadThere(object, at))
+                    follow(pointer, at);
+                else
+                    unknown_ = unknown_ || goesElsewhere(pointer);
+            }
+
+            /// Whether `call` runs code without a body here that may copy the address on. Such code
+            /// may when it is handed a pointer that may reach a holder: a library function reaches
+            /// the object the pointer designates only, any other all around it. One that is not the
+            /// library's may too when it may name a holder another unit can reach, which the object
+            /// itself is not as long as its address is not lost; so may code without a body here
+            /// that a library function, or a call the analyses understand, runs back. The code this
+            /// unit holds is read instead.
+            [[nodiscard]] bool runsCodeHoldersMayReach(const llvm::CallBase& call)
+            {
+                const llvm::Function* callee = classifier_.directCallee(call);
+                const auto* destroys = registersDestructor(call)
+                                           ? llvm::dyn_cast<llvm::Function>(call.getArgOperand(0))
+                                           : nullptr;
+                const bool standard = callsStandardLibrary(call, classifier_) ||
+                                      (destroys != nullptr &&
+                                       ConcurrencySymbolClassifier::isStandardLibrary(*destroys));
+                if ((callee != nullptr && !callee->isDeclaration() && !callee->isInterposable() &&
+                     !standard) ||
+                    classifier_.releasesMemory(call) || call.doesNotAccessMemory())
+                    return false;
+                const bool backHere = !runsCodeElsewhere(call, classifier_);
+                if (backHere && classifier_.classify(call) != CallKind::Unknown)
+                    return false;
+                const bool library = standard || (callee != nullptr && !callee->isInterposable() &&
+                                                  isLibraryFunction(*callee));
+                // A text holds no address.
+                if (library && !standard && backHere && worksOnText(*callee))
+                    return false;
+                constexpr unsigned kDestroyedOperand = 1;
+                for (const llvm::Use& argument : call.args())
+                {
+                    // What the C++ library reads is followed. A registered destructor runs on its
+                    // object only.
+                    if (standard || !argument->getType()->isPointerTy() ||
+                        (registersDestructor(call) &&
+                         call.getArgOperandNo(&argument) != kDestroyedOperand) ||
+                        classifier_.usedByRuntimeOnly(call, call.getArgOperandNo(&argument)) ||
+                        handedAt(call, argument, classifier_).parameter != nullptr)
+                        continue;
+                    const std::optional<DesignatedObject> part =
+                        library ? partHanded(call, call.getArgOperandNo(&argument), layout_)
+                                : std::nullopt;
+                    const std::optional<std::uint64_t> bytes = part.has_value() && part->begin == 0
+                                                                   ? std::optional(part->bytes)
+                                                                   : std::nullopt;
+                    if (!addressesRead(*argument, bytes, Read::Library).empty())
+                        return true;
+                }
+                if (library && backHere)
+                    return false;
+                // What the library keeps where nothing names is reached through what it was handed.
+                return std::any_of(holders_.begin(), holders_.end(),
+                                   [this](const Holder& holder)
+                                   {
+                                       return !(holder.inLibrary &&
+                                                holder.place.object == nullptr) &&
+                                              readElsewhere(holder.place, holder.inLibrary);
+                                   });
+            }
+
+            /// Whether the addresses kept in the `bytes` at `place`, a value followed here, all
+            /// lead back into them, as where a string keeps that its text is, and none was put
+            /// there by the C++ library.
+            [[nodiscard]] bool keepsOnlyItsOwn(const llvm::Value& place, std::uint64_t bytes) const
+            {
+                const auto starts = followed_.find(&place);
+                return starts != followed_.end() &&
+                       llvm::all_of(
+                           starts->second,
+                           [&](Distance start)
+                           {
+                               const RootedPlace own{.object = &object_, .offset = start};
+                               const auto leadsBack = [&](const Holder& holder)
+                               {
+                                   return !holder.inLibrary && holder.at.has_value() &&
+                                          *start <= *holder.at &&
+                                          *holder.at < *start + static_cast<std::int64_t>(bytes);
+                               };
+                               return start.has_value() &&
+                                      llvm::all_of(holders_,
+                                                   [&](const Holder& holder)
+                                                   {
+                                                       return leadsBack(holder) ||
+                                                              !mayOverlap(own, bytes, holder.place,
+                                                                          holder.bytes,
+                                                                          holder.inLibrary);
+                                                   });
+                           });
+            }
+
+            /// A copy of bytes holding the address, `at` bytes into the object when that is known,
+            /// leaves it anywhere in its destination.
+            void holdCopy(const llvm::Value& target, std::optional<std::uint64_t> bytes,
+                          Distance at, bool inLibrary)
+            {
+                grew_ = !std::exchange(inBytes_, true) || grew_;
+                const auto into = [this](const llvm::Function& function)
+                { return callsInto(function); };
+                const std::optional<std::vector<RootedPlace>> places =
+                    rootedPlaces(target, 0, into, layout_);
+                unknown_ = unknown_ || !places.has_value();
+                for (const RootedPlace& place : places.value_or(std::vector<RootedPlace>{}))
+                    keep(place, bytes, at, inLibrary);
+            }
+
+            /// Where the addresses `bytes` read at `place` may give back lead, for each holder the
+            /// read may overlap, but for the object itself without `own`: what is read is that
+            /// address, or no address at all.
+            [[nodiscard]] std::set<Distance> addressesAt(const RootedPlace& place,
+                                                         std::optional<std::uint64_t> bytes,
+                                                         Read how = Read::Pointer,
+                                                         bool own = true) const
+            {
+                std::set<Distance> addresses;
+                for (const Holder& holder : holders_)
+                {
+                    if ((!own && holder.place.object == &object_) ||
+                        (holder.inLibrary && how == Read::Bytes) ||
+
+                        !mayOverlap(place, bytes, holder.place, holder.bytes, holder.inLibrary))
+                        continue;
+                    addresses.insert(holder.at);
+                }
+                return addresses;
+            }
+
+            /// The same of `bytes` read through `pointer`. The object's own bytes are read through
+            /// a value followed here only, those of any other wherever `pointer` may lead.
+            [[nodiscard]] std::set<Distance> addressesRead(const llvm::Value& pointer,
+                                                           std::optional<std::uint64_t> bytes,
+                                                           Read how = Read::Bytes) const
+            {
+                std::set<Distance> addresses;
+                if (const auto known = followed_.find(&pointer);
+                    known != followed_.end() && !readsNumber(pointer, bytes, object_))
+                    for (const Distance at : known->second)
+                        addresses.merge(
+                            addressesAt({.object = &object_, .offset = at}, bytes, how));
+                addresses.merge(addressesReadBeside(pointer, bytes, how));
+                return addresses;
+            }
+
+            /// The same, through `value` when it leads to an object that holds the address and is
+            /// led to in turn or, for the C++ library, to a place such a pointer is kept at. No
+            /// address is read there in parts.
+            [[nodiscard]] std::set<Distance> addressesReadBeyond(const llvm::Value& value,
+                                                                 std::optional<std::uint64_t> bytes,
+                                                                 Read how) const
+            {
+                std::set<Distance> addresses;
+                if (bytes.has_value() && *bytes < pointerBytes())
+                    return addresses;
+                for (const auto& [holding, found] : beyond_)
+                {
+                    const llvm::Value* object = holding.first;
+                    if (found == nullptr)
+                        continue;
+                    if (const auto known = found->followed_.find(&value);
+                        known != found->followed_.end())
+                        for (const Distance at : known->second)
+                            addresses.merge(
+                                addressesAt({.object = object, .offset = at}, bytes, how));
+                    if (how == Read::Library && value.getType()->isPointerTy() &&
+                        !found->addressesRead(value, bytes, how).empty())
+                        addresses.merge(addressesAt({.object = object}, std::nullopt, how));
+                }
+                return addresses;
+            }
+
+            /// The same, but for what the object itself holds.
+            [[nodiscard]] std::set<Distance> addressesReadBeside(const llvm::Value& pointer,
+                                                                 std::optional<std::uint64_t> bytes,
+                                                                 Read how) const
+            {
+                std::set<Distance> addresses = addressesReadBeyond(pointer, bytes, how);
+                if (std::all_of(holders_.begin(), holders_.end(), [&](const Holder& holder)
+                                { return holder.place.object == &object_; }))
+                    return addresses;
+                const auto into = [this](const llvm::Function& function)
+                { return callsInto(function); };
+                // Each round asks about the same pointers.
+                const auto [known, first] = readAt_.try_emplace(&pointer);
+                if (first)
+                    known->second = rootedPlaces(pointer, 0, into, layout_);
+                const std::optional<std::vector<RootedPlace>>& places = known->second;
+                if (!places.has_value())
+                {
+                    for (const Holder& holder : holders_)
+                        if (holder.place.object != &object_ &&
+                            !(holder.inLibrary && how == Read::Bytes) &&
+                            (!bytes.has_value() || *bytes >= pointerBytes()))
+                            addresses.insert(holder.at);
+                    return addresses;
+                }
+                for (const RootedPlace& place : *places)
+                    if (place.object != &object_ &&
+                        (place.object != nullptr ? !readsNumber(pointer, bytes, *place.object)
+                                                 : keptByLibrary()))
+                        addresses.merge(addressesAt(place, bytes, how, /*own=*/false));
+                return addresses;
+            }
+
+            /// Whether a read of `bytes` at `read` may overlap `held` bytes at `holder`. A place
+            /// without an object lies past a pointer read from memory or returned by a call: into
+            /// this object only when that pointer may be its address, a value followed here, and
+            /// then at an offset the address was stored with; into another object only once
+            /// that object's address may come back.
+            /// What the C++ library keeps, in an object it is handed or where nothing names, is
+            /// read there only.
+            [[nodiscard]] bool mayOverlap(const RootedPlace& read,
+                                          std::optional<std::uint64_t> bytes,
+                                          const RootedPlace& holder,
+                                          std::optional<std::uint64_t> held,
+                                          bool inLibrary = false) const
+            {
+                const auto overlap =
+                    [](std::optional<std::int64_t> one, std::optional<std::uint64_t> oneBytes,
+                       std::optional<std::int64_t> other, std::optional<std::uint64_t> otherBytes)
+                {
+                    return !one.has_value() || !other.has_value() || !oneBytes.has_value() ||
+                           !otherBytes.has_value() ||
+                           (*one < *other + static_cast<std::int64_t>(*otherBytes) &&
+                            *other < *one + static_cast<std::int64_t>(*oneBytes));
+                };
+                if (read.object != nullptr && holder.object != nullptr)
+                    return read.object == holder.object &&
+                           overlap(read.offset, bytes, holder.offset, held);
+                if (read.object == nullptr && holder.object == nullptr)
+                    return true;
+                if (inLibrary)
+                    return false;
+                const RootedPlace& named = read.object != nullptr ? read : holder;
+                const RootedPlace& unnamed = read.object != nullptr ? holder : read;
+                if (named.object != &object_)
+                {
+                    if (!isKept(*named.object, /*inLibrary=*/false))
+                        return false;
+                    // One followed in turn is read only through a value that leads to it.
+                    const AddressHolders* found = read.object == nullptr && read.through != nullptr
+                                                      ? beyond(holder)
+                                                      : nullptr;
+                    if (found == nullptr)
+                        return true;
+                    const auto known = found->followed_.find(read.through);
+                    return known != found->followed_.end() &&
+                           !(bytes.has_value() && *bytes < pointerBytes()) &&
+                           llvm::any_of(known->second,
+                                        [&](Distance at)
+                                        {
+                                            return !at.has_value() || !read.offset.has_value() ||
+                                                   overlap(*at + *read.offset, bytes, holder.offset,
+                                                           held);
+                                        });
+                }
+                if (unnamed.through != nullptr && !followed_.contains(unnamed.through))
+                    return false;
+                // Past a pointer read back, at each distance an address was stored with, plus its
+                // own.
+                return std::any_of(holders_.begin(), holders_.end(),
+                                   [&](const Holder& stored)
+                                   {
+                                       return !stored.at.has_value() ||
+                                              !unnamed.offset.has_value() ||
+                                              overlap(*stored.at + *unnamed.offset,
+                                                      read.object != nullptr ? held : bytes,
+                                                      named.offset,
+                                                      read.object != nullptr ? bytes : held);
+                                   });
+            }
+
+            [[nodiscard]] std::uint64_t pointerBytes() const
+            {
+                return layout_.getPointerSize();
+            }
+
+            /// The size of the object, when its definition tells.
+            [[nodiscard]] std::optional<std::int64_t> sizeOfObject() const
+            {
+                if (const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(&object_);
+                    global != nullptr && global->hasInitializer())
+                    return static_cast<std::int64_t>(
+                        layout_.getTypeAllocSize(global->getValueType()).getFixedValue());
+                const auto* local = llvm::dyn_cast<llvm::AllocaInst>(&object_);
+                const auto size =
+                    local != nullptr ? local->getAllocationSize(layout_) : std::nullopt;
+                return size.has_value() && !size->isScalable()
+                           ? std::optional(static_cast<std::int64_t>(size->getFixedValue()))
+                           : std::nullopt;
+            }
+
+            // ponytail: bounded distances; past them a value may lead anywhere in the object.
+            static constexpr std::size_t kMaxDistances = 32;
+            const llvm::Value& object_;
+            const ConcurrencySymbolClassifier& classifier_;
+            const llvm::Module& module_;
+            const llvm::DataLayout& layout_;
+            const std::optional<BytesAsked> asked_;
+            FollowedObjects& others_;
+            LibraryLeads& leads_;
+            const std::optional<std::int64_t> size_ = sizeOfObject();
+            llvm::Type* const type_ = typeOfObject();
+            bool unknown_ = false;
+            /// Whether a value was followed or a holder found since the last round started.
+            bool grew_ = false;
+            /// Whether an array of numbers may hold the address: it was copied with other bytes, or
+            /// stored where no type tells of a pointer.
+            bool inBytes_ = false;
+            std::vector<Holder> holders_;
+            /// How far into the object the addresses the C++ library keeps lead.
+            std::set<Distance> library_;
+            std::unordered_map<const llvm::Value*, std::set<Distance>> followed_;
+            std::vector<const llvm::Instruction*> readsBack_;
+            /// Asked about in each round: where the pointers read through lead, and whether the
+            /// address of an object is kept.
+            mutable std::unordered_map<const llvm::Value*, std::optional<std::vector<RootedPlace>>>
+                readAt_;
+            mutable std::map<std::pair<const llvm::Value*, bool>, bool> kept_;
+            /// What following the objects that hold the address and are led to in turn finds.
+            mutable std::map<std::pair<const llvm::Value*, Distance>, const AddressHolders*>
+                beyond_;
+        };
+
+        /// What following the addresses of objects finds, kept while a question is answered.
+        class FollowedObjects
+        {
+          public:
+            explicit FollowedObjects(const ConcurrencySymbolClassifier& classifier)
+                : classifier_(classifier)
+            {
+            }
+
+            /// Where in `object`, of which the bytes `asked` matter, a pointer based on `root`,
+            /// which nothing names, may lead: at the distances given, none when it is no address of
+            /// the object, or anywhere when nothing is returned. The address of an object other
+            /// units name may come from them: only what the C++ library gives, or a function takes,
+            /// tells then, where `globals` holds no unit to keep that address.
+            [[nodiscard]] std::optional<std::set<std::int64_t>>
+            leads(const llvm::Value& object, const PointerRoot& root,
+                  std::optional<BytesAsked> asked, const GlobalAddressKeeping* globals)
+            {
+                const llvm::Value* value = root.object != nullptr ? root.object : root.given;
+                const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(&object);
+                const auto* call = llvm::dyn_cast_or_null<llvm::CallBase>(value);
+                // What is made anew is no object that was there.
+                if (root.readFrom == nullptr && isAllocation(value))
+                    return std::set<std::int64_t>{};
+                const bool fromKnownCode =
+                    root.readFrom == nullptr &&
+                    (llvm::isa_and_nonnull<llvm::Function>(value) ||
+                     (call != nullptr && callsStandardLibrary(*call, classifier_)));
+                if ((root.readFrom == nullptr && value == nullptr) ||
+                    (global != nullptr
+                         ? !global->hasLocalLinkage() &&
+                               (!fromKnownCode || keptElsewhere(*global, globals))
+                         : !llvm::isa<llvm::AllocaInst>(object) && !isAllocation(&object)))
+                    return std::nullopt;
+                const AddressHolders& followed = *of(object, asked);
+                return root.readFrom != nullptr
+                           ? followed.distancesAt(
+                                 RootedPlace{.object = root.readFrom, .offset = root.readFromAt})
+                           : followed.distancesOf(*value);
+            }
+
+            /// Whether the address of `object`, a global or what an instruction makes, may go where
+            /// code without a body here reads it back.
+            [[nodiscard]] bool lost(const llvm::Value& object, std::optional<BytesAsked> asked)
+            {
+                return of(object, asked)->unknown();
+            }
+
+            /// What following the address of `object`, a global or what an instruction makes,
+            /// finds. Null when another one, followed for this question, waits for it, or when too
+            /// many wait in turn.
+            [[nodiscard]] const AddressHolders* of(const llvm::Value& object,
+                                                   std::optional<BytesAsked> asked)
+            {
+                // ponytail: bounded nesting; past it the address of the outer object is lost.
+                constexpr unsigned kMaxNested = 8;
+                if (nested_ == kMaxNested)
+                    return nullptr;
+                const auto [known, first] = known_.try_emplace(std::pair(&object, asked));
+                if (first)
+                {
+                    const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(&object);
+                    const auto* parameter = llvm::dyn_cast<llvm::Argument>(&object);
+                    const llvm::Module& unit =
+                        global != nullptr      ? *global->getParent()
+                        : parameter != nullptr ? *parameter->getParent()->getParent()
+                                               : *llvm::cast<llvm::Instruction>(object).getModule();
+                    ++nested_;
+                    known->second = std::make_unique<AddressHolders>(
+                        object, classifier_, unit, asked, *this,
+                        leads_.has_value() ? *leads_ : leads_.emplace(unit, classifier_));
+                    --nested_;
+                }
+                return known->second.get();
+            }
+
+          private:
+            const ConcurrencySymbolClassifier& classifier_;
+            std::map<std::pair<const llvm::Value*, std::optional<BytesAsked>>,
+                     std::unique_ptr<AddressHolders>>
+                known_;
+            unsigned nested_ = 0;
+            std::optional<LibraryLeads> leads_;
+        };
+
+        bool AddressHolders::goesElsewhere(const llvm::Value& pointer) const
+        {
+            const AddressHolders* found = others_.of(pointer, std::nullopt);
+            return found == nullptr || found->unknown();
+        }
+
+        const AddressHolders* AddressHolders::beyond(const RootedPlace& place) const
+        {
+            const auto [known, first] =
+                beyond_.try_emplace(std::pair(place.object, place.offset), nullptr);
+            if (first && (llvm::isa<llvm::GlobalVariable, llvm::AllocaInst>(place.object) ||
+                          isAllocation(place.object)))
+            {
+                const AddressHolders* found = others_.of(
+                    *place.object, place.offset.has_value()
+                                       ? std::optional(bytesAskedAt(*place.offset, pointerBytes()))
+                                       : std::nullopt);
+                known->second = found != nullptr && !found->unknown() ? found : nullptr;
+            }
+            return known->second;
         }
 
         /// Answers `question` in the frame its bases belong to, adding to `verdict`. Two places
         /// in one object, or past one pointer read twice, are compared: the thread replaces the
         /// handle when what its entry writes past the pointer it is handed reaches the handle's
-        /// bytes, or when either place or the entry is unknown. Two objects are judged by
-        /// `aliasOf`.
+        /// bytes, or when either place or the entry is unknown. So are those past a pointer read
+        /// from a global, wherever in the object the addresses the unit stores there lead. Two
+        /// objects are judged by `aliasOf`.
         void answer(const HandleAliasQuestion& question, const llvm::DataLayout& layout,
                     ParameterFootprints& footprints, const GlobalAddressKeeping* globals,
-                    OwnHandleRewrite& verdict)
+                    FollowedObjects& followed, OwnHandleRewrite& verdict)
         {
             KeptAddresses kept(footprints.classifier(), globals);
+            const auto bytesOf = [&question](const PointerRoot& storage)
+            {
+                return storage.offset.has_value() && question.size.has_value()
+                           ? std::optional(bytesAskedAt(*storage.offset, *question.size))
+                           : std::nullopt;
+            };
             // Code without a body here writes any global another unit may name, any object whose
-            // address may come back, and anything a caller may pass that is such.
+            // address it may read back, and anything a caller may pass that is such.
             if (question.byUnknownCode)
             {
                 for (const PointerRoot& storage : rootsOf(
@@ -2056,9 +4652,9 @@ namespace ctrace::concurrency::internal::analysis
                     const auto* global = llvm::dyn_cast_or_null<llvm::GlobalVariable>(object);
                     const bool identified = global != nullptr ||
                                             llvm::isa_and_nonnull<llvm::AllocaInst>(object) ||
-                                            (object != nullptr && llvm::isNoAliasCall(object));
+                                            isAllocation(object);
                     if (!identified || (global != nullptr && !global->hasLocalLinkage()) ||
-                        kept.keeps(*object))
+                        (kept.keeps(*object) && followed.lost(*object, bytesOf(storage))))
                     {
                         verdict.always = true;
                         return;
@@ -2077,488 +4673,51 @@ namespace ctrace::concurrency::internal::analysis
                         ((storage.object == handed.object && storage.readAt == handed.readAt) ||
                          readSameValue(storage.object, handed.object, layout)))
                     {
-                        if (!storage.offset.has_value() || !handed.offset.has_value() ||
-                            !question.size.has_value())
-                        {
-                            verdict.always = true;
-                            return;
-                        }
-                        const ParameterFootprint::Range bytes{
-                            .begin = *storage.offset,
-                            .end = *storage.offset + static_cast<std::int64_t>(*question.size),
-                            .isAtomic = false};
-                        if (questionMayWrite(question, *handed.offset, bytes, footprints))
+                        if (reachesHandle(question, storage, handed, 0, footprints))
                         {
                             verdict.always = true;
                             return;
                         }
                         continue;
                     }
-                    switch (aliasOf(storage, handed, kept))
+                    const Alias alias = aliasOf(storage, handed, kept);
+                    if (alias == Alias::No)
+                        continue;
+                    // What a parameter designates, a call of the function names.
+                    if (alias == Alias::AskCallers ||
+                        (llvm::isa_and_nonnull<llvm::Argument>(storage.object) &&
+                         !storage.readAt.has_value()))
                     {
-                    case Alias::No:
-                        break;
-                    case Alias::Yes:
-                        verdict.always = true;
-                        return;
-                    case Alias::AskCallers:
                         verdict.ifCallersAlias.push_back(
                             HandleAliasQuestion{.handle = askedOf(storage),
                                                 .size = question.size,
                                                 .handed = askedOf(handed),
                                                 .entry = question.entry,
-                                                .written = question.written});
-                        break;
-                    }
-                }
-            }
-        }
-
-        /// The bytes the handle at `address` occupies, from the type the address is formed with:
-        /// a field's type, the first field's included, or the whole local when the address is the
-        /// local itself.
-        std::optional<std::uint64_t> handleSize(const llvm::Value& address,
-                                                const llvm::DataLayout& layout)
-        {
-            const llvm::Value* place = invariantValue(&address);
-            if (place == nullptr)
-                return std::nullopt;
-            place = stripCastsKeepingIndexing(place);
-            if (const auto* field = llvm::dyn_cast<llvm::GEPOperator>(place))
-                return layout.getTypeStoreSize(field->getResultElementType()).getFixedValue();
-            if (const auto* local = llvm::dyn_cast<llvm::AllocaInst>(place))
-            {
-                if (const std::optional<llvm::TypeSize> size = local->getAllocationSize(layout))
-                    return size->getFixedValue();
-            }
-            return std::nullopt;
-        }
-
-        /// Where the address of a local may be read back: the places it is stored at, through the
-        /// values derived from it and those read back from such a place, as rooted places, with
-        /// the offsets into the local of the addresses stored. A read gives the address back only
-        /// where it may overlap one of these places. The address goes where it is no longer
-        /// followed, and anything may give it back, once it reaches a function without a body
-        /// here or one another unit may call, goes back to a caller, is stored where no root
-        /// names, or is used other than to be accessed through, compared, copied into a local
-        /// or handed on to a call. A read of fewer bytes than a pointer gives no address back.
-        bool isLibraryFunction(const llvm::Function& function);
-        std::vector<const llvm::Function*> functionsCalledBack(const llvm::CallBase& call);
-
-        class AddressHolders
-        {
-          public:
-            AddressHolders(const llvm::AllocaInst& local,
-                           const ConcurrencySymbolClassifier& classifier,
-                           const llvm::DataLayout& layout)
-                : local_(local), classifier_(classifier), layout_(layout)
-            {
-                follow(local, 0);
-                spread();
-            }
-
-            /// Whether the address went where it is no longer followed.
-            [[nodiscard]] bool unknown() const
-            {
-                return unknown_;
-            }
-
-            /// The reads that give the address back from where it is stored.
-            [[nodiscard]] const std::vector<const llvm::Instruction*>& readsBack() const
-            {
-                return readsBack_;
-            }
-
-            /// Whether `bytes` read at `place` may give the local's address back.
-            [[nodiscard]] bool mayRead(const RootedPlace& place, std::uint64_t bytes) const
-            {
-                if (unknown_)
-                    return true;
-                return std::any_of(
-                    holders_.begin(), holders_.end(), [&](const Holder& holder)
-                    { return mayOverlap(place, bytes, holder.place, holder.bytes); });
-            }
-
-          private:
-            struct Holder
-            {
-                RootedPlace place;
-                std::optional<std::uint64_t> bytes;
-            };
-
-            [[nodiscard]] std::optional<std::vector<CallInto>>
-            callsInto(const llvm::Function& function) const
-            {
-                return callsIntoLocal(function, classifier_);
-            }
-
-            /// Follows the values derived from the address, `offset` bytes into the local when
-            /// known, through registers, locals written once and parameters.
-            void follow(const llvm::Value& start, std::optional<std::int64_t> offset)
-            {
-                std::vector<std::pair<const llvm::Value*, std::optional<std::int64_t>>> pending{
-                    {&start, offset}};
-                while (!pending.empty() && !unknown_)
-                {
-                    const auto [value, at] = pending.back();
-                    pending.pop_back();
-                    if (!followed_.insert(value).second)
+                                                .written = question.written,
+                                                .every = question.every,
+                                                .times = question.times,
+                                                .leadsOn = question.leadsOn,
+                                                .keptHere = alias == Alias::Yes});
                         continue;
-                    for (const llvm::Use& use : value->uses())
-                    {
-                        const llvm::User* user = use.getUser();
-                        if (const auto* step = llvm::dyn_cast<llvm::GEPOperator>(user))
-                        {
-                            llvm::APInt delta(layout_.getIndexTypeSizeInBits(step->getType()), 0);
-                            pending.emplace_back(
-                                user,
-                                at.has_value() && step->accumulateConstantOffset(layout_, delta)
-                                    ? std::optional(*at + delta.getSExtValue())
-                                    : std::nullopt);
-                        }
-                        else if (llvm::isa<llvm::BitCastOperator>(user))
-                            pending.emplace_back(user, at);
-                        else if (llvm::isa<llvm::PHINode, llvm::SelectInst>(user))
-                            pending.emplace_back(user, std::nullopt);
-                        else if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(user))
-                        {
-                            if (use.getOperandNo() == store->getPointerOperandIndex())
-                                continue;
-                            const auto* slot =
-                                llvm::dyn_cast<llvm::AllocaInst>(store->getPointerOperand());
-                            if (slot != nullptr && localWrittenOnlyBy(*store) == slot)
-                            {
-                                for (const llvm::User* reader : slot->users())
-                                    if (llvm::isa<llvm::LoadInst>(reader))
-                                        pending.emplace_back(reader, at);
-                                continue;
-                            }
-                            hold(*store->getPointerOperand(), layout_.getPointerSize(), at);
-                        }
-                        else if (const auto* update = llvm::dyn_cast<llvm::AtomicRMWInst>(user))
-                        {
-                            if (use.getOperandNo() != update->getPointerOperandIndex())
-                                hold(*update->getPointerOperand(), layout_.getPointerSize(), at);
-                        }
-                        else if (const auto* exchange =
-                                     llvm::dyn_cast<llvm::AtomicCmpXchgInst>(user))
-                        {
-                            // Stored as the new value; compared, it comes back as the old one.
-                            constexpr unsigned kNewValueOperand = 2;
-                            if (use.getOperandNo() == kNewValueOperand)
-                                hold(*exchange->getPointerOperand(), layout_.getPointerSize(), at);
-                            else if (use.getOperandNo() != exchange->getPointerOperandIndex())
-                                unknown_ = true;
-                        }
-                        else if (const auto* call = llvm::dyn_cast<llvm::CallBase>(user))
-                            handOn(*call, use, at, pending);
-                        else if (!llvm::isa<llvm::LoadInst, llvm::ICmpInst>(user))
-                            unknown_ = true;
                     }
-                }
-            }
-
-            /// A call handed the address: a function this unit defines and no other replaces
-            /// has its parameter followed; a creation fills the handle there or reads its
-            /// attributes, or hands its entry's parameter; a copy or a fill of bytes moves the
-            /// local's bytes, not its address. Anything else may keep it.
-            void
-            handOn(const llvm::CallBase& call, const llvm::Use& use, std::optional<std::int64_t> at,
-                   std::vector<std::pair<const llvm::Value*, std::optional<std::int64_t>>>& pending)
-            {
-                if (const auto* intrinsic = llvm::dyn_cast<llvm::IntrinsicInst>(&call))
-                {
-                    if (!llvm::isa<llvm::DbgInfoIntrinsic>(intrinsic) &&
-                        !llvm::isa<llvm::MemIntrinsic>(intrinsic) &&
-                        !intrinsic->isLifetimeStartOrEnd())
-                        unknown_ = true;
-                    return;
-                }
-                if (!call.isArgOperand(&use))
-                {
-                    unknown_ = true;
-                    return;
-                }
-                constexpr unsigned kThreadArgumentOperand = 3;
-                const unsigned operand = call.getArgOperandNo(&use);
-                const CallKind kind = classifier_.classify(call);
-                if ((kind == CallKind::PThreadCreate && operand == 0) ||
-                    isThreadAttributes(kind, operand))
-                    return;
-                const llvm::Function* runs = nullptr;
-                unsigned parameter = operand;
-                if (kind == CallKind::PThreadCreate && operand == kThreadArgumentOperand)
-                {
-                    runs = entryNamedBy(call);
-                    parameter = 0;
-                }
-                else if (kind == CallKind::Unknown)
-                    runs = classifier_.directCallee(call);
-                if (runs == nullptr || runs->isDeclaration() || runs->isInterposable() ||
-                    runs->isVarArg() || parameter >= runs->arg_size())
-                {
-                    unknown_ = true;
-                    return;
-                }
-                pending.emplace_back(runs->getArg(parameter), at);
-            }
-
-            /// Records that the address, `at` bytes into the local, is stored `bytes` bytes at
-            /// `target`.
-            void hold(const llvm::Value& target, std::uint64_t bytes,
-                      std::optional<std::int64_t> at)
-            {
-                const auto into = [this](const llvm::Function& function)
-                { return callsInto(function); };
-                const std::optional<std::vector<RootedPlace>> places =
-                    rootedPlaces(target, 0, into, layout_);
-                if (!places.has_value())
-                {
-                    unknown_ = true;
-                    return;
-                }
-                for (const RootedPlace& place : *places)
-                    keep(place, bytes);
-                if (at.has_value())
-                    offsets_.insert(*at);
-                else
-                    anyOffset_ = true;
-            }
-
-            /// Records a holder. Code this unit does not hold may read it back, at any time, from a
-            /// global another unit names, from a place past a pointer nothing names, or from an
-            /// object other than the local whose address may come back: the address is lost.
-            void keep(const RootedPlace& place, std::optional<std::uint64_t> bytes)
-            {
-                const auto* global = llvm::dyn_cast_or_null<llvm::GlobalVariable>(place.object);
-                if (place.object == nullptr || (global != nullptr && !global->hasLocalLinkage()) ||
-                    (place.object != &local_ && KeptAddresses(classifier_).keeps(*place.object)))
-                    unknown_ = true;
-                holders_.push_back(Holder{.place = place, .bytes = bytes});
-            }
-
-            /// Until nothing new holds the address: every read that may overlap a holder gives the
-            /// address back, and every copy of bytes from one fills its destination with it.
-            void spread()
-            {
-                // ponytail: bounded rounds; past them the address may be anywhere.
-                constexpr unsigned kMaxRounds = 8;
-                const llvm::Module& module = *local_.getModule();
-                std::set<const llvm::Instruction*> copied;
-                for (unsigned round = 0; !unknown_; ++round)
-                {
-                    if (round == kMaxRounds)
+                    const auto distances =
+                        storage.object != nullptr &&
+                                (handed.readFrom != nullptr || !question.leadsOn)
+                            ? followed.leads(*storage.object, handed, bytesOf(storage), globals)
+                            : std::nullopt;
+                    if (!distances.has_value() ||
+                        std::any_of(distances->begin(), distances->end(),
+                                    [&](std::int64_t distance)
+                                    {
+                                        return reachesHandle(question, storage, handed, distance,
+                                                             footprints);
+                                    }))
                     {
-                        unknown_ = true;
+                        verdict.always = true;
                         return;
                     }
-                    const std::size_t holders = holders_.size();
-                    const std::size_t followed = followed_.size();
-                    for (const llvm::Function& function : module)
-                        for (const llvm::Instruction& instruction : llvm::instructions(function))
-                        {
-                            if (unknown_)
-                                return;
-                            const llvm::Value* place = nullptr;
-                            std::optional<std::uint64_t> bytes;
-                            if (const auto* read = llvm::dyn_cast<llvm::LoadInst>(&instruction))
-                            {
-                                place = read->getPointerOperand();
-                                bytes = layout_.getTypeStoreSize(read->getType()).getFixedValue();
-                            }
-                            else if (const auto* update =
-                                         llvm::dyn_cast<llvm::AtomicRMWInst>(&instruction))
-                            {
-                                place = update->getPointerOperand();
-                                bytes = layout_.getTypeStoreSize(update->getType()).getFixedValue();
-                            }
-                            else if (const auto* exchange =
-                                         llvm::dyn_cast<llvm::AtomicCmpXchgInst>(&instruction))
-                            {
-                                // The old value it returns comes as a pair, not followed.
-                                if (readsHolder(*exchange->getPointerOperand(), std::nullopt))
-                                    unknown_ = true;
-                                continue;
-                            }
-                            else if (const auto* call =
-                                         llvm::dyn_cast<llvm::CallBase>(&instruction);
-                                     call != nullptr && !llvm::isa<llvm::IntrinsicInst>(call))
-                            {
-                                if (runsCodeHoldersMayReach(*call))
-                                    unknown_ = true;
-                                continue;
-                            }
-                            else if (const auto* copy =
-                                         llvm::dyn_cast<llvm::MemTransferInst>(&instruction);
-                                     copy != nullptr && !copied.contains(copy))
-                            {
-                                const auto* length =
-                                    llvm::dyn_cast<llvm::ConstantInt>(copy->getLength());
-                                const std::optional<std::uint64_t> moved =
-                                    length != nullptr ? std::optional(length->getZExtValue())
-                                                      : std::nullopt;
-                                if (readsHolder(*copy->getRawSource(), moved))
-                                {
-                                    copied.insert(copy);
-                                    holdCopy(*copy->getRawDest(), moved);
-                                }
-                                continue;
-                            }
-                            if (place == nullptr || followed_.contains(&instruction) ||
-                                *bytes < layout_.getPointerSize())
-                                continue;
-                            if (readsHolder(*place, bytes))
-                            {
-                                readsBack_.push_back(&instruction);
-                                follow(instruction, std::nullopt);
-                            }
-                        }
-                    if (holders_.size() == holders && followed_.size() == followed)
-                        return;
                 }
             }
-
-            /// Whether `call` runs code without a body here that may copy the address on: one
-            /// handed a pointer that may reach a holder, or, not a library's, one that may name a
-            /// holder another unit can reach; so may code without a body here that a library
-            /// function, or a call the analyses understand, runs back. The code this unit holds is
-            /// read instead.
-            [[nodiscard]] bool runsCodeHoldersMayReach(const llvm::CallBase& call)
-            {
-                const llvm::Function* callee = classifier_.directCallee(call);
-                bool backHere = true;
-                for (const llvm::Function* runs : functionsCalledBack(call))
-                    backHere = backHere && runs != nullptr && !runs->isDeclaration() &&
-                               !runs->isInterposable();
-                if ((callee != nullptr && !callee->isDeclaration() && !callee->isInterposable()) ||
-                    (classifier_.classify(call) != CallKind::Unknown && backHere) ||
-                    holders_.empty())
-                    return false;
-                for (const llvm::Use& argument : call.args())
-                    if (argument->getType()->isPointerTy() &&
-                        readsHolder(*argument.get(), std::nullopt))
-                        return true;
-                if (callee != nullptr && !callee->isInterposable() && isLibraryFunction(*callee) &&
-                    backHere)
-                    return false;
-                KeptAddresses kept(classifier_);
-                return std::any_of(holders_.begin(), holders_.end(),
-                                   [&](const Holder& holder)
-                                   {
-                                       const auto* global =
-                                           llvm::dyn_cast_or_null<llvm::GlobalVariable>(
-                                               holder.place.object);
-                                       return holder.place.object == nullptr ||
-                                              (global != nullptr && !global->hasLocalLinkage()) ||
-                                              kept.keeps(*holder.place.object);
-                                   });
-            }
-
-            /// A copy of bytes holding the address leaves it anywhere in its destination.
-            void holdCopy(const llvm::Value& target, std::optional<std::uint64_t> bytes)
-            {
-                const auto into = [this](const llvm::Function& function)
-                { return callsInto(function); };
-                const std::optional<std::vector<RootedPlace>> places =
-                    rootedPlaces(target, 0, into, layout_);
-                if (!places.has_value())
-                {
-                    unknown_ = true;
-                    return;
-                }
-                for (const RootedPlace& place : *places)
-                    keep(place, bytes);
-                anyOffset_ = true;
-            }
-
-            [[nodiscard]] bool readsHolder(const llvm::Value& place,
-                                           std::optional<std::uint64_t> bytes)
-            {
-                if (holders_.empty())
-                    return false;
-                const auto into = [this](const llvm::Function& function)
-                { return callsInto(function); };
-                const std::optional<std::vector<RootedPlace>> places =
-                    rootedPlaces(place, 0, into, layout_);
-                if (!places.has_value())
-                    return true;
-                for (const RootedPlace& read : *places)
-                    for (const Holder& holder : holders_)
-                        if (mayOverlap(read, bytes, holder.place, holder.bytes))
-                            return true;
-                return false;
-            }
-
-            /// Whether a read of `bytes` at `read` may overlap `held` bytes at `holder`. A place
-            /// without an object lies past a pointer read from memory or returned by a call: into
-            /// the local only when that pointer may be its address, a value followed here, and
-            /// then at an offset the address was stored with; into another object only once
-            /// that object's address may come back.
-            [[nodiscard]] bool mayOverlap(const RootedPlace& read,
-                                          std::optional<std::uint64_t> bytes,
-                                          const RootedPlace& holder,
-                                          std::optional<std::uint64_t> held) const
-            {
-                const auto overlap =
-                    [](std::optional<std::int64_t> one, std::optional<std::uint64_t> oneBytes,
-                       std::optional<std::int64_t> other, std::optional<std::uint64_t> otherBytes)
-                {
-                    return !one.has_value() || !other.has_value() || !oneBytes.has_value() ||
-                           !otherBytes.has_value() ||
-                           (*one < *other + static_cast<std::int64_t>(*otherBytes) &&
-                            *other < *one + static_cast<std::int64_t>(*oneBytes));
-                };
-                // Where in the local a place past a pointer read back may lie: at each offset
-                // the address was stored with, plus its own.
-                const auto intoLocal = [&](const RootedPlace& unnamed, const RootedPlace& named,
-                                           std::optional<std::uint64_t> unnamedBytes,
-                                           std::optional<std::uint64_t> namedBytes)
-                {
-                    if (anyOffset_ || !unnamed.offset.has_value())
-                        return true;
-                    return std::any_of(offsets_.begin(), offsets_.end(),
-                                       [&](std::int64_t stored)
-                                       {
-                                           return overlap(stored + *unnamed.offset, unnamedBytes,
-                                                          named.offset, namedBytes);
-                                       });
-                };
-                if (read.object != nullptr && holder.object != nullptr)
-                    return read.object == holder.object &&
-                           overlap(read.offset, bytes, holder.offset, held);
-                if (read.object == nullptr && holder.object == nullptr)
-                    return true;
-                const RootedPlace& named = read.object != nullptr ? read : holder;
-                const RootedPlace& unnamed = read.object != nullptr ? holder : read;
-                if (named.object == &local_)
-                    return (unnamed.through == nullptr || followed_.contains(unnamed.through)) &&
-                           intoLocal(unnamed, named, read.object != nullptr ? held : bytes,
-                                     read.object != nullptr ? bytes : held);
-                return KeptAddresses(classifier_).keeps(*named.object);
-            }
-
-            const llvm::AllocaInst& local_;
-            const ConcurrencySymbolClassifier& classifier_;
-            const llvm::DataLayout& layout_;
-            bool unknown_ = false;
-            std::vector<Holder> holders_;
-            std::set<std::int64_t> offsets_;
-            bool anyOffset_ = false;
-            llvm::SmallPtrSet<const llvm::Value*, 32> followed_;
-            std::vector<const llvm::Instruction*> readsBack_;
-        };
-
-        /// Whether a pointer read `at` bytes into `global` may be the address of `object`: for a
-        /// local, only where the unit may store that address; anything else is not told apart.
-        bool addressMayBeReadAt(const llvm::Value& object, const llvm::GlobalVariable& global,
-                                std::int64_t at, const ConcurrencySymbolClassifier& classifier)
-        {
-            const auto* local = llvm::dyn_cast<llvm::AllocaInst>(&object);
-            if (local == nullptr)
-                return true;
-            const llvm::DataLayout& layout = local->getModule()->getDataLayout();
-            return AddressHolders(*local, classifier, layout)
-                .mayRead(RootedPlace{.object = &global, .offset = at}, layout.getPointerSize());
         }
 
         /// Whether the code the thread `creation` starts on `entry` writes, itself and through the
@@ -2730,8 +4889,10 @@ namespace ctrace::concurrency::internal::analysis
         /// Two cases keep the refusal any such call met before effects were read: the local
         /// handed to a thread a creation starts, which may change the handle unseen, and a join
         /// made by a function not proven to wait for the thread it is handed unchanged. Neither
-        /// applies to a direct join of a local no call but its creations is handed: that thread may
-        /// replace its handle unseen, and what follows the join is then missed (#210).
+        /// applies to a direct join of a local no call but its creations is handed: another thread
+        /// handed it, or `writer`'s own where its code does not place the write, may replace the
+        /// handle unseen, and what follows the join is then missed (#210). `writer`'s own thread
+        /// writing its handle at a place its code gives is refused whatever joins it.
         ///
         /// `through`, when given, receives what the join is proven to do to the storage where that
         /// proof was needed, and is left as it was otherwise. It means nothing when the storage is
@@ -2744,7 +4905,8 @@ namespace ctrace::concurrency::internal::analysis
                                    JoinProof* through = nullptr)
         {
             const llvm::Value* base = llvm::getUnderlyingObject(writer.getArgOperand(0));
-            if (!llvm::isa<llvm::AllocaInst>(base))
+            if (!llvm::isa<llvm::AllocaInst>(base) ||
+                threadWritesOwnHandle(writer, classifier, members.footprints))
                 return false;
             // The array's address may be kept in locals only loaded from (a range-for's cursor,
             // an aggregate initializer's cleanup cursor). A pointer read back from one is followed
@@ -2763,8 +4925,16 @@ namespace ctrace::concurrency::internal::analysis
             // Whether `call` may give the local's address back: a function without a body here
             // may; one this unit defines may when a return gives anything but a pointer read
             // where, as this call hands it its parameters, the address cannot have been stored.
-            std::optional<AddressHolders> holders;
+            FollowedObjects followed(classifier);
             const llvm::DataLayout& layout = writer.getModule()->getDataLayout();
+            // The handle lies in the local at a place the creation proves.
+            const auto handlePlace = constantOffsetFrom(*writer.getArgOperand(0), 0, layout);
+            const std::optional<std::uint64_t> handleBytes =
+                handleSize(*writer.getArgOperand(0), layout);
+            const std::optional<BytesAsked> asked =
+                handlePlace.has_value() && handlePlace->first == base && handleBytes.has_value()
+                    ? std::optional(bytesAskedAt(handlePlace->second, *handleBytes))
+                    : std::nullopt;
             const auto mayReturnAddress = [&](const llvm::CallBase& call)
             {
                 if (!addressKept())
@@ -2772,8 +4942,7 @@ namespace ctrace::concurrency::internal::analysis
                 const llvm::Function* callee = classifier.directCallee(call);
                 if (callee == nullptr || callee->isDeclaration() || callee->isInterposable())
                     return true;
-                if (!holders.has_value())
-                    holders.emplace(*llvm::cast<llvm::AllocaInst>(base), classifier, layout);
+                const AddressHolders& holders = *followed.of(*base, asked);
                 const auto into =
                     [&](const llvm::Function& function) -> std::optional<std::vector<CallInto>>
                 {
@@ -2802,7 +4971,7 @@ namespace ctrace::concurrency::internal::analysis
                     const std::uint64_t bytes =
                         layout.getTypeStoreSize(read->getType()).getFixedValue();
                     if (std::any_of(places->begin(), places->end(), [&](const RootedPlace& place)
-                                    { return holders->mayRead(place, bytes); }))
+                                    { return holders.mayRead(place, bytes); }))
                         return true;
                 }
                 return false;
@@ -2816,11 +4985,10 @@ namespace ctrace::concurrency::internal::analysis
             {
                 if (readBackPastJoin.has_value())
                     return *readBackPastJoin;
-                if (!holders.has_value())
-                    holders.emplace(*llvm::cast<llvm::AllocaInst>(base), classifier, layout);
+                const AddressHolders& holders = *followed.of(*base, asked);
                 readBackPastJoin =
-                    !holders->unknown() &&
-                    std::all_of(holders->readsBack().begin(), holders->readsBack().end(),
+                    !holders.unknown() && !holders.keptByLibrary() &&
+                    std::all_of(holders.readsBack().begin(), holders.readsBack().end(),
                                 [&](const llvm::Instruction* read)
                                 {
                                     if (read->getFunction() == writer.getFunction())
@@ -2831,11 +4999,7 @@ namespace ctrace::concurrency::internal::analysis
                                 });
                 return *readBackPastJoin;
             };
-            // Whether a store into the local writes bytes the handle does not lie in, the handle
-            // lying at a place the creation proves.
-            const auto handlePlace = constantOffsetFrom(*writer.getArgOperand(0), 0, layout);
-            const std::optional<std::uint64_t> handleBytes =
-                handleSize(*writer.getArgOperand(0), layout);
+            // Whether a store into the local writes bytes the handle does not lie in.
             const auto missesHandle = [&](const llvm::StoreInst& store)
             {
                 const auto place = constantOffsetFrom(*store.getPointerOperand(), 0, layout);
@@ -2961,7 +5125,7 @@ namespace ctrace::concurrency::internal::analysis
             // storage. One handed the handle's value cannot change it. A change the join makes past
             // its own joins follows every one of them, the join of the handle proven among them.
             // A direct join with no other call judged skips this check, `handedToThread` included:
-            // a thread handed the local that replaces its handle is not refused there (#210).
+            // a thread handed the local that may replace the handle is not refused there (#210).
             const CallKind joinKind = classifier.classify(*join.call);
             const bool callHandedStorage = joinKind != CallKind::PThreadJoin &&
                                            joinKind != CallKind::StdThreadJoin &&
@@ -6243,11 +8407,20 @@ namespace ctrace::concurrency::internal::analysis
             return based;
         }
 
-        /// A place a thread writes, and how many bytes from there when that is all it writes.
+        /// Where a thread writes, `offset` bytes past `place`, and how many bytes from there when
+        /// that is all it writes, `times` times in all, `every` bytes apart.
         struct PlaceWritten
         {
             const llvm::Value* place = nullptr;
+            std::int64_t offset = 0;
             std::optional<std::uint64_t> bytes;
+            std::uint64_t every = 0;
+            std::uint64_t times = 1;
+            /// Nothing names the pointer written past. When `place` is a function, code this unit
+            /// does not walk hands it that pointer, or is that function; when it is a call of the
+            /// C++ library, a view or an iterator it is handed leads there: it leads into an object
+            /// whose address goes there.
+            bool handedUnseen = false;
         };
 
         /// What a thread writes by other ways than the pointers its creation hands it: the
@@ -6259,15 +8432,12 @@ namespace ctrace::concurrency::internal::analysis
             bool runsUnknownCode = false;
         };
 
-        /// Whether `function`, which this unit does not define, belongs to the C or POSIX library,
-        /// the C++ standard library or the runtime: such a function names no global of the
-        /// program, and writes only through the pointers it is handed and its own state. Any other
-        /// function without a body here may be another unit of the program.
-        /// The name `function` bears in the C library, and the same without the underscore
-        /// Mach-O prefixes every C symbol with, which the asm labels some headers give keep.
+        /// The name `function` bears in the C library, without the variant Darwin tells after a
+        /// dollar, and the same without the underscore Mach-O prefixes every C symbol with, which
+        /// the asm labels some headers give keep.
         std::pair<llvm::StringRef, llvm::StringRef> libraryNames(const llvm::Function& function)
         {
-            llvm::StringRef name = function.getName();
+            llvm::StringRef name = function.getName().split('$').first;
             name.consume_front("\x01");
             const llvm::Triple triple(function.getParent()->getTargetTriple());
             const llvm::StringRef bare =
@@ -6287,57 +8457,123 @@ namespace ctrace::concurrency::internal::analysis
             return std::nullopt;
         }
 
+        /// Whether `function`, which this unit does not define, belongs to the C or POSIX library,
+        /// the C++ standard library or the runtime: such a function names no global of the
+        /// program, and writes only through the pointers it is handed and its own state. Any other
+        /// function without a body here may be another unit of the program.
         bool isLibraryFunction(const llvm::Function& function)
         {
             const auto [name, bare] = libraryNames(function);
+            // A program may start the names of its own functions with pthread_ too: past it, what
+            // follows tells.
             static constexpr std::string_view kRuntimePrefixes[] = {
-                "pthread_", "sched_", "sem_", "__cxa_", "__gxx_",      "_Unwind_",
-                "_ZNSt",    "_ZNKSt", "_ZSt", "_ZNVSt", "__stack_chk_"};
-            for (const std::string_view prefix : kRuntimePrefixes)
-                if (bare.starts_with(prefix) || name.starts_with(prefix))
+                "pthread_attr_", "pthread_barrier", "pthread_cond",  "pthread_key_",
+                "pthread_mutex", "pthread_rwlock",  "pthread_spin_", "__cxa_",
+                "__gxx_",        "_Unwind_",        "_ZNSt",         "_ZNKSt",
+                "_ZSt",          "_ZNVSt",          "__stack_chk_",  "__once_proxy",
+                "__pthread_"};
+            static constexpr std::string_view kOnThreads[] = {
+                "pthread_atfork",         "pthread_cancel",         "pthread_create",
+                "pthread_detach",         "pthread_equal",          "pthread_exit",
+                "pthread_getconcurrency", "pthread_getcpuclockid",  "pthread_getschedparam",
+                "pthread_getspecific",    "pthread_join",           "pthread_kill",
+                "pthread_once",           "pthread_self",           "pthread_setcancelstate",
+                "pthread_setcanceltype",  "pthread_setconcurrency", "pthread_setschedparam",
+                "pthread_setschedprio",   "pthread_setspecific",    "pthread_sigmask",
+                "pthread_testcancel",     "pthread_yield"};
+            // ponytail: what C, POSIX, Linux and Darwin add to what LLVM knows, but for what runs
+            // code of the program where no operand shows it, as raise and sigaction do, and for
+            // the plain words a program may well name its own functions with, as wait and link. One
+            // missing here is taken for another unit's.
+            static constexpr llvm::StringLiteral kOtherNames =
+                "__atomic_compare_exchange __atomic_exchange __atomic_is_lock_free "
+                "__ctype_b_loc __ctype_get_mb_cur_max __ctype_tolower_loc __ctype_toupper_loc "
+                "__darwin_check_fd_set_overflow __divdc3 __divsc3 __divtc3 __divxc3 "
+                "__fdelt_chk __fpclassify __fpclassifyd __fpclassifyf __fpclassifyl __isctype "
+                "__isoc23_fscanf __isoc23_scanf __isoc23_strtoimax __isoc23_strtol "
+                "__isoc23_strtoll __isoc23_strtoul __isoc23_strtoull __isoc23_strtoumax "
+                "__libc_current_sigrtmax __libc_current_sigrtmin __maskrune __muldc3 __mulsc3 "
+                "__multc3 __mulxc3 __srget __swbuf __tolower __toupper __wcwidth "
+                "__xpg_basename __xpg_strerror_r a64l accept4 arc4random_buf "
+                "arc4random_uniform asctime asctime_r asprintf basename bsearch btowc c16rtomb "
+                "c32rtomb cacos cacosf cacosh cacoshf cacoshl cacosl carg cargf cargl casin "
+                "casinf casinh casinhf casinhl casinl catan catanf catanh catanhf catanhl "
+                "catanl ccos ccosf ccosh ccoshf ccoshl ccosl cexp cexpf cexpl chdir cimag "
+                "cimagf cimagl clock_getres clock_settime confstr conj conjf conjl cpow cpowf "
+                "cpowl cproj cprojf cprojl creal crealf creall creat csin csinf csinh csinhf "
+                "csinhl csinl csqrt csqrtf csqrtl ctan ctanf ctanh ctanhf ctanhl ctanl ctime "
+                "ctime_r difftime dirname div dlerror dlsym dprintf drand48 dup dup2 dup3 "
+                "duplocale epoll_create epoll_create1 epoll_pwait erand48 erfc erfcf erfcl "
+                "eventfd eventfd_read eventfd_write faccessat fchdir fchmod fchmodat fchown "
+                "fchownat fdatasync feclearexcept fegetenv fegetexceptflag fegetround "
+                "feholdexcept feraiseexcept fesetenv fesetexceptflag fesetround fetestexcept "
+                "feupdateenv fgetwc fgetws flock fma fmaf fmal fmemopen fpathconf fputwc "
+                "fputws freelocale freopen ftruncate futimens fwide fwprintf fwscanf "
+                "gai_strerror get_nprocs getdelim getegid getentropy geteuid getgid getgroups "
+                "getlogin getnameinfo getopt getopt_long getopt_long_only getpeername getpgid "
+                "getpgrp getppid getpriority getrlimit getrusage getsid getsockname getsockopt "
+                "getsubopt getuid getwc getwchar if_nametoindex imaxabs imaxdiv inet_addr "
+                "inet_aton inet_ntoa inotify_add_watch inotify_init inotify_init1 "
+                "inotify_rm_watch ioctl isalnum isalpha isatty isblank iscntrl isgraph islower "
+                "isprint ispunct isspace isupper iswalnum iswalpha iswblank iswcntrl iswctype "
+                "iswdigit iswgraph iswlower iswprint iswpunct iswspace iswupper iswxdigit "
+                "isxdigit jrand48 kqueue l64a lcong48 ldiv lgamma lgammaf lgammal linkat lldiv "
+                "llrint llrintf llrintl llround llroundf llroundl localeconv lockf lrand48 "
+                "lrint lrintf lrintl lround lroundf lroundl mach_absolute_time "
+                "mach_timebase_info madvise mblen mbrlen mbrtoc16 mbrtoc32 mbrtowc mbsinit "
+                "mbsnrtowcs mbsrtowcs mbstowcs mbtowc mkdirat mkdtemp mkfifo mkstemp mkstemps "
+                "mktemp mlock mprotect mrand48 msync munlock newlocale nextafter nextafterf "
+                "nextafterl nexttoward nexttowardf nexttowardl nl_langinfo nrand48 "
+                "open_memstream open_wmemstream openat pathconf pipe2 posix_madvise ppoll "
+                "prctl preadv pselect putenv putwc putwchar pwritev readlinkat readv recvmsg "
+                "renameat seed48 sendfile sendmsg setegid setenv seteuid setgid setlocale "
+                "setpgid setpriority setregid setreuid setrlimit setsid setuid shm_open "
+                "shm_unlink sigaddset sigdelset sigemptyset sigfillset sigismember signalfd "
+                "sigpending sigprocmask sigtimedwait sigwait sigwaitinfo socketpair srand48 "
+                "strptime strsignal strtoimax strtoumax swprintf swscanf symlink symlinkat "
+                "syscall sysctl sysctlbyname sysinfo tcgetpgrp tcsetpgrp tempnam timegm "
+                "timelocal timerfd_create timerfd_gettime timerfd_settime timespec_get tmpnam "
+                "towctrans towlower towupper ttyname ttyname_r tzset umask ungetwc unlinkat "
+                "uselocale utimensat vasprintf vdprintf vfwprintf vfwscanf vswprintf vswscanf "
+                "vwprintf vwscanf wait3 wait4 waitid waitpid wcpcpy wcpncpy wcrtomb wcscasecmp "
+                "wcscat wcschr wcscmp wcscoll wcscpy wcscspn wcsdup wcsftime wcsncasecmp "
+                "wcsncat wcsncmp wcsncpy wcsnlen wcsnrtombs wcspbrk wcsrchr wcsrtombs wcsspn "
+                "wcsstr wcstod wcstof wcstoimax wcstok wcstol wcstold wcstoll wcstombs wcstoul "
+                "wcstoull wcstoumax wcswidth wcsxfrm wctob wctomb wctrans wctype wcwidth "
+                "wmemchr wmemcmp wmemcpy wmemmove wmemset wprintf writev wscanf";
+            static const std::unordered_set<std::string_view> kOthers = []
+            {
+                std::unordered_set<std::string_view> names;
+                for (const llvm::StringRef each : llvm::split(kOtherNames, ' '))
+                    names.insert(each);
+                return names;
+            }();
+            for (const llvm::StringRef each : {name, bare})
+                if (llvm::is_contained(kOnThreads, std::string_view(each)) ||
+                    kOthers.contains(std::string_view(each)) ||
+                    (each.starts_with("pthread_") && each.ends_with("_np")) ||
+                    llvm::any_of(kRuntimePrefixes,
+                                 [&](std::string_view prefix) { return each.starts_with(prefix); }))
                     return true;
+            if (ConcurrencySymbolClassifier::isListedLibraryFunction(function) ||
+                ConcurrencySymbolClassifier::isStandardLibrary(function))
+                return true;
             return libraryFunctionOf(function).has_value();
         }
 
-        /// Whether `function`, which this unit does not define, is the C library's fill or copy
-        /// of bytes, checked or not: it writes where its first parameter points while it runs,
-        /// and keeps none of the pointers it is handed.
-        bool fillsBytesOnly(const llvm::Function& function)
+        /// Whether `function`, one of the C library, reads texts where it is handed pointers.
+        bool worksOnText(const llvm::Function& function)
         {
-            switch (libraryFunctionOf(function).value_or(llvm::LibFunc::NumLibFuncs))
-            {
-            case llvm::LibFunc_memset:
-            case llvm::LibFunc_memcpy:
-            case llvm::LibFunc_memmove:
-            case llvm::LibFunc_memset_chk:
-            case llvm::LibFunc_memcpy_chk:
-            case llvm::LibFunc_memmove_chk:
-                return true;
-            default:
-                return false;
-            }
+            const llvm::StringRef name = libraryNames(function).second;
+            return name.contains("str") || name.contains("print") || name.contains("puts");
         }
 
-        /// The program's code a call may run back on the calling thread, where the analyses do
-        /// not walk the callee: each function the call is handed by name, as the comparator qsort
-        /// calls or the routine pthread_once does, and unknown code (null) for each parameter
-        /// through which a library function calls back what it is handed, when the argument there
-        /// names no function, as a pointer read from memory.
-        std::vector<const llvm::Function*> functionsCalledBack(const llvm::CallBase& call)
+        /// The operands through which `function`, one of the C library, takes functions it calls.
+        const std::vector<unsigned>& operandsCalledBack(const llvm::Function& function)
         {
-            std::vector<const llvm::Function*> back;
-            for (const llvm::Use& argument : call.args())
-            {
-                const auto* handed = llvm::dyn_cast<llvm::Function>(argument->stripPointerCasts());
-                if (handed != nullptr && !handed->isIntrinsic())
-                    back.push_back(handed);
-            }
-            const llvm::Function* callee = call.getCalledFunction();
-            if (callee == nullptr)
-                return back;
-            llvm::StringRef name = callee->getName();
+            llvm::StringRef name = function.getName();
             name.consume_front("\x01");
-            if (llvm::Triple(callee->getParent()->getTargetTriple()).isOSBinFormatMachO())
+            if (llvm::Triple(function.getParent()->getTargetTriple()).isOSBinFormatMachO())
                 name.consume_front("_");
             // ponytail: the C and POSIX functions that call back what they are handed; one missing
             // here runs only the functions it is handed by name.
@@ -6368,34 +8604,145 @@ namespace ctrace::concurrency::internal::analysis
                 {"on_exit", {0}},
                 {"signal", {1}},
                 {"dl_iterate_phdr", {0}}};
+            static const std::vector<unsigned> kNone;
             const auto found = kCallingBack.find(std::string_view(name.data(), name.size()));
-            if (found == kCallingBack.end())
-                return back;
-            for (const unsigned position : found->second)
+            return found == kCallingBack.end() ? kNone : found->second;
+        }
+
+        /// The program's code a call may run back on the calling thread, where the analyses do
+        /// not walk the callee: each function the call is handed by name, as the comparator qsort
+        /// calls or the routine pthread_once does, and those `functionsLedTo` gives for each
+        /// parameter through which a library function calls back what it is handed.
+        std::vector<const llvm::Function*> functionsCalledBack(const llvm::CallBase& call,
+                                                               CallsInto callsInto)
+        {
+            std::vector<const llvm::Function*> back;
+            const auto add = [&](const llvm::Value& handed)
             {
-                if (position >= call.arg_size())
-                    continue;
-                // A constant other than a function, as null or SIG_IGN, names no code.
-                const llvm::Value* handed = call.getArgOperand(position)->stripPointerCasts();
-                if (!llvm::isa<llvm::Function>(handed) &&
-                    !(llvm::isa<llvm::Constant>(handed) && !llvm::isa<llvm::GlobalValue>(handed)))
-                    back.push_back(nullptr);
-            }
+                llvm::append_range(
+                    back, functionsLedTo(handed, callsInto, call.getModule()->getDataLayout()));
+            };
+            for (const llvm::Use& argument : call.args())
+                if (const auto* handed =
+                        llvm::dyn_cast<llvm::Function>(argument->stripPointerCasts());
+                    handed != nullptr ? !handed->isIntrinsic()
+                                      : ConcurrencySymbolClassifier::takesFunction(
+                                            call, call.getArgOperandNo(&argument)))
+                    add(*argument);
+            if (const llvm::Function* callee = call.getCalledFunction())
+                for (const unsigned position : operandsCalledBack(*callee))
+                    if (position < call.arg_size())
+                        add(*call.getArgOperand(position));
             return back;
         }
 
+        /// Where the object whose table of virtual functions `call` goes through is read, null for
+        /// any other call.
+        const llvm::Value* virtuallyCalledOn(const llvm::CallBase& call)
+        {
+            const auto* entry = llvm::dyn_cast<llvm::LoadInst>(call.getCalledOperand());
+            const auto* table = entry != nullptr
+                                    ? llvm::dyn_cast<llvm::LoadInst>(
+                                          llvm::getUnderlyingObject(entry->getPointerOperand()))
+                                    : nullptr;
+            return table != nullptr && !llvm::isa<llvm::AllocaInst>(table->getPointerOperand())
+                       ? table->getPointerOperand()
+                       : nullptr;
+        }
+
+        /// What stands for the code `call`, naming no function, runs, null when nothing tells it:
+        /// the runtime's function that caught the exception `call` calls a virtual function of, in
+        /// a function catching those of the C++ library only, for the virtual functions of the
+        /// classes deriving from them; the function `call` lies in, where libstdc++ joins the
+        /// thread of a std::async through a pointer, which runs nothing more.
+        const llvm::Function* standInFor(const llvm::CallBase& call)
+        {
+            if (call.getFunction()->getName().starts_with("_ZSt13__invoke_implIvMSt6threadFvvE"))
+                return call.getFunction();
+            const llvm::Value* object = virtuallyCalledOn(call);
+            const auto* caught = llvm::dyn_cast_or_null<llvm::CallBase>(
+                object != nullptr ? invariantValue(object) : nullptr);
+            const llvm::Function* catcher =
+                caught != nullptr ? caught->getCalledFunction() : nullptr;
+            return catcher != nullptr && catchesException(*catcher) &&
+                           eachCaughtType(*call.getFunction(),
+                                          [](llvm::StringRef type)
+                                          {
+                                              return !type.consume_front("_ZTI") ||
+                                                     ConcurrencySymbolClassifier::inStandardLibrary(
+                                                         type);
+                                          })
+                       ? catcher
+                       : nullptr;
+        }
+
+        /// The functions `call`, no operation on a thread, may run, null for unknown code. Of what
+        /// one run through a pointer does with the pointers it is handed, all must show: it is of
+        /// the C library, works on no thread and calls nothing it is handed, or its parameters tell
+        /// where it writes past them, which one it reads in what they designate does not (#250).
+        std::vector<const llvm::Function*> functionsRunBy(const llvm::CallBase& call,
+                                                          CallsInto callsInto,
+                                                          ParameterFootprints& footprints)
+        {
+            const ConcurrencySymbolClassifier& classifier = footprints.classifier();
+            if (const llvm::Function* named = classifier.directCallee(call))
+                return {named};
+            if (const llvm::Function* known = standInFor(call))
+                return {known};
+            const bool handsPointer = llvm::any_of(call.args(), [](const llvm::Use& argument)
+                                                   { return argument->getType()->isPointerTy(); });
+            const auto shows = [&](const llvm::Function& function)
+            {
+                if (!handsPointer)
+                    return true;
+                if (function.isDeclaration())
+                    return isLibraryFunction(function) && operandsCalledBack(function).empty() &&
+                           classifier.classify(function) == CallKind::Unknown;
+                return llvm::none_of(function.args(),
+                                     [&](const llvm::Argument& parameter)
+                                     {
+                                         if (!parameter.getType()->isPointerTy())
+                                             return false;
+                                         const ParameterFootprint footprint =
+                                             footprints.of(function, parameter.getArgNo());
+                                         return footprint.all.writesWholeObject ||
+                                                footprint.handedOn;
+                                     });
+            };
+            std::vector<const llvm::Function*> runs = functionsLedTo(
+                *call.getCalledOperand(), callsInto, call.getModule()->getDataLayout());
+            for (const llvm::Function*& run : runs)
+                if (run != nullptr && !shows(*run))
+                    run = nullptr;
+            return runs;
+        }
+
+        /// Whether the functions `call` is handed, as `functionsCalledBack` tells, run where the
+        /// analyses do not walk `runs`, the function it names.
+        bool runsWhatItIsHanded(const llvm::Function* runs)
+        {
+            return runs == nullptr || runs->isDeclaration() || runs->isInterposable() ||
+                   ConcurrencySymbolClassifier::isStandardLibrary(*runs);
+        }
+
         /// What `function` itself writes by other ways than the pointers its parameters reach,
-        /// outside its locals: each place with the bytes it covers, and each pointer of other
-        /// origin handed to a call that may write through it; and the functions it calls or
-        /// starts a thread on, null where a call names none.
+        /// outside its locals: each place with the bytes it covers, but no constant, and past each
+        /// pointer of other origin handed to a call, what that call may write; and the functions it
+        /// calls or starts a thread on, null where a call names none. Past such a pointer, a
+        /// function of the C or POSIX library writes the object it designates only, the field or
+        /// the array; the C++ library, the part it is handed; a function another unit of a project
+        /// defines, what that unit tells; any other, anywhere.
         struct DirectWritesAside
         {
             std::vector<PlaceWritten> places;
             std::vector<const llvm::Function*> runs;
+            /// Those a library runs back, with pointers of its own.
+            std::vector<const llvm::Function*> runsBack;
         };
 
-        DirectWritesAside directWritesAside(const llvm::Function& function,
-                                            ParameterFootprints& footprints)
+        DirectWritesAside directWritesAside(const llvm::Function& function, CallsInto callsInto,
+                                            ParameterFootprints& footprints,
+                                            const GlobalAddressKeeping* globals)
         {
             const ConcurrencySymbolClassifier& classifier = footprints.classifier();
             const llvm::DataLayout& layout = function.getParent()->getDataLayout();
@@ -6413,37 +8760,86 @@ namespace ctrace::concurrency::internal::analysis
             {
                 const llvm::Value* object = llvm::getUnderlyingObject(&target);
                 const auto* local = llvm::dyn_cast<llvm::AllocaInst>(object);
+                const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(object);
                 return !based.contains(&target) && !based.contains(object) &&
-                       !(local != nullptr && local->getFunction() == &function);
+                       !(local != nullptr && local->getFunction() == &function) &&
+                       !(global != nullptr && global->isConstant());
+            };
+            // Adds `bytes` written `past` bytes past `target`: in its array, wherever an index
+            // picks the element.
+            const auto addWritten = [&](const llvm::Value& target,
+                                        std::optional<std::uint64_t> bytes, std::int64_t past = 0)
+            {
+                const std::int64_t end = past + static_cast<std::int64_t>(bytes.value_or(0));
+                const auto pointed = placesPointed(
+                    target, static_cast<std::uint64_t>(std::max<std::int64_t>(end, 0)), layout);
+                if (!pointed.has_value() && elsewhere(target))
+                    places.push_back({.place = &target, .offset = past, .bytes = bytes});
+                for (PointedPlace place : pointed.value_or(std::vector<PointedPlace>{}))
+                {
+                    if (!elsewhere(*place.base))
+                        continue;
+                    (place.array == 0 ? place.offset : place.within) += past;
+                    const WrittenBytes written = place.written(bytes);
+                    places.push_back({.place = place.base,
+                                      .offset = written.offset,
+                                      .bytes = written.bytes,
+                                      .every = written.every,
+                                      .times = written.times});
+                }
+            };
+            // Adds what lies around `pointer`, wherever it may lead.
+            const auto addAround = [&](const llvm::Value& pointer)
+            {
+                const auto pointed = placesPointed(pointer, /*width=*/0, layout);
+                if (!pointed.has_value() && elsewhere(pointer))
+                    places.push_back({.place = &pointer});
+                for (const PointedPlace& place : pointed.value_or(std::vector<PointedPlace>{}))
+                    if (elsewhere(*place.base))
+                        places.push_back({.place = place.base});
+            };
+            // The object `pointer` designates, or the arrays it lies in; false when nothing tells.
+            const auto addWithin = [&](const llvm::Value& pointer)
+            {
+                if (const auto object = designatedObject(pointer, layout))
+                {
+                    addWritten(pointer, object->bytes, object->begin);
+                    return true;
+                }
+                const auto pointed = placesPointed(pointer, /*width=*/0, layout);
+                if (!pointed.has_value() ||
+                    llvm::any_of(
+                        *pointed, [](const PointedPlace& place)
+                        { return place.array == 0 || place.array == PointedPlace::kUnbounded; }))
+                    return false;
+                addWritten(pointer, std::nullopt);
+                return true;
             };
             for (const llvm::Instruction& instruction : llvm::instructions(function))
             {
-                PlaceWritten written;
                 if (const auto* store = llvm::dyn_cast<llvm::StoreInst>(&instruction))
-                    written = {.place = store->getPointerOperand(),
-                               .bytes = bytesOf(*store->getValueOperand()->getType())};
+                    addWritten(*store->getPointerOperand(),
+                               bytesOf(*store->getValueOperand()->getType()));
                 else if (const auto* update = llvm::dyn_cast<llvm::AtomicRMWInst>(&instruction))
-                    written = {.place = update->getPointerOperand(),
-                               .bytes = bytesOf(*update->getValOperand()->getType())};
+                    addWritten(*update->getPointerOperand(),
+                               bytesOf(*update->getValOperand()->getType()));
                 else if (const auto* exchange =
                              llvm::dyn_cast<llvm::AtomicCmpXchgInst>(&instruction))
-                    written = {.place = exchange->getPointerOperand(),
-                               .bytes = bytesOf(*exchange->getNewValOperand()->getType())};
+                    addWritten(*exchange->getPointerOperand(),
+                               bytesOf(*exchange->getNewValOperand()->getType()));
                 else if (const auto* transfer = llvm::dyn_cast<llvm::MemIntrinsic>(&instruction))
                 {
                     const auto* length = llvm::dyn_cast<llvm::ConstantInt>(transfer->getLength());
-                    written = {.place = transfer->getRawDest(),
-                               .bytes = length != nullptr ? std::optional(length->getZExtValue())
-                                                          : std::nullopt};
-                }
-                if (written.place != nullptr)
-                {
-                    if (elsewhere(*written.place))
-                        places.push_back(written);
-                    continue;
+                    const llvm::Value& target = *transfer->getRawDest();
+                    if (length != nullptr)
+                        addWritten(target, length->getZExtValue());
+                    else if (elsewhere(target) && !addWithin(target))
+                        addAround(target);
                 }
                 const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
-                if (call == nullptr || llvm::isa<llvm::IntrinsicInst>(call))
+                // A destructor registered for a static local runs once the program exits.
+                if (call == nullptr || llvm::isa<llvm::IntrinsicInst>(call) ||
+                    registersDestructor(*call))
                     continue;
                 const CallKind kind = classifier.classify(*call);
                 const llvm::Function* runs = nullptr;
@@ -6451,13 +8847,15 @@ namespace ctrace::concurrency::internal::analysis
                     runs = entryNamedBy(*call);
                 else if (kind == CallKind::Unknown)
                     runs = classifier.directCallee(*call);
-                if (kind == CallKind::PThreadCreate || kind == CallKind::Unknown)
+                if (kind == CallKind::PThreadCreate)
                     direct.runs.push_back(runs);
+                else if (kind == CallKind::Unknown)
+                    llvm::append_range(direct.runs, functionsRunBy(*call, callsInto, footprints));
+                else if (const llvm::Function* library = libraryCodeRunBy(*call, classifier))
+                    direct.runs.push_back(library);
                 // A call this analysis does not walk runs back what it is handed.
-                if (kind != CallKind::PThreadCreate &&
-                    (runs == nullptr || runs->isDeclaration() || runs->isInterposable()))
-                    for (const llvm::Function* back : functionsCalledBack(*call))
-                        direct.runs.push_back(back);
+                if (kind != CallKind::PThreadCreate && runsWhatItIsHanded(runs))
+                    llvm::append_range(direct.runsBack, functionsCalledBack(*call, callsInto));
                 // A creation writes the new thread's identifier where its first operand points.
                 if (kind == CallKind::PThreadCreate && !call->arg_empty() &&
                     elsewhere(*call->getArgOperand(0)))
@@ -6475,22 +8873,76 @@ namespace ctrace::concurrency::internal::analysis
                 {
                     const llvm::Value* pointer = argument.get();
                     const unsigned operand = call->getArgOperandNo(&argument);
+                    if (kind == CallKind::Unknown &&
+                        ConcurrencySymbolClassifier::takesView(*call, operand,
+                                                               /*besidePointers=*/true))
+                        // A number lies on one side of where the identifier starts.
+                        places.push_back({.place = call,
+                                          .bytes = ConcurrencySymbolClassifier::viewsNumbers(
+                                                       *call, operand, /*orPointers=*/true)
+                                                       ? std::optional<std::uint64_t>(1)
+                                                       : std::nullopt,
+                                          .handedUnseen = true});
                     if (!pointer->getType()->isPointerTy() || !elsewhere(*pointer) ||
                         isThreadAttributes(kind, operand) ||
-                        (kind != CallKind::Unknown && kind != CallKind::PThreadCreate))
+                        (kind != CallKind::Unknown && kind != CallKind::PThreadCreate) ||
+                        classifier.onlyReads(*call, operand) ||
+                        // An iterator, handed in a register.
+                        ConcurrencySymbolClassifier::takesRecord(*call, operand,
+                                                                 /*ifNotTold=*/false))
                         continue;
                     if (kind == CallKind::PThreadCreate && operand != 3)
                         continue;
                     const unsigned parameter = kind == CallKind::PThreadCreate ? 0 : operand;
-                    const bool writes = runs == nullptr || runs->isDeclaration() ||
-                                        runs->isInterposable() || runs->isVarArg() ||
-                                        parameter >= runs->arg_size() || [&]
+                    const auto writtenPast = [&](std::int64_t begin, std::int64_t end)
+                    { addWritten(*pointer, static_cast<std::uint64_t>(end - begin), begin); };
+                    // The C++ library keeps to the part it is handed.
+                    if (kind == CallKind::Unknown && callsStandardLibrary(*call, classifier))
+                        if (const auto part = partHanded(*call, operand, layout))
+                        {
+                            writtenPast(part->begin,
+                                        part->begin + static_cast<std::int64_t>(part->bytes));
+                            continue;
+                        }
+                    if (runs == nullptr || runs->isDeclaration() || runs->isInterposable() ||
+                        parameter >= runs->arg_size())
                     {
-                        const ParameterFootprint footprint = footprints.of(*runs, parameter);
-                        return footprint.all.writesAnything() || footprint.handedOn;
-                    }();
-                    if (writes)
-                        places.push_back(PlaceWritten{.place = pointer});
+                        if (runs != nullptr && !runs->isInterposable() && isLibraryFunction(*runs))
+                        {
+                            const auto* length =
+                                fillsBytesOnly(*runs)
+                                    ? llvm::dyn_cast<llvm::ConstantInt>(
+                                          call->getArgOperand(kFilledLengthOperand))
+                                    : nullptr;
+                            if (length != nullptr)
+                            {
+                                addWritten(*pointer, length->getZExtValue());
+                                continue;
+                            }
+                            if (addWithin(*pointer))
+                                continue;
+                        }
+                        std::optional<WritesAside> told;
+                        if (runs != nullptr && globals != nullptr && globals->program != nullptr)
+                            told = globals->program->writesAsideOf(runs->getGlobalIdentifier());
+                        const auto* past = told.has_value() && told->past.contains(parameter)
+                                               ? &told->past.at(parameter)
+                                               : nullptr;
+                        if (past == nullptr ||
+                            (told->withinArray.contains(parameter) && !addWithin(*pointer)))
+                            addAround(*pointer);
+                        else
+                            for (const auto& [begin, end] : *past)
+                                writtenPast(begin, end);
+                        continue;
+                    }
+                    const ParameterFootprint footprint = footprints.of(*runs, parameter);
+                    if (footprint.all.writesBeyondArray || footprint.handedOn ||
+                        (footprint.all.writesWholeObject && !addWithin(*pointer)))
+                        addAround(*pointer);
+                    else
+                        for (const ParameterFootprint::Range& range : footprint.all.writes)
+                            writtenPast(range.begin, range.end);
                 }
             }
             return direct;
@@ -6517,81 +8969,326 @@ namespace ctrace::concurrency::internal::analysis
             }
             if (written->anywhere)
                 return false;
-            for (const std::string& name : written->globals)
+            if (written->pastPointers)
+                places.push_back(PlaceWritten{.place = &function, .handedUnseen = true});
+            for (const auto& [name, bytes] : written->globals)
             {
                 const auto here = std::find_if(module.global_begin(), module.global_end(),
                                                [&name](const llvm::GlobalVariable& global)
                                                { return global.getGlobalIdentifier() == name; });
-                if (here != module.global_end())
+                if (here != module.global_end() && bytes.has_value())
+                    places.push_back(PlaceWritten{
+                        .place = &*here,
+                        .offset = bytes->first,
+                        .bytes = static_cast<std::uint64_t>(bytes->second - bytes->first)});
+                else if (here != module.global_end())
                     places.push_back(PlaceWritten{.place = &*here});
                 else if (globals->keptElsewhere == nullptr ||
                          globals->keptElsewhere->contains(name))
-                    return false;
+                    places.push_back(PlaceWritten{.place = &function, .handedUnseen = true});
             }
             return true;
         }
 
-        /// The places the thread running `entry` may write by other ways than the pointers its
-        /// creation hands it, which the footprints place: in its code and in that of the functions
-        /// it calls or the threads it starts, which this unit defines, each write outside the
-        /// function's locals and the pointers its parameters reach, with the bytes it covers, and
-        /// each pointer of other origin handed to a call that may write through it, anywhere
-        /// around. A function this unit does not define writes through the pointers it is handed
-        /// and, unless it is the library's, what the units defining it tell in a project; without
-        /// them, the thread runs unknown code. Code no call names, as through a pointer, may also
-        /// be any function of this unit whose address is taken, and a definition another unit may
-        /// replace may also run as this unit has it: each is walked too.
-        WrittenAside placesWrittenAside(const llvm::Function& entry,
-                                        ParameterFootprints& footprints,
-                                        const GlobalAddressKeeping* globals)
+        /// Whether `value`, a function or a constant holding its address, is only called by its
+        /// name or in tables: the lists the loader reads, as those of constructors run before the
+        /// program's entry, and those of virtual functions.
+        bool onlyInTables(const llvm::Constant& value)
         {
-            WrittenAside aside;
-            std::vector<const llvm::Function*> pending{&entry};
-            std::set<const llvm::Function*> seen;
-            bool addressTakenWalked = false;
-            while (!pending.empty())
-            {
-                const llvm::Function* function = pending.back();
-                pending.pop_back();
-                if (!seen.insert(function).second)
-                    continue;
-                const DirectWritesAside direct = directWritesAside(*function, footprints);
-                aside.places.insert(aside.places.end(), direct.places.begin(), direct.places.end());
-                for (const llvm::Function* runs : direct.runs)
+            return llvm::all_of(
+                value.uses(),
+                [](const llvm::Use& use)
                 {
-                    if (runs != nullptr && !runs->isDeclaration())
-                        pending.push_back(runs);
-                    if (runs == nullptr && !std::exchange(addressTakenWalked, true))
-                        for (const llvm::Function& taken : *entry.getParent())
-                            if (!taken.isDeclaration() && taken.hasAddressTaken())
-                                pending.push_back(&taken);
-                    if (runs != nullptr && !runs->isInterposable() &&
-                        (!runs->isDeclaration() || isLibraryFunction(*runs)))
-                        continue;
-                    const bool known =
-                        runs != nullptr &&
-                        writtenElsewhereIsKnown(*runs, *entry.getParent(), globals, aside.places);
-                    aside.runsUnknownCode = aside.runsUnknownCode || !known;
-                }
-            }
-            return aside;
+                    const llvm::User* user = use.getUser();
+                    if (const auto* call = llvm::dyn_cast<llvm::CallBase>(user))
+                        return call->isCallee(&use);
+                    const auto* table = llvm::dyn_cast<llvm::GlobalVariable>(user);
+                    return table != nullptr ? table->hasAppendingLinkage() ||
+                                                  table->getName().starts_with("_ZTV")
+                                            : llvm::isa<llvm::ConstantAggregate>(user) &&
+                                                  onlyInTables(*llvm::cast<llvm::Constant>(user));
+                });
         }
 
-        /// The places the thread running `entry` may write by other ways than the pointers its
-        /// creation hands it: those `placesWrittenAside` finds when this unit holds the entry's
-        /// code; when it holds a declaration only, what the units defining it tell in a project,
-        /// as for a function the thread calls. Unknown code otherwise, as for an entry no call
-        /// names or one another unit may replace.
+        /// Whether the class whose type information is `type` derives from one of the C++ library,
+        /// which may then call its virtual functions; it may when nothing tells.
+        bool derivesFromStandardLibrary(const llvm::Constant& type)
+        {
+            const auto* information = llvm::dyn_cast<llvm::GlobalVariable>(&type);
+            if (information == nullptr)
+                return true;
+            llvm::StringRef name = information->getName();
+            name.consume_front("_ZTI");
+            if (ConcurrencySymbolClassifier::inStandardLibrary(name) ||
+                !information->hasInitializer())
+                return true;
+            // Past its own table and its name come its bases, among numbers.
+            constexpr unsigned kFirstBase = 2;
+            return llvm::any_of(
+                llvm::drop_begin(information->getInitializer()->operands(), kFirstBase),
+                [](const llvm::Use& part)
+                {
+                    return part->getType()->isPointerTy() &&
+                           derivesFromStandardLibrary(*llvm::cast<llvm::Constant>(part));
+                });
+        }
+
+        /// The functions of a unit some code runs, given one by one. Code this unit does not show
+        /// may be or run back every virtual one, and every one whose address goes elsewhere than to
+        /// a call of it, to the creation of a thread or to the loader. What the units defining it
+        /// tell in a project is known instead. The C library runs only what it is handed. The C++
+        /// one, whose code the unit may hold, writes only what it is handed and what it owns, so
+        /// that none of its functions is given: only those of the program it calls, by name,
+        /// through a pointer, or by a table of virtual functions, of a class deriving from its own
+        /// when the unit does not hold the code calling them, or that code names no class of the
+        /// program's. Through a pointer it may call a function of another unit that this one names,
+        /// and through a std::function any. The virtual functions it calls are taken to be those of
+        /// the classes this unit shows, as those called on an exception are.
+        class CodeRun
+        {
+          public:
+            CodeRun(const llvm::Module& module, const ConcurrencySymbolClassifier& classifier,
+                    const GlobalAddressKeeping* globals)
+                : module_(module), classifier_(classifier), globals_(globals)
+            {
+            }
+
+            /// Adds what running `function`, null for one no call names, runs.
+            void add(const llvm::Function* function)
+            {
+                if (function != nullptr && !function->isDeclaration())
+                    pending_.push_back(function);
+                else if (function != nullptr &&
+                         (ConcurrencySymbolClassifier::isStandardLibrary(*function) ||
+                          catchesException(*function)))
+                    addVirtual(/*ofTheLibrary=*/true);
+                if (function != nullptr && !function->isInterposable() &&
+                    (!function->isDeclaration() || isLibraryFunction(*function)))
+                    return;
+                if (function != nullptr &&
+                    writtenElsewhereIsKnown(*function, module_, globals_, written_))
+                    return;
+                unknownCode_ = true;
+                addRunBack();
+                addVirtual(/*ofTheLibrary=*/false);
+            }
+
+            /// The next function run, null once there is none left.
+            [[nodiscard]] const llvm::Function* next()
+            {
+                while (!pending_.empty())
+                {
+                    const llvm::Function* function = pending_.back();
+                    pending_.pop_back();
+                    if (!seen_.insert(function).second)
+                        continue;
+                    if (!ConcurrencySymbolClassifier::isStandardLibrary(*function))
+                        return function;
+                    addCalledByLibrary(*function);
+                }
+                return nullptr;
+            }
+
+            /// Whether some of it is code of which nothing is known.
+            [[nodiscard]] bool unknownCode() const
+            {
+                return unknownCode_;
+            }
+
+            /// The globals the units defining some of it tell it writes.
+            [[nodiscard]] const std::vector<PlaceWritten>& written() const
+            {
+                return written_;
+            }
+
+            /// Those of the functions given that code this unit does not walk may call, with
+            /// pointers of its own.
+            [[nodiscard]] const std::set<const llvm::Function*>& calledUnseen() const
+            {
+                return calledUnseen_;
+            }
+
+            /// Adds the functions of the program the runtime was handed to keep, and runs on the
+            /// thread that needs them: the destructor of a key, the handler of a failed allocation,
+            /// the callback of a stream. The handler of a signal is left out: most run code of
+            /// other units, on a thread nothing tells.
+            void addKeptByRuntime()
+            {
+                const auto keeps = [](const llvm::Function& function)
+                {
+                    const llvm::StringRef name = libraryNames(function).second;
+                    return name == "pthread_key_create" ||
+                           (ConcurrencySymbolClassifier::isStandardLibrary(function) &&
+                            (name.contains("set_new_handler") ||
+                             name.contains("register_callback")));
+                };
+                const auto into = [this](const llvm::Function& function)
+                { return callsHanding(function, classifier_); };
+                for (const llvm::Function& function : module_)
+                    for (const llvm::Use& use : function.uses())
+                        if (const auto* call = llvm::dyn_cast<llvm::CallBase>(use.getUser());
+                            call != nullptr && call->isCallee(&use) && keeps(function))
+                            for (const llvm::Function* kept : functionsCalledBack(*call, into))
+                                addCalledUnseen(kept);
+            }
+
+            /// Adds what running `function` runs, null for one no call names, when code this unit
+            /// does not walk calls it.
+            void addCalledUnseen(const llvm::Function* function)
+            {
+                add(function);
+                if (function != nullptr && !function->isDeclaration() &&
+                    !ConcurrencySymbolClassifier::isStandardLibrary(*function))
+                    calledUnseen_.insert(function);
+            }
+
+          private:
+            void addRunBack()
+            {
+                if (std::exchange(runBack_, true))
+                    return;
+                for (const llvm::Function& back : module_)
+                    if (!back.isIntrinsic() && !callsHere(back, classifier_).has_value() &&
+                        !onlyInTables(back))
+                        addCalledUnseen(&back);
+            }
+
+            void addCalledByLibrary(const llvm::Function& function)
+            {
+                for (const llvm::Instruction& instruction : llvm::instructions(function))
+                {
+                    const auto* call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+                    if (call == nullptr || llvm::isa<llvm::IntrinsicInst>(call))
+                        continue;
+                    // What it names may be called where nothing shows it, as call_once does.
+                    for (const llvm::Use& argument : call->args())
+                        if (const auto* handed =
+                                llvm::dyn_cast<llvm::Function>(argument->stripPointerCasts()))
+                        {
+                            addCalledUnseen(handed);
+                            if (handed->isDeclaration())
+                                addRunBack();
+                        }
+                    if (const llvm::Function* callee = classifier_.directCallee(*call))
+                        addCalledUnseen(callee);
+                    // A std::function may hold a function of any unit.
+                    else if (callsAnyFunction(function))
+                        add(nullptr);
+                    else if (virtuallyCalledOn(*call) != nullptr)
+                        addVirtual(ConcurrencySymbolClassifier::namesOnlyTheLibrary(function));
+                    // What it is handed itself, the calls handing it tell.
+                    else if (const llvm::Value* called = invariantValue(call->getCalledOperand());
+                             called == nullptr || !llvm::isa<llvm::Argument>(called))
+                    {
+                        addRunBack();
+                        // A pointer to a member leads to a virtual function, or to another.
+                        if (called == nullptr || llvm::isa<llvm::PHINode, llvm::SelectInst>(called))
+                            addVirtual(/*ofTheLibrary=*/false);
+                    }
+                }
+            }
+
+            /// Adds the virtual functions of every class, or of those deriving from one of the
+            /// library's: a table holds the type information of its class before them.
+            void addVirtual(bool ofTheLibrary)
+            {
+                constexpr unsigned kTypeInformation = 1;
+                if (std::exchange(ofTheLibrary ? virtualOfTheLibrary_ : virtual_, true))
+                    return;
+                for (const llvm::GlobalVariable& table : module_.globals())
+                {
+                    if (!table.getName().starts_with("_ZTV") || !table.hasInitializer())
+                        continue;
+                    for (const llvm::Use& entries : table.getInitializer()->operands())
+                    {
+                        const auto& list = *llvm::cast<llvm::Constant>(entries);
+                        const auto* type = list.getAggregateElement(kTypeInformation);
+                        if (ofTheLibrary && type != nullptr && !derivesFromStandardLibrary(*type))
+                            continue;
+                        for (const llvm::Use& entry : list.operands())
+                            if (const auto* function = llvm::dyn_cast<llvm::Function>(entry))
+                                addCalledUnseen(function);
+                    }
+                }
+            }
+
+            const llvm::Module& module_;
+            const ConcurrencySymbolClassifier& classifier_;
+            const GlobalAddressKeeping* globals_;
+            std::vector<const llvm::Function*> pending_;
+            std::set<const llvm::Function*> seen_;
+            std::set<const llvm::Function*> calledUnseen_;
+            std::vector<PlaceWritten> written_;
+            bool unknownCode_ = false;
+            bool runBack_ = false;
+            bool virtual_ = false;
+            bool virtualOfTheLibrary_ = false;
+        };
+
+        /// What the functions of `code` that code this unit does not walk may call write past their
+        /// parameters. One writing further than the object a reference gives it goes around that
+        /// object, in one nothing here names.
+        std::vector<PlaceWritten> writtenPastParameters(const CodeRun& code,
+                                                        ParameterFootprints& footprints)
+        {
+            std::vector<PlaceWritten> places;
+            for (const llvm::Function* function : code.calledUnseen())
+                for (const llvm::Argument& parameter : function->args())
+                {
+                    const ParameterFootprint footprint =
+                        footprints.of(*function, parameter.getArgNo());
+                    if (footprint.all.writesWholeObject || footprint.handedOn)
+                    {
+                        places.push_back({.place = function, .handedUnseen = true});
+                        continue;
+                    }
+                    const auto object =
+                        static_cast<std::int64_t>(parameter.getDereferenceableBytes());
+                    for (const ParameterFootprint::Range& range : footprint.all.writes)
+                    {
+                        const bool around = object != 0 && (range.begin < 0 || range.end > object);
+                        places.push_back(
+                            {.place = around ? nullptr : function,
+                             .offset = range.begin,
+                             .bytes = static_cast<std::uint64_t>(range.end - range.begin),
+                             .handedUnseen = true});
+                    }
+                }
+            return places;
+        }
+
+        /// The places the thread running `entry`, null for one no call names, may write by other
+        /// ways than the pointers its creation hands it, which the footprints place: in its code
+        /// and in that of the functions it calls or the threads it starts, as `CodeRun` gives them,
+        /// each write outside the function's locals and the pointers its parameters reach, with
+        /// the bytes it covers, and each pointer of other origin handed to a call that may write
+        /// through it, anywhere around. So it does past the parameters of a function that code this
+        /// unit does not walk may call.
         WrittenAside writtenAsideByEntry(const llvm::Function* entry, const llvm::Module& module,
                                          ParameterFootprints& footprints,
                                          const GlobalAddressKeeping* globals)
         {
-            if (entry == nullptr || entry->isInterposable())
-                return WrittenAside{.runsUnknownCode = true};
-            if (!entry->isDeclaration())
-                return placesWrittenAside(*entry, footprints, globals);
             WrittenAside aside;
-            aside.runsUnknownCode = !writtenElsewhereIsKnown(*entry, module, globals, aside.places);
+            CodeRun code(module, footprints.classifier(), globals);
+            code.add(entry);
+            code.addKeptByRuntime();
+            // Only the calls of this unit run a function on this thread, unless its code is unknown.
+            const auto into = [&footprints](const llvm::Function& function)
+            { return callsHere(function, footprints.classifier()); };
+            while (const llvm::Function* function = code.next())
+            {
+                const DirectWritesAside direct =
+                    directWritesAside(*function, into, footprints, globals);
+                aside.places.insert(aside.places.end(), direct.places.begin(), direct.places.end());
+                for (const llvm::Function* runs : direct.runs)
+                    code.add(runs);
+                for (const llvm::Function* back : direct.runsBack)
+                    code.addCalledUnseen(back);
+            }
+            aside.places.insert(aside.places.end(), code.written().begin(), code.written().end());
+            const std::vector<PlaceWritten> unseen = writtenPastParameters(code, footprints);
+            aside.places.insert(aside.places.end(), unseen.begin(), unseen.end());
+            aside.runsUnknownCode = code.unknownCode();
             return aside;
         }
 
@@ -6600,28 +9297,33 @@ namespace ctrace::concurrency::internal::analysis
         void answerAside(const PlacedPointer& handle, std::optional<std::uint64_t> size,
                          const WrittenAside& aside, const llvm::DataLayout& layout,
                          ParameterFootprints& footprints, const GlobalAddressKeeping* globals,
-                         OwnHandleRewrite& verdict)
+                         FollowedObjects& followed, OwnHandleRewrite& verdict)
         {
             for (const PlaceWritten& written : aside.places)
             {
-                answer(
-                    HandleAliasQuestion{.handle = handle,
-                                        .size = size,
-                                        .handed = PlacedPointer{.base = written.place, .offset = 0},
-                                        .entry = nullptr,
-                                        .written = written.bytes},
-                    layout, footprints, globals, verdict);
+                answer(HandleAliasQuestion{.handle = handle,
+                                           .size = size,
+                                           .handed = written.handedUnseen
+                                                         ? PlacedPointer{.offset = written.offset,
+                                                                         .given = written.place}
+                                                         : PlacedPointer{.base = written.place,
+                                                                         .offset = written.offset},
+                                           .entry = nullptr,
+                                           .written = written.bytes,
+                                           .every = written.every,
+                                           .times = written.times},
+                       layout, footprints, globals, followed, verdict);
                 if (verdict.always)
                     return;
             }
             if (aside.runsUnknownCode)
                 answer(HandleAliasQuestion{.handle = handle, .size = size, .byUnknownCode = true},
-                       layout, footprints, globals, verdict);
+                       layout, footprints, globals, followed, verdict);
         }
 
         /// The functions with a body here that `runners` run on their thread: themselves, the
-        /// functions they call, those a library call runs back and, for a call through a
-        /// pointer, every function whose address is taken; not the threads they start, which
+        /// functions they call, those a library call runs back and, once they run code this unit
+        /// does not show, every function that code may run back; not the threads they start, which
         /// are judged on their own. `unknownCode` tells whether that code also runs code without
         /// a body here that is not the library's, nor known from the units defining it.
         std::vector<const llvm::Function*>
@@ -6631,31 +9333,17 @@ namespace ctrace::concurrency::internal::analysis
         {
             const ConcurrencySymbolClassifier& classifier = footprints.classifier();
             std::vector<const llvm::Function*> code;
-            std::vector<const llvm::Function*> pending(runners.begin(), runners.end());
-            std::set<const llvm::Function*> seen;
-            bool addressTakenWalked = false;
-            std::vector<PlaceWritten> namedGlobals;
-            const auto runs = [&](const llvm::Function* function)
+            CodeRun run(*runners.front()->getParent(), classifier, globals);
+            for (const llvm::Function* runner : runners)
+                run.add(runner);
+            // Another unit may call one that starts the thread, and hand it anything.
+            const auto into = [&](const llvm::Function& function)
             {
-                if (function != nullptr && !function->isDeclaration())
-                    pending.push_back(function);
-                if (function == nullptr && !std::exchange(addressTakenWalked, true))
-                    for (const llvm::Function& taken : *runners.front()->getParent())
-                        if (!taken.isDeclaration() && taken.hasAddressTaken())
-                            pending.push_back(&taken);
-                if (function != nullptr && !function->isInterposable() &&
-                    (!function->isDeclaration() || isLibraryFunction(*function)))
-                    return;
-                unknownCode = unknownCode || function == nullptr ||
-                              !writtenElsewhereIsKnown(*function, *function->getParent(), globals,
-                                                       namedGlobals);
+                return llvm::is_contained(runners, &function) ? callsIntoLocal(function, classifier)
+                                                              : callsHere(function, classifier);
             };
-            while (!pending.empty())
+            while (const llvm::Function* function = run.next())
             {
-                const llvm::Function* function = pending.back();
-                pending.pop_back();
-                if (!seen.insert(function).second)
-                    continue;
                 code.push_back(function);
                 for (const llvm::Instruction& instruction : llvm::instructions(*function))
                 {
@@ -6668,12 +9356,16 @@ namespace ctrace::concurrency::internal::analysis
                     const llvm::Function* callee =
                         kind == CallKind::Unknown ? classifier.directCallee(*call) : nullptr;
                     if (kind == CallKind::Unknown)
-                        runs(callee);
-                    if (callee == nullptr || callee->isDeclaration() || callee->isInterposable())
-                        for (const llvm::Function* back : functionsCalledBack(*call))
-                            runs(back);
+                        for (const llvm::Function* runs : functionsRunBy(*call, into, footprints))
+                            run.add(runs);
+                    else if (const llvm::Function* library = libraryCodeRunBy(*call, classifier))
+                        run.add(library);
+                    if (runsWhatItIsHanded(callee))
+                        for (const llvm::Function* back : functionsCalledBack(*call, into))
+                            run.add(back);
                 }
             }
+            unknownCode = unknownCode || run.unknownCode();
             return code;
         }
 
@@ -6786,7 +9478,7 @@ namespace ctrace::concurrency::internal::analysis
                     return footprint.all.writesAnything() || footprint.handedOn ||
                            footprint.locks.wholeObject || !footprint.locks.ranges.empty();
                 }
-                return true;
+                return !footprints_.classifier().onlyReads(call, operand);
             }
 
             /// Whether `call` may write through the pointer it is handed at `use` only until it
@@ -7039,33 +9731,85 @@ namespace ctrace::concurrency::internal::analysis
     WritesAside ownWritesAside(const llvm::Function& function, ParameterFootprints& footprints)
     {
         WritesAside written;
-        const DirectWritesAside direct = directWritesAside(function, footprints);
+        const llvm::DataLayout& layout = function.getParent()->getDataLayout();
+        for (const llvm::Argument& parameter : function.args())
+        {
+            if (!parameter.getType()->isPointerTy())
+                continue;
+            const ParameterFootprint footprint = footprints.of(function, parameter.getArgNo());
+            if (footprint.all.writesBeyondArray || footprint.handedOn)
+                continue;
+            if (footprint.all.writesWholeObject)
+                written.withinArray.insert(parameter.getArgNo());
+            auto& past = written.past[parameter.getArgNo()];
+            for (const ParameterFootprint::Range& range : footprint.all.writes)
+                past.emplace(range.begin, range.end);
+        }
+        const auto into = [&footprints](const llvm::Function& local)
+        { return callsIntoLocal(local, footprints.classifier()); };
+        const DirectWritesAside direct =
+            directWritesAside(function, into, footprints, /*globals=*/nullptr);
         for (const PlaceWritten& place : direct.places)
         {
             // What the function allocates is created once the thread calling it runs, after
             // every handle it started on. A global no other unit names, whose address this unit
             // keeps, may lie under a pointer another unit reads: only this unit can tell, and
-            // the program does not, so its write counts as one anywhere.
+            // the program does not, so its write counts as one past such a pointer.
             llvm::SmallVector<const llvm::Value*, 4> objects;
             llvm::getUnderlyingObjects(place.place, objects);
+            const auto from = constantOffsetFrom(*place.place, place.offset, layout);
             for (const llvm::Value* object : objects)
             {
                 if (const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(object);
                     global != nullptr && !(global->hasLocalLinkage() &&
                                            globalAddressKept(*global, footprints.classifier())))
-                    written.globals.insert(global->getGlobalIdentifier());
-                else if (!llvm::isNoAliasCall(object))
-                    written.anywhere = true;
+                    written.globals.emplace(
+                        global->getGlobalIdentifier(),
+                        from.has_value() && from->first == global && place.bytes.has_value()
+                            ? WritesAside::Bytes{{from->second,
+                                                  from->second +
+                                                      static_cast<std::int64_t>((place.times - 1) *
+                                                                                    place.every +
+                                                                                *place.bytes)}}
+                            : std::nullopt);
+                else if (!isAllocation(object))
+                    written.pastPointers = true;
             }
         }
+        CodeRun library(*function.getParent(), footprints.classifier(), /*globals=*/nullptr);
         for (const llvm::Function* runs : direct.runs)
         {
             if (runs == nullptr)
                 written.anywhere = true;
+            else if (ConcurrencySymbolClassifier::isStandardLibrary(*runs) ||
+                     catchesException(*runs))
+                library.add(runs);
             else if (!runs->isDeclaration() || runs->isInterposable() || !isLibraryFunction(*runs))
                 written.calls.insert(runs->getGlobalIdentifier());
         }
+        // Of what the C++ library runs, only the program's functions write more than it is handed.
+        while (const llvm::Function* runs = library.next())
+            written.calls.insert(runs->getGlobalIdentifier());
+        written.anywhere = written.anywhere || library.unknownCode();
+        written.pastPointers =
+            written.pastPointers || !writtenPastParameters(library, footprints).empty();
         return written;
+    }
+
+    bool fillsBytesOnly(const llvm::Function& function)
+    {
+        switch (libraryFunctionOf(function).value_or(llvm::LibFunc::NumLibFuncs))
+        {
+        case llvm::LibFunc_memset:
+        case llvm::LibFunc_memcpy:
+        case llvm::LibFunc_memmove:
+        case llvm::LibFunc_memset_chk:
+        case llvm::LibFunc_memcpy_chk:
+        case llvm::LibFunc_memmove_chk:
+            return true;
+        default:
+            return false;
+        }
     }
 
     OwnHandleRewrite ownHandleRewriteBy(const llvm::CallBase& creation, CallKind kind,
@@ -7093,6 +9837,7 @@ namespace ctrace::concurrency::internal::analysis
             return verdict;
         }
         const std::optional<std::uint64_t> size = handleSize(handle, layout);
+        FollowedObjects followed(footprints.classifier());
         const auto handed = handedInFrame
                                 ? creation.args()
                                 : llvm::make_range(creation.arg_end(), creation.arg_end());
@@ -7119,8 +9864,9 @@ namespace ctrace::concurrency::internal::analysis
                                                                .offset = handlePlace->second},
                                        .size = size,
                                        .handed = PlacedPointer{.base = argument.get(), .offset = 0},
-                                       .entry = known ? entry : nullptr},
-                   layout, footprints, globals, verdict);
+                                       .entry = known ? entry : nullptr,
+                                       .leadsOn = true},
+                   layout, footprints, globals, followed, verdict);
             if (verdict.always)
                 break;
         }
@@ -7135,7 +9881,7 @@ namespace ctrace::concurrency::internal::analysis
         if (!verdict.always && kind == CallKind::PThreadCreate)
             answerAside(handlePlaced, size,
                         writtenAsideByEntry(entry, *creation.getModule(), footprints, globals),
-                        layout, footprints, globals, verdict);
+                        layout, footprints, globals, followed, verdict);
         if (verdict.always)
             verdict.ifCallersAlias.clear();
         return verdict;
@@ -7190,12 +9936,13 @@ namespace ctrace::concurrency::internal::analysis
             verdict.always = true;
             return verdict;
         }
+        FollowedObjects followed(footprints.classifier());
         if (unknownCode)
             answer(HandleAliasQuestion{.handle = PlacedPointer{.base = handlePlace->first,
                                                                .offset = handlePlace->second},
                                        .size = size,
                                        .byUnknownCode = true},
-                   layout, footprints, globals, verdict);
+                   layout, footprints, globals, followed, verdict);
         if (verdict.always)
             verdict.ifCallersAlias.clear();
         return verdict;
@@ -7253,7 +10000,8 @@ namespace ctrace::concurrency::internal::analysis
             *place = stored != nullptr ? PlacedPointer{.base = stored, .offset = place->offset}
                                        : PlacedPointer{};
         }
-        answer(passed, layout, footprints, globals, verdict);
+        FollowedObjects followed(footprints.classifier());
+        answer(passed, layout, footprints, globals, followed, verdict);
         if (verdict.always)
             verdict.ifCallersAlias.clear();
         return verdict;
@@ -7266,13 +10014,14 @@ namespace ctrace::concurrency::internal::analysis
                                                    const GlobalAddressKeeping* globals)
     {
         OwnHandleRewrite verdict;
+        FollowedObjects followed(footprints.classifier());
         answer(HandleAliasQuestion{.handle = PlacedPointer{.base = &first, .offset = 0},
                                    .size = std::nullopt,
                                    .handed = second != nullptr
                                                  ? PlacedPointer{.base = second, .offset = 0}
                                                  : PlacedPointer{},
                                    .entry = nullptr},
-               layout, footprints, globals, verdict);
+               layout, footprints, globals, followed, verdict);
         if (verdict.always)
             verdict.ifCallersAlias.clear();
         return verdict;
@@ -7290,8 +10039,7 @@ namespace ctrace::concurrency::internal::analysis
                 return std::nullopt;
             if (const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(root.object))
                 globals.push_back(global);
-            else if (!llvm::isa<llvm::AllocaInst>(root.object) &&
-                     !llvm::isNoAliasCall(root.object) &&
+            else if (!llvm::isa<llvm::AllocaInst>(root.object) && !isAllocation(root.object) &&
                      !llvm::isa<llvm::ConstantPointerNull>(root.object) &&
                      !llvm::isa<llvm::UndefValue>(root.object) &&
                      !llvm::isa<llvm::Function>(root.object))
@@ -7315,8 +10063,12 @@ namespace ctrace::concurrency::internal::analysis
     std::optional<std::vector<CallInto>>
     callsIntoLocal(const llvm::Function& function, const ConcurrencySymbolClassifier& classifier)
     {
-        if (!function.hasLocalLinkage())
-            return std::nullopt;
+        return function.hasLocalLinkage() ? callsHere(function, classifier) : std::nullopt;
+    }
+
+    std::optional<std::vector<CallInto>> callsHere(const llvm::Function& function,
+                                                   const ConcurrencySymbolClassifier& classifier)
+    {
         constexpr unsigned kRoutineOperand = 2;
         std::vector<CallInto> calls;
         for (const llvm::Use& use : function.uses())
@@ -7329,6 +10081,8 @@ namespace ctrace::concurrency::internal::analysis
             else if (call->isArgOperand(&use) && call->getArgOperandNo(&use) == kRoutineOperand &&
                      classifier.classify(*call) == CallKind::PThreadCreate)
                 calls.push_back(CallInto{.call = call, .startsThread = true});
+            else if (registersDestructor(*call) && call->getArgOperandNo(&use) == 0)
+                calls.push_back(CallInto{.call = call, .destroysAtExit = true});
             else
                 return std::nullopt;
         }
@@ -7341,23 +10095,100 @@ namespace ctrace::concurrency::internal::analysis
         // ponytail: fixed depth, as for the callers asked about aliases.
         constexpr unsigned kMaxRootFrames = 8;
 
-        bool collectRootedPlaces(
-            const llvm::Value& pointer, std::optional<std::int64_t> offset, CallsInto callsInto,
-            const llvm::DataLayout& layout, unsigned depth,
-            std::set<std::pair<const llvm::Argument*, std::optional<std::int64_t>>>& following,
-            std::vector<RootedPlace>& places)
+        /// The parameters and the static pointers being followed, each with how far past it.
+        using PointersFollowed =
+            std::set<std::pair<const llvm::Value*, std::optional<std::int64_t>>>;
+
+        bool collectRootedPlaces(const llvm::Value& pointer, std::optional<std::int64_t> offset,
+                                 CallsInto callsInto, const llvm::DataLayout& layout,
+                                 unsigned depth, PointersFollowed& following,
+                                 std::vector<RootedPlace>& places);
+
+        /// Adds the places `offset` bytes past what `call` returns, wherever the function it runs,
+        /// one this unit defines, returns from: its parameters are what this call hands it. False
+        /// when it runs another, or one of these places is not found.
+        bool collectPlacesGiven(const llvm::CallBase& call, std::optional<std::int64_t> offset,
+                                CallsInto callsInto, const llvm::DataLayout& layout, unsigned depth,
+                                const PointersFollowed& following, std::vector<RootedPlace>& places)
         {
-            std::vector<std::pair<const llvm::Value*, std::optional<std::int64_t>>> bases;
-            if (offset.has_value())
-                if (const auto place = constantOffsetFrom(pointer, *offset, layout);
-                    place.has_value() && !llvm::isa<llvm::PHINode>(place->first) &&
-                    !llvm::isa<llvm::SelectInst>(place->first) &&
-                    !llvm::isa<llvm::GEPOperator>(place->first))
-                    bases.emplace_back(place->first, place->second);
-            if (bases.empty())
+            const llvm::Function* callee = call.getCalledFunction();
+            if (callee == nullptr || callee->isDeclaration() || callee->isInterposable() ||
+                ConcurrencySymbolClassifier::isStandardLibrary(*callee))
+                return false;
+            // Its parameters may be followed already, for another call.
+            PointersFollowed others = following;
+            std::erase_if(others,
+                          [callee](const auto& followed)
+                          {
+                              const auto* parameter =
+                                  llvm::dyn_cast<llvm::Argument>(followed.first);
+                              return parameter != nullptr && parameter->getParent() == callee;
+                          });
+            const auto into =
+                [&](const llvm::Function& function) -> std::optional<std::vector<CallInto>>
             {
-                // Through selections and variable indices the distance is lost: the place may lie
-                // anywhere past each object.
+                return &function == callee ? std::vector{CallInto{.call = &call}}
+                                           : callsInto(function);
+            };
+            return llvm::all_of(
+                *callee,
+                [&](const llvm::BasicBlock& block)
+                {
+                    const auto* exit = llvm::dyn_cast<llvm::ReturnInst>(block.getTerminator());
+                    return exit == nullptr ||
+                           collectRootedPlaces(*exit->getReturnValue(), offset, into, layout,
+                                               depth + 1, others, places);
+                });
+        }
+
+        /// The same of the pointer `read` gives, from a static pointer the unit only reads and
+        /// writes: wherever any pointer stored there leads. False when it reads another place.
+        bool collectPlacesRead(const llvm::LoadInst& read, std::optional<std::int64_t> offset,
+                               CallsInto callsInto, const llvm::DataLayout& layout, unsigned depth,
+                               const PointersFollowed& following, std::vector<RootedPlace>& places)
+        {
+            const auto* from = llvm::dyn_cast<llvm::GlobalVariable>(read.getPointerOperand());
+            if (from == nullptr || !from->getValueType()->isPointerTy() ||
+                !from->hasInitializer() || !addressOnlyAccessed(*from))
+                return false;
+            PointersFollowed others = following;
+            if (!others.insert({from, offset}).second)
+                return true;
+            // Another unit may call the function storing one there, whatever runs the read.
+            const auto into = [&callsInto](const llvm::Function& function)
+            {
+                return function.hasLocalLinkage() ? callsInto(function)
+                                                  : std::optional<std::vector<CallInto>>{};
+            };
+            return collectRootedPlaces(*from->getInitializer(), offset, into, layout, depth + 1,
+                                       others, places) &&
+                   llvm::all_of(from->users(),
+                                [&](const llvm::User* user)
+                                {
+                                    const auto* store = llvm::dyn_cast<llvm::StoreInst>(user);
+                                    return store != nullptr
+                                               ? collectRootedPlaces(*store->getValueOperand(),
+                                                                     offset, into, layout,
+                                                                     depth + 1, others, places)
+                                               : llvm::isa<llvm::LoadInst>(user);
+                                });
+        }
+
+        bool collectRootedPlaces(const llvm::Value& pointer, std::optional<std::int64_t> offset,
+                                 CallsInto callsInto, const llvm::DataLayout& layout,
+                                 unsigned depth, PointersFollowed& following,
+                                 std::vector<RootedPlace>& places)
+        {
+            // Past a variable index the distance is lost: the place may lie anywhere past the
+            // object.
+            std::vector<std::pair<const llvm::Value*, std::optional<std::int64_t>>> bases;
+            if (const auto pointed = placesPointed(pointer, /*width=*/0, layout))
+                for (const PointedPlace& place : *pointed)
+                    bases.emplace_back(place.base, offset.has_value() && place.array == 0
+                                                       ? std::optional(place.offset + *offset)
+                                                       : std::nullopt);
+            else
+            {
                 llvm::SmallVector<const llvm::Value*, 4> objects;
                 llvm::getUnderlyingObjects(&pointer, objects);
                 for (const llvm::Value* object : objects)
@@ -7368,11 +10199,10 @@ namespace ctrace::concurrency::internal::analysis
             }
             for (const auto& [base, at] : bases)
             {
-                if (llvm::isa<llvm::Function>(base) || llvm::isa<llvm::ConstantPointerNull>(base) ||
-                    llvm::isa<llvm::UndefValue>(base))
+                if (llvm::isa<llvm::ConstantPointerNull>(base) || llvm::isa<llvm::UndefValue>(base))
                     continue;
-                if (llvm::isa<llvm::GlobalVariable>(base) || llvm::isa<llvm::AllocaInst>(base) ||
-                    llvm::isNoAliasCall(base))
+                if (llvm::isa<llvm::Function>(base) || llvm::isa<llvm::GlobalVariable>(base) ||
+                    llvm::isa<llvm::AllocaInst>(base) || isAllocation(base))
                 {
                     places.push_back(RootedPlace{.object = base, .offset = at});
                     continue;
@@ -7380,7 +10210,17 @@ namespace ctrace::concurrency::internal::analysis
                 const auto* parameter = llvm::dyn_cast<llvm::Argument>(base);
                 if (parameter == nullptr)
                 {
-                    places.push_back(RootedPlace{.offset = at, .through = base});
+                    const auto* call = llvm::dyn_cast<llvm::CallBase>(base);
+                    const auto* read = llvm::dyn_cast<llvm::LoadInst>(base);
+                    if (std::vector<RootedPlace> given;
+                        depth < kMaxRootFrames &&
+                        ((call != nullptr && collectPlacesGiven(*call, at, callsInto, layout, depth,
+                                                                following, given)) ||
+                         (read != nullptr && collectPlacesRead(*read, at, callsInto, layout, depth,
+                                                               following, given))))
+                        llvm::append_range(places, given);
+                    else
+                        places.push_back(RootedPlace{.offset = at, .through = base});
                     continue;
                 }
                 if (depth >= kMaxRootFrames)
@@ -7397,9 +10237,12 @@ namespace ctrace::concurrency::internal::analysis
                 for (const CallInto& into : *calls)
                 {
                     constexpr unsigned kThreadArgumentOperand = 3;
-                    const unsigned operand =
-                        into.startsThread ? kThreadArgumentOperand : parameter->getArgNo();
-                    if ((into.startsThread && parameter->getArgNo() != 0) ||
+                    constexpr unsigned kDestroyedOperand = 1;
+                    const unsigned operand = into.startsThread     ? kThreadArgumentOperand
+                                             : into.destroysAtExit ? kDestroyedOperand
+                                                                   : parameter->getArgNo();
+                    if (((into.startsThread || into.destroysAtExit) &&
+                         parameter->getArgNo() != 0) ||
                         operand >= into.call->arg_size())
                         return false;
                     if (!collectRootedPlaces(*into.call->getArgOperand(operand), at, callsInto,
@@ -7410,16 +10253,87 @@ namespace ctrace::concurrency::internal::analysis
             }
             return true;
         }
+
+        /// Adds to `functions` those `constant` holds, as a table does. False when it holds what
+        /// may lead to another.
+        bool holdsFunctions(const llvm::Constant& constant,
+                            std::vector<const llvm::Function*>& functions)
+        {
+            if (llvm::isa<llvm::ConstantAggregate>(constant))
+                return llvm::all_of(
+                    constant.operands(), [&](const llvm::Use& part)
+                    { return holdsFunctions(*llvm::cast<llvm::Constant>(part), functions); });
+            const auto* function = llvm::dyn_cast<llvm::Function>(&constant);
+            if (function != nullptr)
+                functions.push_back(function);
+            return function != nullptr ||
+                   llvm::isa<llvm::ConstantData, llvm::GlobalVariable>(constant);
+        }
+
+        /// The functions `pointer`, one to a function or to the local or the constant one is kept
+        /// in, may lead to, null for any nothing here names: followed as `rootedPlaces` does, and
+        /// read in a constant table wherever the read falls in it.
+        std::vector<const llvm::Function*> functionsLedTo(const llvm::Value& pointer,
+                                                          CallsInto callsInto,
+                                                          const llvm::DataLayout& layout)
+        {
+            std::vector<const llvm::Function*> functions;
+            if (const auto* local = llvm::dyn_cast<llvm::AllocaInst>(&pointer))
+            {
+                for (const llvm::Use& use : local->uses())
+                {
+                    const auto* store = llvm::dyn_cast<llvm::StoreInst>(use.getUser());
+                    const auto* call = llvm::dyn_cast<llvm::CallBase>(use.getUser());
+                    if (store != nullptr && store->getPointerOperand() == local &&
+                        !llvm::isa<llvm::AllocaInst>(store->getValueOperand()))
+                        llvm::append_range(functions, functionsLedTo(*store->getValueOperand(),
+                                                                     callsInto, layout));
+                    else if (call != nullptr ? (!llvm::isa<llvm::IntrinsicInst>(call) ||
+                                                llvm::isa<llvm::MemIntrinsic>(call)) &&
+                                                   !ConcurrencySymbolClassifier::takesFunction(
+                                                       *call, call->getArgOperandNo(&use))
+                                             : !llvm::isa<llvm::LoadInst>(use.getUser()))
+                        functions.push_back(nullptr);
+                }
+                return functions;
+            }
+            PointersFollowed following;
+            std::vector<RootedPlace> places;
+            if (!collectRootedPlaces(pointer, 0, callsInto, layout, 0, following, places))
+                return {nullptr};
+            for (const RootedPlace& place : places)
+            {
+                // A number other than an address, as SIG_IGN, names no code.
+                if (const auto* number = llvm::dyn_cast_or_null<llvm::ConstantExpr>(place.through);
+                    number != nullptr && llvm::isa<llvm::ConstantInt>(number->getOperand(0)))
+                    continue;
+                const auto* read = llvm::dyn_cast_or_null<llvm::LoadInst>(place.through);
+                const llvm::Value* from =
+                    read != nullptr ? read->getPointerOperand() : place.object;
+                const auto* table =
+                    from != nullptr
+                        ? llvm::dyn_cast<llvm::GlobalVariable>(llvm::getUnderlyingObject(from))
+                        : nullptr;
+                if (table == nullptr || !table->isConstant() ||
+                    !table->hasDefinitiveInitializer() ||
+                    !holdsFunctions(*table->getInitializer(), functions))
+                    functions.push_back(llvm::dyn_cast_or_null<llvm::Function>(place.object));
+            }
+            return functions;
+        }
     } // namespace
 
     std::optional<std::vector<RootedPlace>> rootedPlaces(const llvm::Value& pointer,
                                                          std::int64_t offset, CallsInto callsInto,
                                                          const llvm::DataLayout& layout)
     {
-        std::set<std::pair<const llvm::Argument*, std::optional<std::int64_t>>> following;
+        PointersFollowed following;
         std::vector<RootedPlace> places;
         if (!collectRootedPlaces(pointer, offset, callsInto, layout, 0, following, places))
             return std::nullopt;
+        // No object lies in a function.
+        std::erase_if(places, [](const RootedPlace& place)
+                      { return llvm::isa_and_nonnull<llvm::Function>(place.object); });
         return places;
     }
 
@@ -7490,7 +10404,8 @@ namespace ctrace::concurrency::internal::analysis
         const HeldMemberAnalysis held(module);
         const std::unordered_set<const llvm::Function*> possibleStarters =
             possibleThreadStarters(module, classifier);
-        ParameterFootprints footprints(classifier, module.getDataLayout());
+        ParameterFootprints footprints(classifier, module.getDataLayout(), {},
+                                       /*heldToTheLanguage=*/true);
         MemberJoins members{.held = held,
                             .helpers = helpers,
                             .possibleStarters = possibleStarters,

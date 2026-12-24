@@ -2,6 +2,7 @@
 #include "llvm_function_analysis_provider.hpp"
 
 #include <llvm/Analysis/AliasAnalysis.h>
+#include <llvm/Analysis/CycleAnalysis.h>
 #include <llvm/Analysis/LoopInfo.h>
 #include <llvm/IR/Dominators.h>
 #include <llvm/IR/PassManager.h>
@@ -52,6 +53,13 @@ namespace ctrace::concurrency::internal::analysis
     const llvm::LoopInfo& LlvmFunctionAnalysisProvider::getLoopInfo(const llvm::Function& function)
     {
         return impl_->functionAnalysisManager.getResult<llvm::LoopAnalysis>(
+            const_cast<llvm::Function&>(function));
+    }
+
+    const llvm::CycleInfo&
+    LlvmFunctionAnalysisProvider::getCycleInfo(const llvm::Function& function)
+    {
+        return impl_->functionAnalysisManager.getResult<llvm::CycleAnalysis>(
             const_cast<llvm::Function&>(function));
     }
 } // namespace ctrace::concurrency::internal::analysis

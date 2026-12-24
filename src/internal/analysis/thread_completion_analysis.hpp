@@ -6,7 +6,9 @@
 #include <llvm/ADT/STLFunctionalExtras.h>
 
 #include <cstdint>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -135,12 +137,54 @@ namespace ctrace::concurrency::internal::analysis
     joinsBefore(const llvm::Instruction& at, const ConcurrencySymbolClassifier& classifier,
                 const llvm::DataLayout& layout);
 
-    /// The value the pointer `address` is a constant number of bytes past, and that number,
-    /// `extra` added: through the locals unoptimized code keeps a pointer in, as
-    /// `invariantValue` follows them, and the in-bounds offsets the data layout computes
-    /// exactly. Any step LLVM cannot compute exactly stops there, so the value found is the
-    /// pointer that step produces; a sum that overflows, or locals forwarding a pointer around
-    /// a cycle, give nothing.
+    /// Bytes written: `bytes` of them, or any when not given, from `offset` on, and again `times`
+    /// times in all, `every` bytes apart.
+    struct WrittenBytes
+    {
+        std::int64_t offset = 0;
+        std::optional<std::uint64_t> bytes;
+        std::uint64_t every = 0;
+        std::uint64_t times = 1;
+    };
+
+    /// Where a pointer may lie: `offset` bytes past `base`, or in the `array` bytes from there. In
+    /// each `element` of that array, when its size is known, it lies `within` bytes from the start,
+    /// or in the `span` bytes from there when an index picks a place in the element too.
+    struct PointedPlace
+    {
+        /// The array is the one `base` itself points into, whose bounds nothing here tells.
+        static constexpr std::uint64_t kUnbounded = ~std::uint64_t{0};
+        const llvm::Value* base = nullptr;
+        std::int64_t offset = 0;
+        std::uint64_t array = 0;
+        std::uint64_t element = 0;
+        std::int64_t within = 0;
+        std::uint64_t span = 0;
+
+        /// What a write of `bytes` through the pointer may write, past `base`.
+        [[nodiscard]] WrittenBytes written(std::optional<std::uint64_t> bytes) const;
+    };
+
+    /// Every place `pointer`, through which an object of `width` bytes is reached when that is
+    /// known, may lie at: one for each side of the choices it comes from and each value stored in
+    /// the local variables it goes through. A variable index, or a variable moved along, keeps to
+    /// the array it starts in, as the language requires, unless what is reached is larger than that
+    /// array. Nothing when a side is no pointer, or goes from an element back to what holds it.
+    [[nodiscard]] std::optional<std::vector<PointedPlace>>
+    placesPointed(const llvm::Value& pointer, std::uint64_t width, const llvm::DataLayout& layout);
+
+    /// Whether `function`, which this unit does not define, is the C library's fill or copy of
+    /// bytes, checked or not: it writes where its first parameter points while it runs, as many
+    /// bytes as `kFilledLengthOperand` gives, and keeps none of the pointers it is handed.
+    [[nodiscard]] bool fillsBytesOnly(const llvm::Function& function);
+    constexpr unsigned kFilledLengthOperand = 2;
+
+    /// The value the pointer `address` is a constant number of bytes past, and that number, `extra`
+    /// added: through the locals unoptimized code keeps a pointer in, as `invariantValue` follows
+    /// them, and the offsets, in bounds or constant from a global, the data layout computes
+    /// exactly. Any step LLVM cannot compute stops there, so the value found is the pointer that
+    /// step produces; a sum that overflows, or locals forwarding a pointer around a cycle, give
+    /// nothing.
     [[nodiscard]] std::optional<std::pair<const llvm::Value*, std::int64_t>>
     constantOffsetFrom(const llvm::Value& address, std::int64_t extra,
                        const llvm::DataLayout& layout);
@@ -245,20 +289,27 @@ namespace ctrace::concurrency::internal::analysis
         const llvm::Value* base = nullptr;
         std::optional<std::int64_t> offset;
         std::optional<std::int64_t> readAt;
+        /// Without a base, the value itself, in whatever function gives it.
+        const llvm::Value* given = nullptr;
     };
 
-    /// A question the function starting a thread cannot answer alone, because one side is an
-    /// object a caller passes: whether `handed`, the pointer the thread receives, points into
-    /// the object holding the `size` bytes of the handle at `handle`. A base is a parameter of
-    /// the function asked, or a global. The size is unknown while the handle's address is a
-    /// parameter itself, which no type sizes; the call passing a field's address for it tells.
-    /// `entry` is the thread's entry when what it writes past its parameter is known; without
-    /// it, `written` is the number of bytes the thread writes at `handed` when that is all it
-    /// writes there, as for a place it writes directly. Two places found in one object can be
-    /// compared only with one of them: without, the thread may write the handle from anywhere
-    /// in the object. With `byUnknownCode`, `handed` stands for nothing: the thread runs code
-    /// without a body here, which may write any global another unit names and any object whose
-    /// address may come back; the question is whether the handle may lie in one.
+    /// A question the function starting a thread cannot answer alone, because one side is an object
+    /// a caller passes: whether `handed`, the pointer the thread receives, points into the object
+    /// holding the `size` bytes of the handle at `handle`. A base is a parameter of the function
+    /// asked, or a global. The size is unknown while the handle's address is a parameter itself,
+    /// which no type sizes; the call passing a field's address for it tells. `entry` is the
+    /// thread's entry when what it writes past its parameter is known; without it, `written` is the
+    /// number of bytes the thread writes at `handed` when that is all it writes there, as for a
+    /// place it writes directly, and again `times` times in all, `every` bytes apart, as for a
+    /// field of each element of an array. Two places found in one object can be compared only with
+    /// one of them: without, the thread may write the handle from anywhere in the object. With
+    /// `leadsOn`, `handed` is what the thread receives, and it may write through the pointers it
+    /// finds there as well: that one is no address of the handle's object does not tell them apart.
+    /// With `byUnknownCode`, `handed` stands for nothing: the thread runs code without a body here,
+    /// which may write any global another unit names and any object whose address may come back;
+    /// the question is whether the handle may lie in one. With `keptHere`, the function keeps the
+    /// address of what its parameter designates where `handed` may be read: a call of it, which
+    /// names that object, may tell them apart, and with none in sight they may be one.
     struct HandleAliasQuestion
     {
         PlacedPointer handle;
@@ -266,23 +317,35 @@ namespace ctrace::concurrency::internal::analysis
         PlacedPointer handed;
         const llvm::Function* entry = nullptr;
         std::optional<std::uint64_t> written;
+        std::uint64_t every = 0;
+        std::uint64_t times = 1;
+        bool leadsOn = false;
         bool byUnknownCode = false;
+        bool keptHere = false;
     };
 
-    /// What a function writes by other ways than the pointers it is handed, for the units that
-    /// call it without its body: the globals it writes, by program symbol; the functions it calls
-    /// or starts a thread on that may write further, by program symbol; and whether it may write
-    /// anything else, through a pointer read from memory or by code no call names (#241).
+    /// What a function writes, for the units that call it without its body. By other ways than the
+    /// pointers it is handed: the globals it writes, by program symbol, with the bytes written in
+    /// each, from the first to past the last, or anywhere in it when none are given; the functions
+    /// it calls or starts a thread on that may write further, by program symbol; whether it writes
+    /// past a pointer it reads from memory or a call gives it, to any object whose address is kept;
+    /// and whether it may write anything else, by code no call names. Past each pointer it is
+    /// handed, by parameter: the bytes it writes, from that pointer, and for those of
+    /// `withinArray`, anywhere in the array it points into; past one not given, it may write
+    /// anywhere, or hand it on (#241).
     struct WritesAside
     {
-        std::unordered_set<std::string> globals;
+        using Bytes = std::optional<std::pair<std::int64_t, std::int64_t>>;
+        std::set<std::pair<std::string, Bytes>> globals;
         std::unordered_set<std::string> calls;
+        bool pastPointers = false;
         bool anywhere = false;
+        std::map<unsigned, std::set<std::pair<std::int64_t, std::int64_t>>> past;
+        std::set<unsigned> withinArray;
     };
 
-    /// What `function` itself writes by other ways than the pointers its parameters reach,
-    /// outside its locals and the objects it allocates, and the functions it calls or starts a
-    /// thread on that are not the library's (#241).
+    /// What `function` itself writes, outside its locals and the objects it allocates, and the
+    /// functions it calls or starts a thread on that are not the library's (#241).
     [[nodiscard]] WritesAside ownWritesAside(const llvm::Function& function,
                                              ParameterFootprints& footprints);
 
@@ -392,6 +455,8 @@ namespace ctrace::concurrency::internal::analysis
     {
         const llvm::CallBase* call = nullptr;
         bool startsThread = false;
+        /// Or the registration of a destructor, run on the second operand once the program exits.
+        bool destroysAtExit = false;
     };
 
     /// The calls that may run a function. Nothing when some may not show.
@@ -403,6 +468,10 @@ namespace ctrace::concurrency::internal::analysis
     /// unit, or a pointer to it, may call it with anything.
     [[nodiscard]] std::optional<std::vector<CallInto>>
     callsIntoLocal(const llvm::Function& function, const ConcurrencySymbolClassifier& classifier);
+
+    /// The same of the calls this unit makes, whether or not another one may call `function` too.
+    [[nodiscard]] std::optional<std::vector<CallInto>>
+    callsHere(const llvm::Function& function, const ConcurrencySymbolClassifier& classifier);
 
     /// The rooted places `pointer`, `offset` bytes further, may lie at: followed through the
     /// constant offsets and the locals unoptimized code keeps pointers in, a parameter up to what
