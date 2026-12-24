@@ -1,0 +1,124 @@
+{'suite': 660, 'corpus': 1073, 'probes': 2708, 'truth': 980} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 0
+69 mutants, 0 already judged
+k01_no_const KILLED 
+    suite: 3: cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0; cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0
+    unit: 1: testWhatACallWritesThroughItsOperands: call 9 only reads wW
+k02_every_reference_a_const KILLED 
+    suite: 3: cpp_task_whose_handle_an_exchanged_pointer_leads_to_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_the_library_swaps_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_tied_references_replace_race.cpp 1/1 -> 0/1
+    unit: 1: testWhatACallWritesThroughItsOperands: call 9 only reads rR
+k03_getters_write KILLED 
+    truth: 3: binding-count.cpp 0/0 -> 1/0; array_get-local-count.cpp 1/1 -> 0/1; array_get-static-count.cpp 1/1 -> 0/1
+k04_members_named_get_read_only SURVIVED 
+k05_no_view KILLED 
+    suite: 2: cpp_task_whose_handle_a_span_leads_to_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1
+k06_no_references_held SURVIVED 
+k07_views_write_nothing_themselves KILLED 
+    truth: 2: tie-thread.cpp 1/0 -> 0/0; tie_pair-thread.cpp 1/0 -> 0/0
+k08_members_of_containers_write_where_iterators_lead SURVIVED 
+k09_operators_write_where_iterators_lead KILLED 
+    truth: 2: binding-count.cpp 0/0 -> 1/0; pairs_copied-count.cpp 0/0 -> 1/0
+k10_function_objects_write_nothing KILLED 
+    truth: 3: handle_span_fill-thread.cpp 2/0 -> 0/0; handle_span_subspan-thread.cpp 2/0 -> 0/0; kept_span-thread.cpp 1/0 -> 0/0
+k11_lists_of_pointers_lead_to_handles KILLED 
+    suite: 1: cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0
+k12_wrapped_pointers_unchecked SURVIVED 
+k13_views_of_numbers_of_one_byte SURVIVED 
+k14_views_of_numbers_of_no_size KILLED 
+    suite: 1: cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0
+k15_records_viewed_as_their_first_field KILLED 
+    truth: 1: handle_span_of_pairs-thread.cpp 1/0 -> 0/0
+k16_pointers_are_plain_data SURVIVED 
+k17_nothing_works_on_plain_data KILLED 
+    truth: 1: shared_swap-count.cpp 0/0 -> 1/0
+k18_everything_works_on_plain_data KILLED 
+    suite: 1: cpp_task_whose_handle_an_exchanged_pointer_leads_to_race.cpp 1/1 -> 0/1
+k19_empty_classes_take_an_operand KILLED 
+    suite: 1: cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0
+k20_operands_not_counted KILLED 
+    unit: 1: testTheFunctionsHandedToTheStandardLibraryAreTold: each call hands the library the functions expected
+k21_no_object_made SURVIVED 
+k22_constructors_read_what_was_there SURVIVED 
+k23_function_pointers_are_records SURVIVED 
+k30_consts_change_a_local KILLED 
+    suite: 2: cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0
+k31_calls_leave_a_local_alone KILLED 
+    truth: 3: bytes_copied-count.cpp 1/0 -> 0/0; bytes_copied-thread.cpp 1/0 -> 0/0; bytes_in_string-count.cpp 1/0 -> 0/0
+k32_what_comes_back_forgotten KILLED 
+    suite: 1: cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1
+k33_the_program_keeps_nothing_given_back SURVIVED 
+k34_a_part_is_the_whole SURVIVED 
+k35_no_part_is_the_whole KILLED 
+    truth: 1: std_array-count.cpp 0/0 -> 1/0
+k36_nothing_hidden KILLED 
+    suite: 1: cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1
+k37_hidden_holders_overlap_nothing KILLED 
+    suite: 1: cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1
+k38_every_holder_hidden KILLED 
+    truth: 3: exception_ptr-count.cpp 0/0 -> 1/0; handle_shared-local-count.cpp 0/1 -> 1/1; handle_shared-static-count.cpp 0/1 -> 1/1
+k39_operands_hold_nothing KILLED 
+    suite: 1: cpp_task_whose_handle_an_exchanged_pointer_leads_to_race.cpp 1/1 -> 0/1
+k40_records_by_value_hold_addresses KILLED 
+    suite: 2: cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0
+k41_numbers_nowhere_named_hold_addresses SURVIVED 
+k42_numbers_hold_no_address SURVIVED 
+k43_first_distance_past_a_call_only SURVIVED 
+k44_nothing_kept_out_of_sight SURVIVED 
+k45_pointers_stay_in_place KILLED 
+    truth: 1: union_member-count.cpp 1/0 -> 0/0
+k46_an_array_is_no_range KILLED 
+    truth: 2: pool_by_reference-count.cpp 1/0 -> 0/0; pool_of_bytes-count.cpp 1/0 -> 0/0
+k47_a_union_tells_its_types KILLED 
+    truth: 1: union_member-count.cpp 1/0 -> 0/0
+k48_references_lead_anywhere KILLED 
+    truth: 2: map_of_vectors-count.cpp 0/0 -> 1/0; nested_vector-count.cpp 0/0 -> 1/0
+k49_references_of_that_very_size KILLED 
+    truth: 3: base_of_task-thread.cpp 1/0 -> 0/0; handle_reference-local-count.cpp 1/1 -> 0/1; handle_reference-static-count.cpp 1/1 -> 0/1
+k50_bytes_hold_nothing_else SURVIVED 
+k51_no_allocation_has_a_type KILLED 
+    suite: 2: cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0
+k52_plain_data_read_nowhere_named KILLED 
+    truth: 1: shared_swap-count.cpp 0/0 -> 1/0
+k53_its_own_places_hide_the_rest KILLED 
+    truth: 3: base_of_task-thread.cpp 1/0 -> 0/0; reference_wrapper-thread.cpp 1/0 -> 0/0; task_in_pair-thread.cpp 1/0 -> 0/0
+k54_nothing_thrown_by_the_library KILLED 
+    truth: 1: exception_ptr-thread.cpp 1/0 -> 0/0
+k55_bits_cast_are_numbers KILLED 
+    truth: 1: bit_cast-thread.cpp 1/0 -> 0/0
+k56_any_address_made_a_number SURVIVED 
+k57_no_iterator_made_a_number SURVIVED 
+k58_updates_leave_the_address SURVIVED 
+k59_copies_of_library_memory_lost KILLED 
+    truth: 3: data_as_number-thread.cpp 1/0 -> 0/0; data_copied-thread.cpp 1/0 -> 0/0; handle_span_subspan-thread.cpp 2/0 -> 0/0
+k60_no_number_copied KILLED 
+    truth: 1: data_as_number-thread.cpp 1/0 -> 0/0
+k61_registered_destructors_read_elsewhere SURVIVED 
+k62_views_write_nothing KILLED 
+    suite: 1: cpp_task_whose_handle_a_span_leads_to_race.cpp 1/1 -> 0/1
+k63_views_write_anywhere KILLED 
+    suite: 1: cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0
+k64_iterators_written_as_pointers KILLED 
+    suite: 1: cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0
+k65_library_functions_give_their_operand KILLED 
+    truth: 3: map_of_vectors-count.cpp 0/0 -> 1/0; nested_vector-count.cpp 0/0 -> 1/0; handle_shared-local-count.cpp 0/1 -> 1/1
+k66_no_function_called_back_with_addresses KILLED 
+    truth: 1: transform_fields-count.cpp 1/0 -> 0/0
+k67_choices_past_a_parameter_anywhere KILLED 
+    suite: 1: data_race_count_its_thread_chooses_in_its_task_no_fp.c 0/0 -> 1/0
+k68_a_choice_of_anything_past_a_parameter SURVIVED 
+k69_kept_addresses_read_back_past_a_join SURVIVED 
+k70_braces_keep_the_address KILLED 
+    suite: 1: cpp_task_listed_between_braces_whose_thread_counts_no_fp.cpp 0/0 -> 1/0
+k71_braces_lead_nowhere KILLED 
+    suite: 1: cpp_task_whose_handle_a_list_between_braces_leads_to_race.cpp 1/1 -> 0/1
+k72_braces_of_the_library_counted KILLED 
+    suite: 1: cpp_task_listed_between_braces_whose_thread_counts_no_fp.cpp 0/0 -> 1/0
+k73_views_take_one_register KILLED 
+    suite: 1: cpp_task_listed_between_braces_whose_thread_counts_no_fp.cpp 0/0 -> 1/0
+    unit: 1: testTheFunctionsHandedToTheStandardLibraryAreTold: each call hands the library the functions expected
+k74_templates_arguments_unread KILLED 
+    suite: 1: cpp_visible_task_whose_thread_sorts_a_range_by_another_unit_race.cpp 1/0 -> 0/0
+    oracle: nothing
+k75_references_to_references SURVIVED 
+    oracle: nothing
+{'KILLED': 46, 'SURVIVED': 23}
+exit=0

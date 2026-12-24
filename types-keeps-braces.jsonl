@@ -1,0 +1,69 @@
+{"name": "k01_no_const", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0", "cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0", "cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0"], "unit": ["testWhatACallWritesThroughItsOperands: call 9 only reads wW"], "seconds": 32}
+{"name": "k02_every_reference_a_const", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_an_exchanged_pointer_leads_to_race.cpp 1/1 -> 0/1", "cpp_task_whose_handle_the_library_swaps_race.cpp 1/1 -> 0/1", "cpp_task_whose_handle_tied_references_replace_race.cpp 1/1 -> 0/1"], "unit": ["testWhatACallWritesThroughItsOperands: call 9 only reads rR"], "seconds": 30}
+{"name": "k03_getters_write", "verdict": "KILLED", "stage": "truth", "truth": ["binding-count.cpp 0/0 -> 1/0", "array_get-local-count.cpp 1/1 -> 0/1", "array_get-static-count.cpp 1/1 -> 0/1"], "seconds": 780}
+{"name": "k04_members_named_get_read_only", "verdict": "SURVIVED", "seconds": 1296}
+{"name": "k05_no_view", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_a_span_leads_to_race.cpp 1/1 -> 0/1", "cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 58}
+{"name": "k06_no_references_held", "verdict": "SURVIVED", "seconds": 1292}
+{"name": "k07_views_write_nothing_themselves", "verdict": "KILLED", "stage": "truth", "truth": ["tie-thread.cpp 1/0 -> 0/0", "tie_pair-thread.cpp 1/0 -> 0/0"], "seconds": 1284}
+{"name": "k08_members_of_containers_write_where_iterators_lead", "verdict": "SURVIVED", "seconds": 1236}
+{"name": "k09_operators_write_where_iterators_lead", "verdict": "KILLED", "stage": "truth", "truth": ["binding-count.cpp 0/0 -> 1/0", "pairs_copied-count.cpp 0/0 -> 1/0"], "seconds": 1275}
+{"name": "k10_function_objects_write_nothing", "verdict": "KILLED", "stage": "truth", "truth": ["handle_span_fill-thread.cpp 2/0 -> 0/0", "handle_span_subspan-thread.cpp 2/0 -> 0/0", "kept_span-thread.cpp 1/0 -> 0/0"], "seconds": 1181}
+{"name": "k11_lists_of_pointers_lead_to_handles", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0"], "seconds": 49}
+{"name": "k12_wrapped_pointers_unchecked", "verdict": "SURVIVED", "seconds": 1311}
+{"name": "k13_views_of_numbers_of_one_byte", "verdict": "SURVIVED", "seconds": 1369}
+{"name": "k14_views_of_numbers_of_no_size", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0"], "seconds": 61}
+{"name": "k15_records_viewed_as_their_first_field", "verdict": "KILLED", "stage": "truth", "truth": ["handle_span_of_pairs-thread.cpp 1/0 -> 0/0"], "seconds": 1299}
+{"name": "k16_pointers_are_plain_data", "verdict": "SURVIVED", "seconds": 1306}
+{"name": "k17_nothing_works_on_plain_data", "verdict": "KILLED", "stage": "truth", "truth": ["shared_swap-count.cpp 0/0 -> 1/0"], "seconds": 1273}
+{"name": "k18_everything_works_on_plain_data", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_an_exchanged_pointer_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 54}
+{"name": "k19_empty_classes_take_an_operand", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0"], "seconds": 49}
+{"name": "k20_operands_not_counted", "verdict": "KILLED", "stage": "unit", "unit": ["testTheFunctionsHandedToTheStandardLibraryAreTold: each call hands the library the functions expected"], "seconds": 54}
+{"name": "k21_no_object_made", "verdict": "SURVIVED", "seconds": 1334}
+{"name": "k22_constructors_read_what_was_there", "verdict": "SURVIVED", "seconds": 1401}
+{"name": "k23_function_pointers_are_records", "verdict": "SURVIVED", "seconds": 1403}
+{"name": "k30_consts_change_a_local", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0", "cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0"], "seconds": 72}
+{"name": "k31_calls_leave_a_local_alone", "verdict": "KILLED", "stage": "truth", "truth": ["bytes_copied-count.cpp 1/0 -> 0/0", "bytes_copied-thread.cpp 1/0 -> 0/0", "bytes_in_string-count.cpp 1/0 -> 0/0"], "seconds": 626}
+{"name": "k32_what_comes_back_forgotten", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 78}
+{"name": "k33_the_program_keeps_nothing_given_back", "verdict": "SURVIVED", "seconds": 1371}
+{"name": "k34_a_part_is_the_whole", "verdict": "SURVIVED", "seconds": 1370}
+{"name": "k35_no_part_is_the_whole", "verdict": "KILLED", "stage": "truth", "truth": ["std_array-count.cpp 0/0 -> 1/0"], "seconds": 1314}
+{"name": "k36_nothing_hidden", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 80}
+{"name": "k37_hidden_holders_overlap_nothing", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 72}
+{"name": "k38_every_holder_hidden", "verdict": "KILLED", "stage": "truth", "truth": ["exception_ptr-count.cpp 0/0 -> 1/0", "handle_shared-local-count.cpp 0/1 -> 1/1", "handle_shared-static-count.cpp 0/1 -> 1/1"], "seconds": 846}
+{"name": "k39_operands_hold_nothing", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_an_exchanged_pointer_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 73}
+{"name": "k40_records_by_value_hold_addresses", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0", "cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0"], "seconds": 73}
+{"name": "k41_numbers_nowhere_named_hold_addresses", "verdict": "SURVIVED", "seconds": 1374}
+{"name": "k42_numbers_hold_no_address", "verdict": "SURVIVED", "seconds": 1389}
+{"name": "k43_first_distance_past_a_call_only", "verdict": "SURVIVED", "seconds": 1373}
+{"name": "k44_nothing_kept_out_of_sight", "verdict": "SURVIVED", "seconds": 1430}
+{"name": "k45_pointers_stay_in_place", "verdict": "KILLED", "stage": "truth", "truth": ["union_member-count.cpp 1/0 -> 0/0"], "seconds": 1482}
+{"name": "k46_an_array_is_no_range", "verdict": "KILLED", "stage": "truth", "truth": ["pool_by_reference-count.cpp 1/0 -> 0/0", "pool_of_bytes-count.cpp 1/0 -> 0/0"], "seconds": 1491}
+{"name": "k47_a_union_tells_its_types", "verdict": "KILLED", "stage": "truth", "truth": ["union_member-count.cpp 1/0 -> 0/0"], "seconds": 1483}
+{"name": "k48_references_lead_anywhere", "verdict": "KILLED", "stage": "truth", "truth": ["map_of_vectors-count.cpp 0/0 -> 1/0", "nested_vector-count.cpp 0/0 -> 1/0"], "seconds": 1492}
+{"name": "k49_references_of_that_very_size", "verdict": "KILLED", "stage": "truth", "truth": ["base_of_task-thread.cpp 1/0 -> 0/0", "handle_reference-local-count.cpp 1/1 -> 0/1", "handle_reference-static-count.cpp 1/1 -> 0/1"], "seconds": 984}
+{"name": "k50_bytes_hold_nothing_else", "verdict": "SURVIVED", "seconds": 1517}
+{"name": "k51_no_allocation_has_a_type", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0", "cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0"], "seconds": 82}
+{"name": "k52_plain_data_read_nowhere_named", "verdict": "KILLED", "stage": "truth", "truth": ["shared_swap-count.cpp 0/0 -> 1/0"], "seconds": 1511}
+{"name": "k53_its_own_places_hide_the_rest", "verdict": "KILLED", "stage": "truth", "truth": ["base_of_task-thread.cpp 1/0 -> 0/0", "reference_wrapper-thread.cpp 1/0 -> 0/0", "task_in_pair-thread.cpp 1/0 -> 0/0"], "seconds": 793}
+{"name": "k54_nothing_thrown_by_the_library", "verdict": "KILLED", "stage": "truth", "truth": ["exception_ptr-thread.cpp 1/0 -> 0/0"], "seconds": 1521}
+{"name": "k55_bits_cast_are_numbers", "verdict": "KILLED", "stage": "truth", "truth": ["bit_cast-thread.cpp 1/0 -> 0/0"], "seconds": 1521}
+{"name": "k56_any_address_made_a_number", "verdict": "SURVIVED", "seconds": 1527}
+{"name": "k57_no_iterator_made_a_number", "verdict": "SURVIVED", "seconds": 1541}
+{"name": "k58_updates_leave_the_address", "verdict": "SURVIVED", "seconds": 1497}
+{"name": "k59_copies_of_library_memory_lost", "verdict": "KILLED", "stage": "truth", "truth": ["data_as_number-thread.cpp 1/0 -> 0/0", "data_copied-thread.cpp 1/0 -> 0/0", "handle_span_subspan-thread.cpp 2/0 -> 0/0"], "seconds": 709}
+{"name": "k60_no_number_copied", "verdict": "KILLED", "stage": "truth", "truth": ["data_as_number-thread.cpp 1/0 -> 0/0"], "seconds": 1471}
+{"name": "k61_registered_destructors_read_elsewhere", "verdict": "SURVIVED", "seconds": 1478}
+{"name": "k62_views_write_nothing", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_a_span_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 82}
+{"name": "k63_views_write_anywhere", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0"], "seconds": 79}
+{"name": "k64_iterators_written_as_pointers", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0"], "seconds": 78}
+{"name": "k65_library_functions_give_their_operand", "verdict": "KILLED", "stage": "truth", "truth": ["map_of_vectors-count.cpp 0/0 -> 1/0", "nested_vector-count.cpp 0/0 -> 1/0", "handle_shared-local-count.cpp 0/1 -> 1/1"], "seconds": 966}
+{"name": "k66_no_function_called_back_with_addresses", "verdict": "KILLED", "stage": "truth", "truth": ["transform_fields-count.cpp 1/0 -> 0/0"], "seconds": 1498}
+{"name": "k67_choices_past_a_parameter_anywhere", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_count_its_thread_chooses_in_its_task_no_fp.c 0/0 -> 1/0"], "seconds": 64}
+{"name": "k68_a_choice_of_anything_past_a_parameter", "verdict": "SURVIVED", "seconds": 1452}
+{"name": "k69_kept_addresses_read_back_past_a_join", "verdict": "SURVIVED", "seconds": 1470}
+{"name": "k70_braces_keep_the_address", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_listed_between_braces_whose_thread_counts_no_fp.cpp 0/0 -> 1/0"], "seconds": 80}
+{"name": "k71_braces_lead_nowhere", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_a_list_between_braces_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 77}
+{"name": "k72_braces_of_the_library_counted", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_listed_between_braces_whose_thread_counts_no_fp.cpp 0/0 -> 1/0"], "seconds": 81}
+{"name": "k73_views_take_one_register", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_listed_between_braces_whose_thread_counts_no_fp.cpp 0/0 -> 1/0"], "unit": ["testTheFunctionsHandedToTheStandardLibraryAreTold: each call hands the library the functions expected"], "seconds": 66}
+{"name": "k74_templates_arguments_unread", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_visible_task_whose_thread_sorts_a_range_by_another_unit_race.cpp 1/0 -> 0/0"], "oracle": [], "seconds": 137}
+{"name": "k75_references_to_references", "verdict": "SURVIVED", "oracle": [], "seconds": 1434}
