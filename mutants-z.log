@@ -1,0 +1,89 @@
+{'suite': 743, 'corpus': 1073, 'probes': 2708, 'truth': 1068} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 0
+45 mutants, 0 already judged
+z01_no_function_handed KILLED 
+    suite: 3: cpp_task_whose_handle_a_chosen_callback_replaces_race.cpp 1/1 -> 0/1; cpp_visible_task_whose_thread_invokes_a_reference_race.cpp 1/0 -> 0/0; cpp_visible_task_whose_thread_sorts_a_range_by_another_unit_race.cpp 1/0 -> 0/0
+    unit: 1: testTheFunctionsHandedToTheStandardLibraryAreTold: each call hands the library the functions expected
+z02_every_operand_a_function KILLED 
+    suite: 3: cpp_derived_task_whose_count_a_list_leads_to_no_fp.cpp 0/0 -> 1/0; cpp_listed_constant_task_whose_thread_changes_its_text_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0
+    unit: 1: testTheFunctionsHandedToTheStandardLibraryAreTold: each call hands the library the functions expected
+z03_place_not_told_no_function KILLED 
+    unit: 1: testTheFunctionsHandedToTheStandardLibraryAreTold: each call hands the library the functions expected
+z06_only_const_members KILLED 
+    suite: 1: cpp_task_whose_count_an_optional_and_a_map_lead_to_no_fp.cpp 0/0 -> 1/0
+    unit: 1: testTheStandardLibraryIsToldByItsNames: _ZNKRSt8optionalIiE5valueEv is the C++ library's / _ZNOSt8optionalIiEdeEv is the C++ library's
+z07_any_folder_named_as_the_library_s KILLED 
+    unit: 1: testCodeInTheLibraryNamespaceIsToldByItsFile: _ZNKSt4hashI4NameEclERKS0_ is not the C++ library's
+z09_terminate_takes_a_function KILLED 
+    suite: 1: cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0
+z10_pointers_caught_as_exceptions KILLED 
+    suite: 1: cpp_task_whose_handle_a_thrown_address_leads_to_race.cpp 1/1 -> 0/1
+z11_exceptions_of_the_program_as_the_library_s KILLED 
+    suite: 1: cpp_task_whose_handle_a_caught_exception_replaces_race.cpp 1/1 -> 0/1
+z12_calls_on_an_exception_unknown KILLED 
+    suite: 1: cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0
+z13_exceptions_any_object KILLED 
+    suite: 2: cpp_task_whose_count_a_kept_exception_leads_to_no_fp.cpp 0/0 -> 1/0; cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0
+z17_functions_handed_to_the_library_forgotten KILLED 
+    suite: 3: cpp_task_whose_handle_a_chosen_callback_replaces_race.cpp 1/1 -> 0/1; cpp_visible_task_whose_thread_has_the_library_call_another_unit_race.cpp 1/0 -> 0/0; cpp_visible_task_whose_thread_invokes_a_reference_race.cpp 1/0 -> 0/0
+z18_sides_of_a_choice_lost KILLED 
+    suite: 1: cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0
+z19_virtual_functions_called_by_pointer KILLED 
+    suite: 1: cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0
+z20_no_table_calls_back SURVIVED 
+z21_unknown_code_calls_no_virtual_function KILLED 
+    suite: 1: cpp_task_whose_handle_a_caught_exception_replaces_race.cpp 1/1 -> 0/1
+z22_functions_of_other_units_never_run_back KILLED 
+    suite: 1: cpp_visible_task_whose_thread_releases_by_another_unit_race.cpp 1/0 -> 0/0
+z23_functions_the_library_names_forgotten SURVIVED 
+z24_runtime_runs_nothing_back KILLED 
+    suite: 1: cpp_task_whose_handle_a_call_made_once_replaces_race.cpp 1/1 -> 0/1
+z25_callables_hold_functions_seen KILLED 
+    suite: 2: cpp_task_whose_handle_a_coroutine_replaces_race.cpp 1/1 -> 0/1; cpp_visible_task_whose_thread_calls_another_unit_callable_race.cpp 1/0 -> 0/0
+z26_functions_handed_run_all_back SURVIVED 
+z27_library_calls_on_its_own_classes_only KILLED 
+    suite: 1: cpp_task_whose_handle_a_destructor_the_library_calls_replaces_race.cpp 1/1 -> 0/1
+z28_library_calls_on_every_class KILLED 
+    suite: 1: cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0
+z29_pointers_to_members_never_virtual KILLED 
+    truth: 1: mem_fn_virtual-static-handle.cpp 1/0 -> 0/0
+z30_waits_run_nothing KILLED 
+    suite: 1: cpp_task_whose_handle_a_wait_condition_replaces_race.cpp 1/1 -> 0/1
+z31_object_gives_its_own_address KILLED 
+    suite: 3: cpp_listed_constant_task_whose_thread_changes_its_text_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0; cpp_pool_whose_thread_prints_and_names_its_workers_no_fp.cpp 0/0 -> 1/0
+z32_visible_holders_read_here_only KILLED 
+    suite: 3: cpp_task_handed_through_an_inline_function_to_other_units_race.cpp 1/0 -> 0/0; cpp_task_kept_by_name_in_a_map_other_units_read_race.cpp 1/0 -> 0/0; cpp_task_whose_address_a_reference_into_a_list_shows_race.cpp 1/0 -> 0/0
+z33_table_of_a_class_as_its_base KILLED 
+    suite: 1: cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0
+z34_bases_forgotten KILLED 
+    suite: 1: cpp_task_whose_handle_a_stream_buffer_replaces_race.cpp 1/1 -> 0/1
+z35_exceptions_of_other_units_untold SURVIVED 
+z40_unknown_code_runs_nothing_back KILLED 
+    suite: 3: cpp_task_whose_handle_a_call_made_once_replaces_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_a_copied_callback_replaces_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_a_coroutine_replaces_race.cpp 1/1 -> 0/1
+z41_unknown_code_runs_entries_too SURVIVED 
+z42_constructors_run_back KILLED 
+    suite: 1: cpp_task_holding_a_condition_variable_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0
+z43_address_never_lost KILLED 
+    suite: 3: cpp_task_given_back_by_an_inline_function_handed_elsewhere_race.cpp 1/0 -> 0/0; cpp_task_handed_through_an_inline_function_to_other_units_race.cpp 1/0 -> 0/0; cpp_task_kept_by_name_in_a_map_other_units_read_race.cpp 1/0 -> 0/0
+z44_address_kept_is_lost KILLED 
+    suite: 3: cpp_task_holding_a_condition_variable_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0; cpp_task_holding_a_string_whose_thread_calls_elsewhere_no_fp.cpp 0/0 -> 1/0; cpp_task_keeping_its_own_address_whose_thread_prints_its_text_no_fp.cpp 0/0 -> 1/0
+z47_results_never_lead_back KILLED 
+    suite: 1: data_race_static_task_handing_what_a_copy_into_it_returns_race.c 1/0 -> 0/0
+z48_untold_writes_of_other_units_forgotten SURVIVED 
+z49_unknown_code_reads_no_holder KILLED 
+    suite: 1: data_race_static_task_sending_its_kept_address_race.c 1/0 -> 0/0
+z50_malloc_is_any_call SURVIVED 
+z51_free_keeps KILLED 
+    suite: 3: cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_a_reference_to_a_padded_class_leads_to_no_fp.cpp 0/0 -> 1/0
+z52_own_identifier_replaces_the_handle KILLED 
+    suite: 1: data_race_local_task_whose_thread_stores_its_identifier_race.c 1/0 -> 2/0
+z53_own_handle_never_written KILLED 
+    suite: 3: data_race_local_task_keeping_its_address_whose_thread_replaces_its_handle_race.c 2/1 -> 1/1; data_race_local_task_kept_by_another_whose_thread_replaces_its_handle_race.c 2/1 -> 1/1; data_race_local_task_whose_thread_is_handed_the_handle_it_replaces_race.c 2/1 -> 1/1
+z54_footprints_never_go_further SURVIVED 
+z55_nothing_read_in_the_object_goes_on KILLED 
+    suite: 3: cpp_task_whose_count_a_named_slot_leads_to_no_fp.cpp 1/0 -> 0/0; cpp_task_whose_handle_a_captured_list_leads_to_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_a_copied_view_leads_to_race.cpp 1/1 -> 0/1
+z56_copies_hold_nothing KILLED 
+    suite: 2: data_race_static_task_copied_with_its_kept_address_race.c 1/0 -> 0/0; data_race_task_whose_handle_a_function_past_its_record_replaces_race.c 1/1 -> 0/1
+z57_program_returns_its_own_address_unseen KILLED 
+    suite: 3: cpp_task_given_back_by_an_inline_function_handed_elsewhere_race.cpp 1/0 -> 0/0; cpp_task_whose_count_a_named_slot_leads_to_no_fp.cpp 1/0 -> 0/0; cpp_task_whose_handle_an_array_of_slots_leads_to_race.cpp 1/1 -> 0/1
+{'KILLED': 37, 'SURVIVED': 8}
+exit=0
