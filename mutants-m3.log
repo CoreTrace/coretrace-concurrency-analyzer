@@ -1,0 +1,60 @@
+{'suite': 743, 'corpus': 1073, 'probes': 2708, 'truth': 1838} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 0
+69 mutants, 0 already judged
+k01_conversions_not_kept KILLED 
+    suite: 3: data_race_handle_replaced_from_a_loop_left_on_a_narrowed_value_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_narrowed_loop_beside_five_other_tests_race.c 3/1 -> 0/1; data_race_thread_joined_when_a_narrowed_value_holds_race.c 1/1 -> 0/1
+    unit: 2: testInvariantConditionsKeepTheConversionsOfTheirOperands: whole and low.byte may differ / whole and rounded may differ / low.byte and low.half may differ / low.byte and signed.byte may differ; testBlockRunsSplitOnTheConditionsBranchesTest: tests of a value and of its low byte may not: three runs / beside five others, a value and its low byte still leave three
+    oracle: c-1: FAIL f116: block  runs 1 times, bound 0; c-2: FAIL f148: key of  holds and does not in one run
+k02_conversion_type_dropped KILLED 
+    unit: 1: testInvariantConditionsKeepTheConversionsOfTheirOperands:  (exit -11)
+    oracle: loops-1: exit -11; loops-2: exit -11
+k03_conversion_opcode_dropped KILLED 
+    unit: 1: testInvariantConditionsKeepTheConversionsOfTheirOperands: whole and widened.back test one value / low.byte and low.half may differ / low.byte and signed.byte may differ
+    oracle: c-1: FAIL f116: key of  holds and does not in one run; c-3: FAIL f167: key of  holds and does not in one run
+k04_partial_read_not_kept KILLED 
+    unit: 1: testInvariantConditionsKeepTheConversionsOfTheirOperands: read.byte and read.half may differ
+    oracle: cWAYS-3: FAIL f111: key of  holds and does not in one run
+k05_conversions_not_merged KILLED 
+    unit: 1: testInvariantConditionsKeepTheConversionsOfTheirOperands: whole and widened.back test one value
+    oracle: nothing
+k06_identity_kept KILLED 
+    unit: 1: testInvariantConditionsKeepTheConversionsOfTheirOperands: whole and widened.back test one value
+    oracle: nothing
+k08_returns_twice_ignored KILLED 
+    suite: 2: data_race_identifier_returned_in_a_round_longjmp_repeats_race.c 2/1 -> 1/0; data_race_identifier_returned_in_a_round_longjmp_repeats_race.c in a project 2/1 -> 1/0
+    unit: 1: testBlockRunsSplitOnTheConditionsBranchesTest: coming back to setjmp runs the block again, which no count of rounds tells
+    oracle: nothing
+k10_no_condition KILLED 
+    suite: 3: data_race_handle_replaced_from_a_loop_beside_five_other_tests_no_fp.c 0/1 -> 3/1; data_race_handle_replaced_from_a_loop_kept_on_the_same_byte_no_fp.c 0/1 -> 3/1; data_race_handle_replaced_from_a_loop_kept_on_the_whole_value_no_fp.c 0/1 -> 3/1
+    unit: 2: testBlockRunsSplitOnAConditionOfTheRun: a break on argc > 1 makes two runs either way / past the two runs, only the inner test stays no more / a break unless argc > 1 makes two runs, past which only the inner test ends; testBlockRunsSplitOnTheConditionsBranchesTest: two tests of one value agree: one run / tests of a value and of its low byte may not: three runs / five other conditions beside leave the one run / five others tested as often, but not around the block, too / beside five others, a value and its low byte still leave three / a call's result holds thro
+    oracle: nothing
+k11_conditions_as_met KILLED 
+    suite: 2: data_race_handle_replaced_from_a_loop_beside_five_other_tests_no_fp.c 0/1 -> 3/1; data_race_handle_replaced_from_a_loop_beside_five_other_tests_no_fp.c in a project 0/1 -> 3/1
+    unit: 1: testBlockRunsSplitOnTheConditionsBranchesTest: five other conditions beside leave the one run / five others tested as often, but not around the block, too / beside five others, a value and its low byte still leave three
+    oracle: nothing
+k12_least_tested_first KILLED 
+    suite: 2: data_race_handle_replaced_from_a_loop_beside_five_other_tests_no_fp.c 0/1 -> 3/1; data_race_handle_replaced_from_a_loop_beside_five_other_tests_no_fp.c in a project 0/1 -> 3/1
+    unit: 1: testBlockRunsSplitOnTheConditionsBranchesTest: five other conditions beside leave the one run / five others tested as often, but not around the block, too / beside five others, a value and its low byte still leave three
+    oracle: nothing
+k13_every_branch_weighs KILLED 
+    unit: 1: testBlockRunsSplitOnTheConditionsBranchesTest: five others tested as often, but not around the block, too / beside five others, a value and its low byte still leave three
+    oracle: nothing
+k28_no_two_conditions_equal KILLED 
+    suite: 2: data_race_handle_replaced_from_a_loop_beside_five_other_tests_no_fp.c 0/1 -> 3/1; data_race_handle_replaced_from_a_loop_beside_five_other_tests_no_fp.c in a project 0/1 -> 3/1
+    unit: 1: testBlockRunsSplitOnTheConditionsBranchesTest: five other conditions beside leave the one run / five others tested as often, but not around the block, too
+    oracle: c-1: FAIL f116: block  runs 2 times, bound 1; c-2: FAIL f102: block  runs 1 times, bound 0
+k15_first_case_only KILLED 
+    suite: 3: data_race_handle_replaced_from_a_branch_past_the_step_of_a_loop_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_break_two_loops_down_in_three_rounds_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_break_two_loops_down_in_two_rounds_race.c 1/1 -> 0/1
+    unit: 5: testBlockRunsOfLoopsLoweredFromALocalCounter: a way back to the test skipping the step bounds nothing; testBlockRunsOfCyclesNestedOrBuiltByGoto: a block entering a cycle goto builds before its test runs twice / an inner loop a break leaves before its step runs in every outer round; testBlockRunsRefuseACounterNotSetOnEveryWayIn: a counter set on one way in only bounds nothing; testBlockRunsSplitOnAConditionOfTheRun: a break when argc > 1 holds and argc > 2 does not makes three runs / a test whose stay avoids the block does not end past its last run / a break unless argc > 1 makes two runs, past which only the inner test ends; testBlockRunsSplitOnTheConditionsBranchesTest: tests of a value and of its low byte may not: three runs / beside five others, a value and its low byte still leave three
+    oracle: c-1: FAIL f103: block  runs 1 times, bound 0; c-2: FAIL f100: block  runs 1 times, bound 0
+k16_argument_of_another_type KILLED 
+    unit: 1: testConstantInCallIsOfTheTypeRead: a constant of another type decides nothing
+    oracle: nothing
+k17_slot_read_as_another_type KILLED 
+    unit: 1: testConstantInCallIsOfTheTypeRead: a part of the slot is not what was stored
+    oracle: ir-2: FAIL g155: constantInCall gives another value than t12 has
+k18_slot_read_volatile KILLED 
+    unit: 1: testConstantInCallIsOfTheTypeRead: watched may be anything
+    oracle: nothing
+k19_undefined_taken_as_constant KILLED 
+    unit: 1: testConstantInCallIsOfTheTypeRead: loose may be anything
+    oracle: nothing
