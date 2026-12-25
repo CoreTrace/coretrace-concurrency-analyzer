@@ -29,3 +29,23 @@ n15_own_text_read_beside KILLED
     suite: 2: cpp_listed_constant_task_whose_thread_changes_its_text_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_a_tied_pointer_leads_to_no_fp.cpp 0/0 -> 1/0
 n16_flags_beside_an_iterator_lose_it KILLED 
     suite: 2: cpp_task_whose_count_an_optional_and_a_map_lead_to_no_fp.cpp 0/0 -> 1/0; data_race_task_whose_count_an_atomic_pointer_leads_to_no_fp.c 0/0 -> 1/0
+n18_numbers_handed_to_the_library SURVIVED 
+n19_destructors_at_exit_run_now KILLED 
+    truth: 1: singleton-count.cpp 0/0 -> 1/0
+n78_padding_allowed_everywhere KILLED 
+    suite: 1: cpp_task_whose_count_an_atomic_of_the_library_leads_to_no_fp.cpp 0/0 -> 1/0
+n79_lists_between_braces_kept KILLED 
+    truth: 3: local_list-count.cpp 0/0 -> 1/0; vector_at-local-count.cpp 1/1 -> 2/1; vector_at-static-count.cpp 0/1 -> 1/1
+n62_no_member KILLED 
+    suite: 1: cpp_task_whose_handle_a_pointer_to_a_member_leads_to_race.cpp 1/1 -> 0/1
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: only std::invoke is handed a pointer to a member, not call 18
+n63_no_bytes KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: call 7 hands t ca, expected t cba / call 19 hands a - a, expected ba - ba
+n64_tied_references_of_no_size KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: iterators over numbers and references to some lead to numbers, not those to tasks or to pairs
+n67_no_pointer_copied KILLED 
+    suite: 1: cpp_task_whose_count_a_tied_pointer_leads_to_no_fp.cpp 0/0 -> 1/0
+n68_every_pointer_copied KILLED 
+    truth: 2: exchanged-thread.cpp 1/0 -> 0/0; tied-thread.cpp 1/0 -> 0/0
+n70_no_search KILLED 
+    truth: 3: raw-find.cpp 0/0 -> 1/0; count-text.cpp 0/0 -> 1/0; find-text.cpp 0/0 -> 1/0
