@@ -1,0 +1,79 @@
+{'suite': 743, 'corpus': 1073, 'probes': 2708, 'truth': 1623} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 1
+49 mutants, 0 already judged
+y01_library_is_unknown KILLED 
+    suite: 3: cpp_derived_task_whose_count_a_list_leads_to_no_fp.cpp 0/0 -> 1/0; cpp_listed_constant_task_whose_thread_changes_its_text_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0
+    unit: 5: testWhatACallWritesThroughItsOperands: call 9 only reads ww; testTheStandardLibraryIsToldByItsNames: _ZN9__gnu_cxx17__normal_iteratorIPiSt6vectorIiSaIiEEEppEv is the C++ library's / _ZNKRSt8optionalIiE5valueEv is the C++ library's / _ZNKSt3mapIiiE4sizeEv is the C++ library's / _ZNOSt8optionalIiEdeEv is the C++ library's / _ZNSolsEi is the C++ library's / _ZNSt3__16vectorIiNS_9allocatorIiEEE5clearB8; testCodeInTheLibraryNamespaceIsToldByItsFile: _ZNSt6vectorIiSaIiEE5clearEv is the C++ library's / _ZNSt3__16vectorIiNS_9allocatorIiEEE5clearEv is the C++ library's; testTheFunctionsHandedToTheStandardLibraryAreTold: each call hands the library the functions expected; testWhatTheStandardLibraryTakesIsToldByItsTypes: iterators over numbers and references to some lead to numbers, not those to tasks or to pairs / call 0 hands - - -, expected vr vr c / call 1 hands - - -, expected vr vr c / call 2 hands - - -, expected Vr Vr - / call 3 hands - - -, expected Vr Vr - / call 4 hands - - -, expected t r c / call 5 hand
+y02_threads_are_the_library_s KILLED 
+    unit: 1: testTheStandardLibraryIsToldByItsNames: _ZNSt3__16threadD1Ev is not the C++ library's / _ZNSt6thread4joinEv is not the C++ library's / _ZNSt7jthreadC1Ev is not the C++ library's
+y03_specializations_are_the_library_s KILLED 
+    suite: 1: cpp_task_whose_handle_a_specialization_replaces_race.cpp 1/1 -> 0/1
+    unit: 1: testCodeInTheLibraryNamespaceIsToldByItsFile: _ZNKSt4hashI3KeyEclERKS0_ is not the C++ library's / _ZNKSt4hashI4NameEclERKS0_ is not the C++ library's
+y04_local_names_are_the_program_s KILLED 
+    suite: 3: cpp_listed_constant_task_whose_thread_changes_its_text_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0
+    unit: 1: testTheStandardLibraryIsToldByItsNames: _ZZN9__gnu_cxx6__stoaIlicJiEEET0_PFT_PKT1_PPS3_DpT2_EPKcS5_PmS9_EN11_Save_errnoD2Ev is the C++ library's
+y05_terminate_is_the_program_s KILLED 
+    suite: 3: cpp_derived_task_whose_count_a_list_leads_to_no_fp.cpp 0/0 -> 1/0; cpp_listed_constant_task_whose_thread_changes_its_text_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0
+    unit: 1: testTheStandardLibraryIsToldByItsNames: __clang_call_terminate is the C++ library's
+y06_no_const KILLED 
+    suite: 3: cpp_listed_constant_task_whose_thread_changes_its_text_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0
+    unit: 2: testWhatACallWritesThroughItsOperands: call 9 only reads wW; testWhatTheStandardLibraryTakesIsToldByItsTypes: call 0 hands vr vr -, expected vr vr c / call 1 hands vr vr -, expected vr vr c / call 4 hands t r -, expected t r c / call 5 hands t -, expected t c / call 7 hands t ba, expected t cba / call 15 hands vr vr -, expected vr vr c / call 17 hands m -, expected m c / call 22 hands mt r r -, expected mt 
+y07_every_parameter_const KILLED 
+    suite: 3: cpp_constant_task_laid_out_as_another_whose_handle_a_cast_leads_to_race.cpp 1/1 -> 0/1; cpp_task_whose_address_a_pointer_of_another_unit_takes_race.cpp 1/0 -> 0/0; cpp_task_whose_handle_a_cast_to_its_class_leads_to_race.cpp 1/1 -> 0/1
+    unit: 2: testWhatACallWritesThroughItsOperands: call 9 only reads rR; testWhatTheStandardLibraryTakesIsToldByItsTypes: call 0 hands cvr cvr c, expected vr vr c / call 1 hands vr cvr c, expected vr vr c / call 2 hands cVr cVr c, expected Vr Vr - / call 3 hands Vr cVr c, expected Vr Vr - / call 4 hands t cr c, expected t r c / call 6 hands t c, expected t - / call 8 hands c c, expected - - / call 9 hands v c, expected
+y08_object_counted_as_a_parameter KILLED 
+    suite: 3: cpp_listed_constant_task_whose_thread_changes_its_text_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0
+    unit: 3: testWhatACallWritesThroughItsOperands: call 12 only reads ww; testTheFunctionsHandedToTheStandardLibraryAreTold: each call hands the library the functions expected; testWhatTheStandardLibraryTakesIsToldByItsTypes: iterators over numbers and references to some lead to numbers, not those to tasks or to pairs / call 4 hands r r r, expected t r c / call 5 hands - -, expected t c / call 6 hands - -, expected t - / call 7 hands - -, expected t cba / call 9 hands - -, expected v - / call 11 hands rm r, expected m a 
+y09_streams_give_the_operand_back KILLED 
+    suite: 1: cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0
+    unit: 1: testWhatACallWritesThroughItsOperands: call 9 only reads wr
+y10_results_of_the_library_apart KILLED 
+    suite: 3: cpp_constant_task_laid_out_as_another_whose_handle_a_cast_leads_to_race.cpp 1/1 -> 0/1; cpp_derived_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1; cpp_numbered_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1
+    unit: 1: testWhatACallWritesThroughItsOperands: call 12 only reads wR
+y11_parts_always_apart KILLED 
+    suite: 3: cpp_constant_task_laid_out_as_another_whose_handle_a_cast_leads_to_race.cpp 1/1 -> 0/1; cpp_derived_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1; cpp_numbered_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1
+y12_parts_never_apart KILLED 
+    suite: 3: cpp_listed_constant_task_whose_thread_changes_its_text_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0
+y13_part_as_the_indexing_names_it KILLED 
+    suite: 1: cpp_visible_task_whose_thread_waits_for_a_future_no_fp.cpp 0/0 -> 1/0
+    oracle: nothing
+y15_library_calls_nothing_of_the_program KILLED 
+    suite: 3: cpp_task_whose_handle_a_call_made_once_replaces_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_a_callable_handed_its_address_replaces_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_a_coroutine_replaces_race.cpp 1/1 -> 0/1
+y16_no_virtual_function_out_of_sight KILLED 
+    suite: 1: cpp_task_whose_handle_a_stream_buffer_replaces_race.cpp 1/1 -> 0/1
+y17_every_virtual_function_out_of_sight KILLED 
+    suite: 1: cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0
+y19_nothing_written_past_what_the_library_hands KILLED 
+    suite: 2: cpp_task_whose_handle_a_callable_handed_its_address_replaces_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_a_function_called_once_replaces_race.cpp 1/1 -> 0/1
+y20_callables_never_go_around KILLED 
+    truth: 3: around_reference-local.cpp 1/1 -> 0/1; around_reference-static.cpp 1/1 -> 0/1; around_reference-visible.cpp 1/1 -> 0/1
+y21_race_analysis_trusts_the_library KILLED 
+    suite: 1: cpp_visible_task_whose_thread_waits_for_a_future_no_fp.cpp 0/0 -> 1/0
+y30_index_leads_anywhere KILLED 
+    unit: 1: testPlacesOfAPointerStayInTheirArray: letter lies at task+0[88/1+0:0] / item lies at task+0[88/8+0:0] / weight lies at task+0[88/8+4:0] / before lies at task+0[88/8+4:0] / cell lies at task+0[88/12+0:12] / holder lies at task+0[88/8+36:0]
+y31_elements_forgotten KILLED 
+    suite: 3: cpp_pool_whose_thread_prints_and_names_its_workers_no_fp.cpp 0/0 -> 1/0; data_race_pool_handed_to_its_thread_no_fp.c 0/0 -> 1/0; data_race_pool_whose_thread_writes_beside_the_handles_no_fp.c 0/0 -> 1/0
+    unit: 1: testPlacesOfAPointerStayInTheirArray: four bytes of each element are written
+y32_wider_than_the_array_kept KILLED 
+    unit: 1: testPlacesOfAPointerStayInTheirArray: holder lies at task+20[32/8+36:0]
+Traceback (most recent call last):
+  File "/tmp/cta/campaign/run_mutants.py", line 128, in <module>
+    for got in pool.map(one, entries):
+               ~~~~~~~~^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 625, in result_iterator
+    yield _result_or_cancel(fs.pop())
+          ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 318, in _result_or_cancel
+    return fut.result(timeout)
+           ~~~~~~~~~~^^^^^^^^^
+  File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 460, in result
+    return self.__get_result()
+           ~~~~~~~~~~~~~~~~~^^
+  File "/usr/local/lib/python3.13/concurrent/futures/_base.py", line 402, in __get_result
+    raise self._exception
+  File "/usr/local/lib/python3.13/concurrent/futures/thread.py", line 59, in run
+    result = self.fn(*self.args, **self.kwargs)
+  File "/tmp/cta/campaign/run_mutants.py", line 101, in one
+    first = job[0] if isinstance(job[0], str) else job[0][0]
+                                                   ~~~~~~^^^
+IndexError: list index out of range
+exit=1
