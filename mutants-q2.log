@@ -8,3 +8,7 @@ q53_what_a_call_gives_is_unnamed SURVIVED
 q54_destructors_at_exit_put_it KILLED 
     suite: 1: cpp_task_whose_count_a_list_of_nodes_leads_to_no_fp.cpp 0/0 -> 1/0
 q55_every_function_gives_to_the_library SURVIVED 
+q56_short_reads_beyond_give_it KILLED 
+    truth: 2: number_beside-count.cpp 0/0 -> 1/0; nodes-count.cpp 0/0 -> 1/0
+{'SURVIVED': 4, 'KILLED': 3}
+exit=0

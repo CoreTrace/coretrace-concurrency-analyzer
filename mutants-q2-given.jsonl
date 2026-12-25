@@ -23,3 +23,4 @@
 {"name": "q53_what_a_call_gives_is_unnamed", "verdict": "SURVIVED", "seconds": 3663}
 {"name": "q54_destructors_at_exit_put_it", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_count_a_list_of_nodes_leads_to_no_fp.cpp 0/0 -> 1/0"], "seconds": 85}
 {"name": "q55_every_function_gives_to_the_library", "verdict": "SURVIVED", "seconds": 3669}
+{"name": "q56_short_reads_beyond_give_it", "verdict": "KILLED", "stage": "truth", "truth": ["number_beside-count.cpp 0/0 -> 1/0", "nodes-count.cpp 0/0 -> 1/0"], "seconds": 3402}
