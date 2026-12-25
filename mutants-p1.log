@@ -6,3 +6,31 @@ p01_replaced_packs_unread KILLED
 p02_packs_of_aliases_unread KILLED 
     unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: call 25 hands v v, expected m c
     oracle: nothing
+p03_replaced_packs_take_no_number SURVIVED 
+    oracle: nothing
+p04_variants_of_darwin_unread SURVIVED 
+p05_variants_of_darwin_unread_there SURVIVED 
+p06_functions_llvm_does_not_know_run_anything KILLED 
+    suite: 2: cpp_visible_task_whose_thread_works_on_its_values_no_fp.cpp 0/0 -> 1/0; data_race_visible_task_whose_thread_calls_the_c_library_no_fp.c 0/0 -> 1/0
+p07_no_class_of_the_program KILLED 
+    suite: 1: cpp_task_whose_handle_a_destructor_the_library_calls_replaces_race.cpp 1/1 -> 0/1
+    unit: 1: testTheStandardLibraryIsToldByItsNames: _ZNKSt14default_deleteI4StepEclEPS0_ does not name the library alone / _ZNKSt3__114default_deleteIN12_GLOBAL__N_14StepEEclB8ne200100EPS2_ does not name the library alone / _ZSt8for_eachIPiZ4mainEUlRiE_ET0_T_S4_S3_ does not name the library alone
+p08_always_a_class_of_the_program KILLED 
+    suite: 1: cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0
+    unit: 1: testTheStandardLibraryIsToldByItsNames: _ZNKSt3__15ctypeIcE5widenB8ne200100Ec names the library alone / _ZNKSt5ctypeIcE5widenEc names the library alone / _ZNKSt8functionIFvvEEclEv names the library alone / _ZNSt16_Sp_counted_baseILN9__gnu_cxx12_Lock_policyE2EE10_M_releaseEv names the library alone
+p09_no_class_named KILLED 
+    suite: 1: cpp_task_whose_handle_its_owner_leads_to_race.cpp 1/1 -> 0/1
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: the name of a function tells of the classes it converts, and no other
+p10_no_count_stored KILLED 
+    suite: 1: data_race_count_a_print_stores_race.c 1/0 -> 0/0
+    unit: 1: testWhatACallWritesThroughItsOperands: call 1 only reads rr
+p11_printed_addresses_unread KILLED 
+    suite: 1: data_race_task_whose_handle_a_printed_address_leads_to_race.c 1/1 -> 0/1
+p12_every_address_printed_lost KILLED 
+    probes: 3: r08_formats_from_a_name_extern_calls.c 0/0 -> 1/0; r08_formats_from_a_name_extern_direct.c 0/0 -> 1/0; r08_formats_from_a_name_local_calls.c 0/0 -> 1/0
+p20_no_view_of_numbers KILLED 
+    suite: 1: cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: iterators over numbers and references to some lead to numbers, not those to tasks or to pairs
+p21_records_viewed_as_their_first_field KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: iterators over numbers and references to some lead to numbers, not those to tasks or to pairs
+p22_tied_pointers_are_plain SURVIVED 
