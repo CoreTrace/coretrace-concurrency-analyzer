@@ -3,3 +3,13 @@
 {"name": "n03_no_derived_class", "verdict": "KILLED", "stage": "truth", "truth": ["back_to_derived-race.cpp 1/0 -> 0/0"], "seconds": 2343}
 {"name": "n04_every_class_named", "verdict": "KILLED", "stage": "truth", "truth": ["first_base-count.cpp 0/0 -> 1/0"], "seconds": 2337}
 {"name": "n05_members_lead_nowhere", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_a_pointer_to_a_member_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 90}
+{"name": "n06_bytes_lead_nowhere", "verdict": "KILLED", "stage": "truth", "truth": ["bytes_copied-count.cpp 1/0 -> 0/0", "bytes_in_string-count.cpp 1/0 -> 0/0", "bytes_iterator_kept-derived.cpp 1/0 -> 0/0"], "seconds": 2193}
+{"name": "n07_no_note_of_the_owner", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_its_owner_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 87}
+{"name": "n08_functions_run_back_unseen", "verdict": "KILLED", "stage": "truth", "truth": ["apply_function-thread.cpp 1/0 -> 0/0", "for_each_function-thread.cpp 1/0 -> 0/0", "invoke_function-thread.cpp 1/0 -> 0/0"], "seconds": 2274}
+{"name": "n09_program_gives_the_library_nothing", "verdict": "KILLED", "stage": "truth", "truth": ["projection_function-thread.cpp 1/0 -> 0/0"], "seconds": 2373}
+{"name": "n10_unnamed_records_trusted", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_a_list_of_its_bases_leads_to_race.cpp 1/1 -> 0/1", "cpp_task_whose_handle_its_owner_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 88}
+{"name": "n11_first_class_laid_out_alike", "verdict": "SURVIVED", "seconds": 2399}
+{"name": "n12_no_class_laid_out_alike", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_derived_task_whose_count_a_list_leads_to_no_fp.cpp 0/0 -> 1/0", "cpp_listed_constant_task_whose_thread_changes_its_text_no_fp.cpp 0/0 -> 1/0", "cpp_task_listed_between_braces_whose_thread_counts_no_fp.cpp 0/0 -> 1/0"], "seconds": 40}
+{"name": "n14_string_text_kept_by_the_library", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_listed_constant_task_whose_thread_changes_its_text_no_fp.cpp 0/0 -> 1/0", "cpp_task_listed_between_braces_whose_thread_counts_no_fp.cpp 0/0 -> 1/0", "cpp_task_whose_count_a_captured_list_leads_to_no_fp.cpp 0/0 -> 1/0"], "seconds": 45}
+{"name": "n15_own_text_read_beside", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_listed_constant_task_whose_thread_changes_its_text_no_fp.cpp 0/0 -> 1/0", "cpp_task_whose_count_a_tied_pointer_leads_to_no_fp.cpp 0/0 -> 1/0"], "seconds": 108}
+{"name": "n16_flags_beside_an_iterator_lose_it", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_count_an_optional_and_a_map_lead_to_no_fp.cpp 0/0 -> 1/0", "data_race_task_whose_count_an_atomic_pointer_leads_to_no_fp.c 0/0 -> 1/0"], "seconds": 92}
