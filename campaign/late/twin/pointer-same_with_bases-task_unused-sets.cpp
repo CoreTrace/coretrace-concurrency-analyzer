@@ -1,0 +1,26 @@
+// Truth: 1
+#include <memory>
+#include <pthread.h>
+#include <utility>
+#include <vector>
+struct Other { long number = 0; };
+struct Base { int count = 0; pthread_t thread{}; };
+struct Task : Other, Base { int more = 0; };
+struct Alike { int count = 0; pthread_t thread{}; };
+struct Twin : Other, Alike { int more = 0; };
+struct Nothing { void operator()(Base*) const {} };
+static Task task;
+static std::unique_ptr<Base, Nothing> kept;
+static pthread_t spare;
+static int shared;
+static void clear(Twin& twin) { twin.more = 0; }
+
+static void* idle(void* x) { return x; }
+static void* writer(void*) { kept->thread = spare; shared += 1; return nullptr; }
+int main()
+{
+    Twin twin; clear(twin); 
+    kept.reset(&task);
+    pthread_create(&spare, nullptr, idle, nullptr); pthread_create(&task.thread, nullptr, writer, nullptr);
+    pthread_join(task.thread, nullptr); return shared;
+}
