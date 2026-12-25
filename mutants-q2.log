@@ -17,3 +17,11 @@ q48_any_class_lies_there KILLED
     suite: 2: cpp_task_whose_count_an_array_of_slots_leads_to_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_an_atomic_of_the_library_leads_to_no_fp.cpp 0/0 -> 1/0
 q49_any_size_lies_there KILLED 
     suite: 2: cpp_task_whose_count_an_array_of_slots_leads_to_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_an_atomic_of_the_library_leads_to_no_fp.cpp 0/0 -> 1/0
+q50_what_has_no_class_lies_nowhere SURVIVED 
+q51_names_of_types_hide_them KILLED 
+    suite: 2: cpp_task_whose_count_an_array_of_slots_leads_to_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_an_atomic_of_the_library_leads_to_no_fp.cpp 0/0 -> 1/0
+q57_bases_have_no_name KILLED 
+    suite: 1: cpp_derived_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1
+q58_every_base_starts_there KILLED 
+    truth: 3: back_to_derived-count.cpp 0/0 -> 1/0; groups-count.cpp 0/0 -> 1/0; state_slots-count.cpp 0/0 -> 1/0
+q59_classes_only_declared_are_told SURVIVED 
