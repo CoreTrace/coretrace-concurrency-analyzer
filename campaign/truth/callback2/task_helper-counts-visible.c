@@ -1,0 +1,15 @@
+// Truth: 0
+#include <pthread.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+struct Task { int count; pthread_t thread; };
+struct Task task;
+static int shared;
+static int ready;
+static pthread_t spare;
+static void* idle(void* a) { return a; }
+static void set(struct Task* t) { t->count = 1; }
+static void each(struct Task* t, void (*f)(struct Task*)) { f(t); }
+static void* writer(void* argument) { struct Task* mine = argument; (void)mine; each(mine, set); shared += 1; return argument; }
+int main(int argc, char** argv) { ready = argc; (void)argv; pthread_create(&spare, 0, idle, 0); pthread_create(&task.thread, 0, writer, &task); pthread_join(task.thread, 0); return shared; }
