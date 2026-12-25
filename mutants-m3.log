@@ -58,3 +58,152 @@ k18_slot_read_volatile KILLED
 k19_undefined_taken_as_constant KILLED 
     unit: 1: testConstantInCallIsOfTheTypeRead: loose may be anything
     oracle: nothing
+k20_unknown_argument_decided KILLED 
+    unit: 1: testConstantInCallIsOfTheTypeRead: an undefined value leaves above open
+    oracle: nothing
+k27_copy_taken_for_what_is_passed KILLED 
+    suite: 2: data_race_thread_started_by_a_helper_handed_a_copy_race.c 1/0 -> 0/0; data_race_thread_started_by_a_helper_handed_a_copy_race.c in a project 1/0 -> 0/0
+    unit: 1: testConstantInCallTakesNoCopyForTheAddressPassed: a copy does not lie where the call says
+    oracle: nothing
+k21_store_not_dominating KILLED 
+    unit: 1: testInvariantConditionsKeepTheConversionsOfTheirOperands: a slot something else may write tests no invariant value
+    oracle: nothing
+k22_two_stores KILLED 
+    suite: 3: data_race_handle_replaced_from_a_call_past_an_inner_loop_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_cycle_of_one_block_leaving_on_a_value_passed_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_cycle_of_one_block_staying_on_one_race.c 1/1 -> 0/1
+    unit: 4: testBlockRunsOfLoopsLoweredFromALocalCounter: one block raising its counter from 0 before a test staying above 0 bounds nothing; testBlockRunsOfCyclesNestedOrBuiltByGoto: an inner loop of one round in two rounds runs twice; testBlockRunsSplitOnAConditionOfTheRun: a test whose stay avoids the block does not end past its last run / a cycle entered at the block and turning past it without coming back ends none of its tests; testBlockRunsFollowACounterThroughItsConversions: a bound on the left runs its block 2 times, not unknown
+    oracle: loops-1: FAIL f0: constantInCall gives another value than t1 has; loops-2: FAIL f101: constantInCall gives another value than t1 has
+k23_slot_address_stored KILLED 
+    unit: 1: testInvariantConditionsKeepTheConversionsOfTheirOperands: a slot something else may write tests no invariant value
+    oracle: nothing
+k24_slot_escaping KILLED 
+    unit: 2: testInvariantConditionsKeepTheConversionsOfTheirOperands: a slot something else may write tests no invariant value; testConstantInCallIsOfTheTypeRead: given may be anything
+    oracle: nothing
+k25_computed_in_a_cycle KILLED 
+    suite: 3: data_race_handle_replaced_from_a_loop_a_flag_of_each_round_leaves_race.c 3/1 -> 1/1; data_race_handle_replaced_from_a_step_repeated_between_two_tests_race.c 3/1 -> 1/1; data_race_handle_replaced_from_a_loop_a_flag_of_each_round_leaves_race.c in a project 3/1 -> 1/1
+    oracle: loops-1: FAIL f0: key of body holds and does not in one run; loops-2: FAIL f101: key of cond holds and does not in one run
+k26_loaded_or_chosen_value KILLED 
+    probes: 3: w02_value_of_a_conjunction.c 1/0 -> 0/0; w03_value_of_a_choice.c 1/0 -> 0/0; w12_run_choice_value.c 3/1 -> 0/1
+    oracle: nothing
+c01_conversions_ignored KILLED 
+    suite: 2: data_race_handle_replaced_from_a_loop_counting_past_a_byte_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_loop_counting_past_a_byte_race.c in a project 1/1 -> 0/1
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: an int from 256 below 2 as a byte runs its block 2 times, not 0 / an unsigned byte from 254 wrapping to 0 runs its block 2 times, not 0 / an int raised from its low byte, never 257 runs its block an unknown number of times, not 2 / an int raised in a byte past 127 runs its block 3 times, not 2
+    oracle: loops-1: FAIL f101: block body runs 1 times, bound 0; loops-2: FAIL f107: block body runs 4 times, bound 3
+c02_zext_as_sext KILLED 
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: an unsigned byte from 254 wrapping to 0 runs its block 2 times, not 0 / an int raised in a byte past 127 runs its block 3 times, not 2
+    oracle: loops-1: FAIL f149: block body runs 1 times, bound 0; loops-2: FAIL f108: block body runs 10 times, bound 3
+c03_sext_as_zext KILLED 
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: a signed byte from -2 below 0 runs its block 2 times, not 0
+    oracle: loops-1: FAIL f159: block body runs 1 times, bound 0; loops-2: FAIL f107: block body runs 4 times, bound 3
+c04_stored_type_unchecked KILLED 
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: a step writing one byte of the counter runs its block an unknown number of times, not 2
+    oracle: nothing
+c05_previous_type_unchecked KILLED 
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: a step raising one byte of the counter runs its block an unknown number of times, not 2
+    oracle: nothing
+c06_reset_type_unchecked KILLED 
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: a counter set in part runs its block an unknown number of times, not 2
+    oracle: nothing
+c07_any_sum_compared KILLED 
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: another sum than the one stored runs its block an unknown number of times, not 6
+    oracle: nothing
+c08_sum_compared_before_its_raise KILLED 
+    suite: 2: data_race_handle_replaced_from_a_loop_testing_its_raise_no_fp.c 0/1 -> 1/1; data_race_handle_replaced_from_a_loop_testing_its_raise_no_fp.c in a project 0/1 -> 1/1
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: the raise compared as stored runs its block 2 times, not 3
+    oracle: loops-1: FAIL f256: block body runs 1 times, bound 0; loops-2: FAIL f101: block body runs 1 times, bound 0
+c09_bound_on_the_left_not_swapped KILLED 
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: a bound on the left runs its block 2 times, not 0
+    oracle: loops-1: FAIL f101: block body runs 1 times, bound 0; loops-2: FAIL f109: block body runs 2 times, bound 1
+c10_bound_on_the_right_only KILLED 
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: a bound on the left runs its block 2 times, not unknown
+    oracle: nothing
+c11_counter_going_down KILLED 
+    unit: 1: testBlockRunsOfLoopsLoweredFromALocalCounter: a counter counting down bounds nothing
+    oracle: nothing
+c12_stays_never_counted KILLED 
+    suite: 3: data_race_handle_replaced_from_a_break_two_loops_down_in_three_rounds_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_break_two_loops_down_in_two_rounds_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_loop_a_goto_cycle_enters_again_race.c 3/1 -> 0/1
+    unit: 3: testBlockRunsOfCyclesNestedOrBuiltByGoto: an inner loop of one round in two rounds runs twice / an inner loop whose counter is never reset runs once in all; testBlockRunsSplitOnAConditionOfTheRun: past the two runs, only the inner test stays no more / a break unless argc > 1 makes two runs, past which only the inner test ends; testBlockRunsSplitOnTheConditionsBranchesTest: two tests of one value agree: one run / five other conditions beside leave the one run / five others tested as often, but not around the block, too
+    oracle: loops-1: FAIL f101: block body runs 1 times, bound 0; loops-2: FAIL f141: block body runs 1 times, bound 0
+c14_step_not_read_before KILLED 
+    unit: 1: testBlockRunsTakeTheStepFromAReadInItsBlock: a step raising a value read before the cycle bounds nothing
+    oracle: nothing
+c17_read_in_another_block KILLED 
+    unit: 1: testBlockRunsOfCyclesNestedOrBuiltByGoto: a test comparing a value read before the cycle bounds nothing
+    oracle: nothing
+c18_counter_set_on_some_way KILLED 
+    unit: 1: testBlockRunsRefuseACounterNotSetOnEveryWayIn: a counter set on one way in only bounds nothing
+    oracle: nothing
+c19_first_constant_only KILLED 
+    suite: 2: data_race_handle_replaced_from_a_loop_started_higher_on_input_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_loop_started_higher_on_input_race.c in a project 1/1 -> 0/1
+    oracle: loops-1: FAIL f340: block body runs 1 times, bound 0; loops-2: FAIL f122: block body runs 10 times, bound 4
+c21_test_raising_before_its_read KILLED 
+    suite: 3: data_race_handle_replaced_from_a_cycle_of_one_block_leaving_on_a_value_passed_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_cycle_of_one_block_raising_before_its_read_race.c 1/1 -> 3/1; data_race_handle_replaced_from_a_cycle_of_one_block_staying_on_one_race.c 1/1 -> 0/1
+    unit: 1: testBlockRunsOfLoopsLoweredFromALocalCounter: one block raising its counter from 0 before a test staying above 0 bounds nothing / one block raising its counter before the test reads it runs twice
+    oracle: loops-1: FAIL f282: block body runs 1 times, bound 0; loops-2: FAIL f103: block body runs 1 times, bound 0
+c22_test_never_raising_first KILLED 
+    suite: 3: data_race_handle_replaced_from_a_cycle_of_one_block_leaving_on_a_value_passed_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_cycle_of_one_block_raising_before_its_read_race.c 1/1 -> 3/1; data_race_handle_replaced_from_a_cycle_of_one_block_staying_on_one_race.c 1/1 -> 0/1
+    unit: 2: testBlockRunsOfLoopsLoweredFromALocalCounter: one block raising its counter from 0 before a test staying above 0 bounds nothing / one block raising its counter before the test reads it runs twice; testBlockRunsFollowACounterThroughItsConversions: the raise compared as stored runs its block 2 times, not 3
+    oracle: loops-1: FAIL f256: block body runs 1 times, bound 0; loops-2: FAIL f101: block body runs 1 times, bound 0
+c23_value_compared_unconverted KILLED 
+    suite: 2: data_race_handle_replaced_from_a_loop_counting_past_a_byte_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_loop_counting_past_a_byte_race.c in a project 1/1 -> 0/1
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: an int from 256 below 2 as a byte runs its block 2 times, not 0 / an unsigned byte from 254 wrapping to 0 runs its block 2 times, not 0
+    oracle: loops-1: FAIL f101: block body runs 1 times, bound 0; loops-2: FAIL f108: block body runs 10 times, bound 3
+c24_value_raised_unconverted KILLED 
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: an int raised from its low byte, never 257 runs its block an unknown number of times, not 2
+    oracle: loops-2: FAIL f107: block body runs 4 times, bound 3; loops-3: FAIL f213: block body runs 3 times, bound 2
+b01_run_takes_every_way KILLED 
+    suite: 3: data_race_global_handle_filled_by_a_goto_cycle_handed_one_no_fp.c 0/0 -> 2/0; data_race_global_handle_filled_by_a_goto_cycle_of_one_value_no_fp.c 0/0 -> 2/0; data_race_handle_replaced_from_a_loop_beside_five_other_tests_no_fp.c 0/1 -> 3/1
+    unit: 3: testBlockRunsTakeTheValuesOfTheirCalls: start(1) enters at the test and runs the creation once / start(2) runs the creation twice / calls of start(1) and start(2) run it twice at most; testBlockRunsSplitOnAConditionOfTheRun: a break on argc > 1 makes two runs either way / past the two runs, only the inner test stays no more / a break unless argc > 1 makes two runs, past which only the inner test ends / a cycle entered at the block and turning past it without coming back ends none of its tests; testBlockRunsSplitOnTheConditionsBranchesTest: two tests of one value agree: one run / tests of a value and of its low byte may not: three runs / five other conditions beside leave the one run / five others tested as often, but not around the block, too / beside five others, a value and its low byte still leave three / a call's result holds thro
+    oracle: nothing
+b02_run_takes_from_unreached_blocks KILLED 
+    suite: 3: data_race_global_handle_filled_by_a_goto_cycle_handed_one_no_fp.c 0/0 -> 2/0; data_race_global_handle_filled_by_a_goto_cycle_of_one_value_no_fp.c 0/0 -> 2/0; data_race_handle_replaced_from_a_loop_beside_five_other_tests_no_fp.c 0/1 -> 3/1
+    unit: 3: testBlockRunsTakeTheValuesOfTheirCalls: start(1) enters at the test and runs the creation once / start(2) runs the creation twice / calls of start(1) and start(2) run it twice at most; testBlockRunsSplitOnAConditionOfTheRun: a cycle entered at the block and turning past it without coming back ends none of its tests; testBlockRunsSplitOnTheConditionsBranchesTest: two tests of one value agree: one run / tests of a value and of its low byte may not: three runs / five other conditions beside leave the one run / five others tested as often, but not around the block, too / beside five others, a value and its low byte still leave three
+    oracle: nothing
+b03_no_value_from_the_calls KILLED 
+    suite: 3: data_race_global_handle_filled_by_a_goto_cycle_handed_one_no_fp.c 0/0 -> 2/0; data_race_global_handle_filled_by_a_goto_cycle_handed_zero_no_fp.c 0/0 -> 2/0; data_race_global_handle_filled_by_a_goto_cycle_of_one_value_no_fp.c 0/0 -> 2/0
+    unit: 2: testBlockRunsTakeTheValuesOfTheirCalls: start(0) enters at the creation and runs it once / start(1) enters at the test and runs the creation once / start(2) runs the creation twice / calls of start(1) and start(2) run it twice at most; testBlockRunsSplitOnAConditionOfTheRun: a cycle entered at the block and turning past it without coming back ends none of its tests
+    oracle: nothing
+b04_tests_of_any_run KILLED 
+    unit: 1: testBlockRunsSplitOnAConditionOfTheRun: past the two runs, only the inner test stays no more / a break unless argc > 1 makes two runs, past which only the inner test ends
+    oracle: nothing
+b05_tests_of_the_first_run KILLED 
+    unit: 1: testBlockRunsSplitOnAConditionOfTheRun: a break unless argc > 1 makes two runs, past which only the inner test ends
+    oracle: nothing
+b06_once_any_stay KILLED 
+    unit: 1: testBlockRunsSplitOnAConditionOfTheRun: a cycle entered at the block and turning past it without coming back ends none of its tests
+    oracle: c-1: FAIL f20: way  to  taken past the last run of ; c-2: FAIL f120: way  to  taken past the last run of 
+b07_innermost_cycle_always KILLED 
+    suite: 2: data_race_handle_replaced_from_an_inner_loop_an_argument_count_leaves_in_two_rounds_race.c 1/1 -> 3/1; data_race_handle_replaced_from_an_inner_loop_an_argument_count_leaves_in_two_rounds_race.c in a project 1/1 -> 3/1
+    unit: 2: testBlockRunsSplitOnAConditionOfTheRun: a break on argc > 1 makes two runs either way / past the two runs, only the inner test stays no more / a break unless argc > 1 makes two runs, past which only the inner test ends / a cycle entered at the block and turning past it without coming back ends none of its tests; testBlockRunsSplitOnTheConditionsBranchesTest: tests of a value and of its low byte may not: three runs / beside five others, a value and its low byte still leave three / a call's result holds throughout a run: one run whatever it is
+    oracle: c-1: FAIL f27: block  runs 1 times, bound 0
+b08_entries_unfiltered KILLED 
+    suite: 3: data_race_global_handle_filled_by_a_goto_cycle_handed_one_no_fp.c 0/0 -> 2/0; data_race_global_handle_filled_by_a_goto_cycle_of_one_value_no_fp.c 0/0 -> 2/0; data_race_global_handle_filled_by_a_goto_cycle_handed_one_no_fp.c in a project 0/0 -> 2/0
+    unit: 1: testBlockRunsTakeTheValuesOfTheirCalls: start(1) enters at the test and runs the creation once / start(2) runs the creation twice / calls of start(1) and start(2) run it twice at most
+    oracle: nothing
+b10_no_cycle_left_runs_twice KILLED 
+    suite: 3: data_race_handle_replaced_from_a_goto_cycle_left_through_its_test_no_fp.c 0/1 -> 1/1; data_race_handle_replaced_from_a_loop_beside_five_other_tests_no_fp.c 0/1 -> 1/1; data_race_handle_replaced_from_a_loop_kept_on_the_same_byte_no_fp.c 0/1 -> 1/1
+    unit: 3: testBlockRunsOfCyclesNestedOrBuiltByGoto: an inner loop whose counter is never reset runs once in all / an inner loop a return leaves runs once in all; testBlockRunsSplitOnAConditionOfTheRun: a break on argc > 1 makes two runs either way / a break unless argc > 1 makes two runs, past which only the inner test ends; testBlockRunsSplitOnTheConditionsBranchesTest: two tests of one value agree: one run / five other conditions beside leave the one run / five others tested as often, but not around the block, too / a call's result holds throughout a run: one run whatever it is
+    oracle: nothing
+b11_cycle_block_never_first KILLED 
+    suite: 3: data_race_handle_replaced_from_a_branch_in_a_goto_cycle_race.c 1/1 -> 0/1; data_race_handle_replaced_from_a_do_while_loop_kept_on_one_value_race.c 3/1 -> 1/1; data_race_handle_replaced_from_a_do_while_loop_race.c 1/1 -> 0/1
+    unit: 2: testBlockRunsOfCyclesNestedOrBuiltByGoto: a block entering a cycle goto builds before its test runs twice; testBlockRunsTakeTheValuesOfTheirCalls: start(0) enters at the creation and runs it once
+    oracle: loops-1: FAIL f114: block inc runs 1 times, bound 0; loops-2: FAIL f107: block body runs 4 times, bound 3
+b12_test_avoided_by_a_cycle_through_the_block KILLED 
+    suite: 2: data_race_handle_replaced_from_a_call_repeated_around_the_test_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_call_repeated_around_the_test_race.c in a project 3/1 -> 0/1
+    oracle: c-1: FAIL f27: block  runs 10 times, bound 3; cWAYS-2: FAIL f108: block  runs 10 times, bound 4
+b13_step_on_a_cycle_avoiding_the_test KILLED 
+    suite: 2: data_race_handle_replaced_from_a_step_repeated_between_two_tests_race.c 3/1 -> 1/1; data_race_handle_replaced_from_a_step_repeated_between_two_tests_race.c in a project 3/1 -> 1/1
+    oracle: nothing
+b14_step_off_some_way_back KILLED 
+    suite: 2: data_race_handle_replaced_from_a_goto_cycle_raising_its_counter_on_one_branch_race.c 3/1 -> 1/1; data_race_handle_replaced_from_a_goto_cycle_raising_its_counter_on_one_branch_race.c in a project 3/1 -> 1/1
+    unit: 1: testBlockRunsOfLoopsLoweredFromALocalCounter: a way back to the test skipping the step bounds nothing
+    oracle: c-2: FAIL f169: block  runs 10 times, bound 2; cNARROW-3: FAIL f98: block  runs 10 times, bound 1
+b15_left_as_read_assumed KILLED 
+    suite: 3: data_race_handle_replaced_from_a_cycle_of_one_block_raised_past_its_exit_race.c 3/1 -> 1/1; data_race_handle_replaced_from_a_do_while_loop_entered_again_race.c 3/1 -> 1/1; data_race_handle_replaced_from_a_cycle_of_one_block_raised_past_its_exit_race.c in a project 3/1 -> 1/1
+    oracle: loops-1: FAIL f134: block body runs 10 times, bound 3; loops-2: FAIL f14: block body runs 10 times, bound 6
+b16_nested_taken_as_entered_once KILLED 
+    suite: 3: data_race_handle_replaced_from_a_cycle_of_one_block_raised_past_its_exit_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_do_while_loop_entered_again_race.c 3/1 -> 0/1; data_race_handle_replaced_from_a_goto_cycle_in_a_loop_of_one_round_race.c 1/1 -> 3/1
+    unit: 1: testBlockRunsOfCyclesNestedOrBuiltByGoto: an inner loop of one round in two rounds runs twice
+    oracle: loops-1: FAIL f100: block body runs 10 times, bound 6; loops-2: FAIL f104: block cond runs 6 times, bound 5
+b17_left_elsewhere_taken_as_through_test KILLED 
+    suite: 3: data_race_handle_replaced_from_a_loop_a_flag_of_each_round_leaves_race.c 3/1 -> 1/1; data_race_handle_replaced_from_an_inner_loop_a_switch_leaves_race.c 1/1 -> 0/1; data_race_handle_replaced_from_an_inner_loop_an_argument_leaves_race.c 3/1 -> 1/1
+    oracle: loops-1: FAIL f182: block body runs 3 times, bound 2; loops-2: FAIL f183: block body runs 5 times, bound 4
