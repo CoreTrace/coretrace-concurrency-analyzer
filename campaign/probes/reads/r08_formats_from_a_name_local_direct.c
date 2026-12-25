@@ -1,0 +1,32 @@
+// Truth: 0/0
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+struct Task { int count; const char* name; char* text; FILE* log; int* target; pthread_t thread; };
+static int shared;
+static size_t length;
+
+static void* work(void* argument)
+{
+    struct Task* mine = argument;
+    (void)mine;
+    char copy[16]; snprintf(copy, sizeof copy, "%s", mine->name); mine->count = copy[0];
+    shared += 1;
+    return NULL;
+}
+
+int main(void)
+{
+    struct Task task = {0};
+    static char text[8] = "text";
+    task.name = "writer";
+    task.text = text;
+    task.log = stdout;
+    pthread_create(&task.thread, NULL, work, &task);
+    pthread_join(task.thread, NULL);
+    return shared;
+}
