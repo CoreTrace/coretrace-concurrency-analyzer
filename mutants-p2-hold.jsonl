@@ -1,0 +1,1 @@
+{"name": "p40_operands_hold_nothing", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_constant_task_laid_out_as_another_whose_handle_a_cast_leads_to_race.cpp 1/1 -> 0/1", "cpp_derived_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1", "cpp_numbered_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 31}

@@ -1,0 +1,4 @@
+{'suite': 743, 'corpus': 1073, 'probes': 2708, 'truth': 2762} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 0
+20 mutants, 0 already judged
+p40_operands_hold_nothing KILLED 
+    suite: 3: cpp_constant_task_laid_out_as_another_whose_handle_a_cast_leads_to_race.cpp 1/1 -> 0/1; cpp_derived_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1; cpp_numbered_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1
