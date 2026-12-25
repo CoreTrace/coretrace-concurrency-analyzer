@@ -1,3 +1,5 @@
 03:46:17 ci-clang
 03:50:08 oracle-build
 03:50:15 fuzz
+04:30:37 oracle-before-build
+04:30:52 oracle-compare

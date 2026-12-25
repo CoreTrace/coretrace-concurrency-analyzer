@@ -1,0 +1,9 @@
+fatal: expected 'acknowledgments', received 'packfile'
+warning: push negotiation failed; proceeding anyway with push
+remote: 
+remote: Create a pull request for 'wip/241-r19r-results-o' on GitHub by visiting:        
+remote:      https://github.com/CoreTrace/coretrace-concurrency-analyzer/pull/new/wip/241-r19r-results-o        
+remote: 
+To https://github.com/CoreTrace/coretrace-concurrency-analyzer
+ * [new branch]      HEAD -> wip/241-r19r-results-o
+04:26:21 push of o, so far exit=0

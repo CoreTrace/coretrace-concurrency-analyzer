@@ -4,3 +4,5 @@ c: seeds 20000..20332 of 300 functions: cyclic-bounded=268088 failures=0 folded=
 c-hot: seeds 20000..20362 of 300 functions: cyclic-bounded=471138 failures=0 folded=274422 keys=616126 merged=0 runs=14458611 tests=252398 tight=383427 unbounded=1558096
 c-narrow: seeds 20000..20203 of 300 functions: cyclic-bounded=141482 failures=0 folded=349826 keys=205670 merged=0 runs=20554373 tests=78458 tight=111466 unbounded=1354847
 ir: seeds 20000..20279 of 300 functions: cyclic-bounded=9890 failures=0 folded=85685 keys=166694 merged=0 runs=47934466 tests=4169 tight=7333 unbounded=102565
+ir-narrow: seeds 20000..20263 of 300 functions: cyclic-bounded=10647 failures=0 folded=228039 keys=166087 merged=0 runs=39696921 tests=5933 tight=7571 unbounded=95130
+exit=0

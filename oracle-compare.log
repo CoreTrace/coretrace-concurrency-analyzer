@@ -1,0 +1,8 @@
+c-ways: 60 seeds, 18000 functions, 0 seeds told apart; 548 blocks out of any cycle no longer said never to run
+loops: 60 seeds, 24000 functions, 0 seeds told apart; 0 blocks out of any cycle no longer said never to run
+c: 60 seeds, 18000 functions, 0 seeds told apart; 504 blocks out of any cycle no longer said never to run
+c-hot: 60 seeds, 18000 functions, 0 seeds told apart; 687 blocks out of any cycle no longer said never to run
+c-narrow: 60 seeds, 18000 functions, 0 seeds told apart; 526 blocks out of any cycle no longer said never to run
+ir: 60 seeds, 18000 functions, 0 seeds told apart; 23675 blocks out of any cycle no longer said never to run
+ir-narrow: 60 seeds, 18000 functions, 0 seeds told apart; 23454 blocks out of any cycle no longer said never to run
+exit=0
