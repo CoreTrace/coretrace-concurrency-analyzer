@@ -49,3 +49,16 @@ n68_every_pointer_copied KILLED
     truth: 2: exchanged-thread.cpp 1/0 -> 0/0; tied-thread.cpp 1/0 -> 0/0
 n70_no_search KILLED 
     truth: 3: raw-find.cpp 0/0 -> 1/0; count-text.cpp 0/0 -> 1/0; find-text.cpp 0/0 -> 1/0
+n71_code_of_the_program_compares KILLED 
+    truth: 1: searched_with_an_order-race.cpp 2/0 -> 1/0
+n72_searches_with_an_order KILLED 
+    truth: 1: searched_with_an_order-race.cpp 2/0 -> 1/0
+n75_tied_objects_lead_on KILLED 
+    suite: 1: cpp_task_whose_count_a_tied_pointer_leads_to_no_fp.cpp 0/0 -> 1/0
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: call 10 hands m - -, expected m t t / call 21 hands -, expected t
+n77_pointers_are_what_they_lead_to KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: call 7 hands t cb, expected t cba / call 11 hands m -, expected m a / call 19 hands b - b, expected ba - ba
+n76_references_to_functions_forgotten KILLED 
+    suite: 1: cpp_visible_task_whose_thread_invokes_a_reference_race.cpp 1/0 -> 0/0
+{'KILLED': 28, 'SURVIVED': 2}
+exit=0

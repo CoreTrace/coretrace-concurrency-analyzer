@@ -23,3 +23,8 @@
 {"name": "n67_no_pointer_copied", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_count_a_tied_pointer_leads_to_no_fp.cpp 0/0 -> 1/0"], "seconds": 76}
 {"name": "n68_every_pointer_copied", "verdict": "KILLED", "stage": "truth", "truth": ["exchanged-thread.cpp 1/0 -> 0/0", "tied-thread.cpp 1/0 -> 0/0"], "seconds": 2558}
 {"name": "n70_no_search", "verdict": "KILLED", "stage": "truth", "truth": ["raw-find.cpp 0/0 -> 1/0", "count-text.cpp 0/0 -> 1/0", "find-text.cpp 0/0 -> 1/0"], "seconds": 1019}
+{"name": "n71_code_of_the_program_compares", "verdict": "KILLED", "stage": "truth", "truth": ["searched_with_an_order-race.cpp 2/0 -> 1/0"], "seconds": 2808}
+{"name": "n72_searches_with_an_order", "verdict": "KILLED", "stage": "truth", "truth": ["searched_with_an_order-race.cpp 2/0 -> 1/0"], "seconds": 2816}
+{"name": "n75_tied_objects_lead_on", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_count_a_tied_pointer_leads_to_no_fp.cpp 0/0 -> 1/0"], "unit": ["testWhatTheStandardLibraryTakesIsToldByItsTypes: call 10 hands m - -, expected m t t / call 21 hands -, expected t"], "seconds": 90}
+{"name": "n77_pointers_are_what_they_lead_to", "verdict": "KILLED", "stage": "unit", "unit": ["testWhatTheStandardLibraryTakesIsToldByItsTypes: call 7 hands t cb, expected t cba / call 11 hands m -, expected m a / call 19 hands b - b, expected ba - ba"], "seconds": 87}
+{"name": "n76_references_to_functions_forgotten", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_visible_task_whose_thread_invokes_a_reference_race.cpp 1/0 -> 0/0"], "seconds": 87}
