@@ -13,3 +13,7 @@
 {"name": "q57_bases_have_no_name", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_derived_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 93}
 {"name": "q58_every_base_starts_there", "verdict": "KILLED", "stage": "truth", "truth": ["back_to_derived-count.cpp 0/0 -> 1/0", "groups-count.cpp 0/0 -> 1/0", "state_slots-count.cpp 0/0 -> 1/0"], "seconds": 3138}
 {"name": "q59_classes_only_declared_are_told", "verdict": "SURVIVED", "seconds": 3290}
+{"name": "q66_fields_with_no_name_may_be_any", "verdict": "SURVIVED", "seconds": 3282}
+{"name": "q63_numbers_end_no_class", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_numbered_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 86}
+{"name": "q64_every_padding_tells_a_class", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_derived_task_whose_count_a_list_leads_to_no_fp.cpp 0/0 -> 1/0"], "seconds": 81}
+{"name": "q65_bases_are_one_field", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_derived_task_whose_count_a_list_leads_to_no_fp.cpp 0/0 -> 1/0"], "seconds": 82}

@@ -1,27 +1,2 @@
 {'suite': 743, 'corpus': 1073, 'probes': 2708, 'truth': 3608} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 0
-26 mutants, 0 already judged
-q40_nothing_shows_where_it_is_kept KILLED 
-    suite: 1: cpp_task_whose_address_a_reference_into_a_list_shows_race.cpp 1/0 -> 0/0
-q41_what_waits_shows_nothing SURVIVED 
-q42_every_result_leads_there KILLED 
-    suite: 2: cpp_task_whose_count_an_array_of_slots_leads_to_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_an_atomic_of_the_library_leads_to_no_fp.cpp 0/0 -> 1/0
-q43_every_parameter_leads_there KILLED 
-    truth: 1: state_slots-count.cpp 0/0 -> 1/0
-q44_handed_elsewhere_and_kept KILLED 
-    truth: 3: called-int.cpp 1/0 -> 0/0; called-long.cpp 1/0 -> 0/0; invoked-int.cpp 1/0 -> 0/0
-q45_its_memory_is_kept SURVIVED 
-q46_numbers_given_lead_there KILLED 
-    suite: 1: cpp_task_whose_count_an_atomic_of_the_library_leads_to_no_fp.cpp 0/0 -> 1/0
-q47_bytes_cast_are_numbers SURVIVED 
-q48_any_class_lies_there KILLED 
-    suite: 2: cpp_task_whose_count_an_array_of_slots_leads_to_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_an_atomic_of_the_library_leads_to_no_fp.cpp 0/0 -> 1/0
-q49_any_size_lies_there KILLED 
-    suite: 2: cpp_task_whose_count_an_array_of_slots_leads_to_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_an_atomic_of_the_library_leads_to_no_fp.cpp 0/0 -> 1/0
-q50_what_has_no_class_lies_nowhere SURVIVED 
-q51_names_of_types_hide_them KILLED 
-    suite: 2: cpp_task_whose_count_an_array_of_slots_leads_to_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_an_atomic_of_the_library_leads_to_no_fp.cpp 0/0 -> 1/0
-q57_bases_have_no_name KILLED 
-    suite: 1: cpp_derived_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1
-q58_every_base_starts_there KILLED 
-    truth: 3: back_to_derived-count.cpp 0/0 -> 1/0; groups-count.cpp 0/0 -> 1/0; state_slots-count.cpp 0/0 -> 1/0
-q59_classes_only_declared_are_told SURVIVED 
+26 mutants, 19 already judged
