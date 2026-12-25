@@ -13,3 +13,13 @@
 {"name": "p20_no_view_of_numbers", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0"], "unit": ["testWhatTheStandardLibraryTakesIsToldByItsTypes: iterators over numbers and references to some lead to numbers, not those to tasks or to pairs"], "seconds": 92}
 {"name": "p21_records_viewed_as_their_first_field", "verdict": "KILLED", "stage": "unit", "unit": ["testWhatTheStandardLibraryTakesIsToldByItsTypes: iterators over numbers and references to some lead to numbers, not those to tasks or to pairs"], "seconds": 90}
 {"name": "p22_tied_pointers_are_plain", "verdict": "SURVIVED", "seconds": 3432}
+{"name": "p23_tied_values_are_references", "verdict": "SURVIVED", "seconds": 3493}
+{"name": "p24_views_write_anywhere", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0"], "seconds": 93}
+{"name": "p25_views_of_numbers_lead_nowhere", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1", "cpp_task_whose_handle_another_unit_finds_in_a_list_race.cpp 1/0 -> 0/0"], "seconds": 99}
+{"name": "p26_classes_of_the_program_copy", "verdict": "SURVIVED", "seconds": 3500}
+{"name": "p27_pointers_are_what_they_lead_to", "verdict": "KILLED", "stage": "unit", "unit": ["testWhatTheStandardLibraryTakesIsToldByItsTypes: call 7 hands t cb, expected t cba / call 11 hands m -, expected m a / call 19 hands b - b, expected ba - ba"], "seconds": 84}
+{"name": "p30_no_coroutine_goes_on", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_a_coroutine_replaces_race.cpp 1/1 -> 0/1"], "seconds": 105}
+{"name": "p31_the_runtime_keeps_nothing", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_a_new_handler_replaces_race.cpp 1/1 -> 0/1", "data_race_task_whose_handle_the_destructor_of_a_key_replaces_race.c 1/1 -> 0/1"], "seconds": 96}
+{"name": "p32_no_destructor_of_a_key", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_task_whose_handle_the_destructor_of_a_key_replaces_race.c 1/1 -> 0/1"], "seconds": 111}
+{"name": "p33_no_new_handler", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_a_new_handler_replaces_race.cpp 1/1 -> 0/1"], "seconds": 102}
+{"name": "p34_no_callback_of_a_stream", "verdict": "KILLED", "stage": "truth", "truth": ["stream_callback-name.cpp 1/0 -> 0/0", "stream_callback-visible.cpp 1/0 -> 0/0"], "seconds": 3482}

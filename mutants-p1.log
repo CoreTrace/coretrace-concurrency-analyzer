@@ -34,3 +34,23 @@ p20_no_view_of_numbers KILLED
 p21_records_viewed_as_their_first_field KILLED 
     unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: iterators over numbers and references to some lead to numbers, not those to tasks or to pairs
 p22_tied_pointers_are_plain SURVIVED 
+p23_tied_values_are_references SURVIVED 
+p24_views_write_anywhere KILLED 
+    suite: 1: cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0
+p25_views_of_numbers_lead_nowhere KILLED 
+    suite: 2: cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1; cpp_task_whose_handle_another_unit_finds_in_a_list_race.cpp 1/0 -> 0/0
+p26_classes_of_the_program_copy SURVIVED 
+p27_pointers_are_what_they_lead_to KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: call 7 hands t cb, expected t cba / call 11 hands m -, expected m a / call 19 hands b - b, expected ba - ba
+p30_no_coroutine_goes_on KILLED 
+    suite: 1: cpp_task_whose_handle_a_coroutine_replaces_race.cpp 1/1 -> 0/1
+p31_the_runtime_keeps_nothing KILLED 
+    suite: 2: cpp_task_whose_handle_a_new_handler_replaces_race.cpp 1/1 -> 0/1; data_race_task_whose_handle_the_destructor_of_a_key_replaces_race.c 1/1 -> 0/1
+p32_no_destructor_of_a_key KILLED 
+    suite: 1: data_race_task_whose_handle_the_destructor_of_a_key_replaces_race.c 1/1 -> 0/1
+p33_no_new_handler KILLED 
+    suite: 1: cpp_task_whose_handle_a_new_handler_replaces_race.cpp 1/1 -> 0/1
+p34_no_callback_of_a_stream KILLED 
+    truth: 2: stream_callback-name.cpp 1/0 -> 0/0; stream_callback-visible.cpp 1/0 -> 0/0
+{'KILLED': 19, 'SURVIVED': 6}
+exit=0
