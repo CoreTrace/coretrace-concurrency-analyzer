@@ -1,0 +1,7 @@
+y46_from_past_the_end-counts.c               truth 0 now 0/0
+y46_from_past_the_end-sets.c                 truth 1 now 1/1
+n54_counts                                   truth 0 now 0/0
+n54_sets                                     truth 1 now 1/1
+1 mutants
+n54_static_pointers_changed_unseen noticed by n54_sets 1/1 -> 0/1
+exit=0
