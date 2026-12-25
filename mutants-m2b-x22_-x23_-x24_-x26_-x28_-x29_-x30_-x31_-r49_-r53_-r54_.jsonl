@@ -1,0 +1,4 @@
+{"name": "x22_scan_only_reads", "verdict": "KILLED", "stage": "unit", "unit": ["testWhatACallWritesThroughItsOperands: call 3 only reads rrr"], "seconds": 77}
+{"name": "x23_every_argument_only_read", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_text_printed_while_main_fills_it_race.c 1/0 -> 0/0"], "unit": ["testWhatACallWritesThroughItsOperands: call 4 only reads rr-"], "seconds": 76}
+{"name": "x24_no_argument_only_read", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_global_task_pointing_to_a_name_its_thread_prints_no_fp.c 0/0 -> 1/0", "data_race_text_two_threads_print_no_fp.c 0/0 -> 1/0"], "unit": ["testWhatACallWritesThroughItsOperands: call 0 only reads wr"], "seconds": 77}
+{"name": "x26_direct_reads_are_writes", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_text_two_threads_print_no_fp.c 0/0 -> 1/0"], "seconds": 78}
