@@ -1,0 +1,127 @@
+alias_called-counts.c                        truth 0 now 0/0
+alias_called-sets.c                          truth 1 now 1/0
+b24_raised_on_the_way_in-counts.c            truth 0 now 0/1
+b24_raised_on_the_way_in-sets.c              truth 1 now 3/1
+c13_step_that_adds_nothing-counts.c          truth 0 now 0/1
+c13_step_that_adds_nothing-sets.c            truth 1 now 3/1
+c20_two_steps-counts.c                       truth 0 now 0/1
+c20_two_steps-sets.c                         truth 1 now 3/1
+c25_step_stored_as_a_byte-counts.c           truth 0 now 0/1
+c25_step_stored_as_a_byte-sets.c             truth 1 now 3/1
+d30_started_twice-counts.c                   truth 0 now 0/0
+d30_started_twice-sets.c                     truth 1 now 2/0
+k49_padded_base-counts.cpp                   truth 0 now 0/0
+k49_padded_base-sets.cpp                     truth 1 now 1/0
+k50_made_in_its_bytes-counts.cpp             truth 0 now 0/0
+k50_made_in_its_bytes-sets.cpp               truth 1 now 1/0
+k58_moved_by_an_update-counts.c              truth 0 now 0/0
+k58_moved_by_an_update-sets.c                truth 1 now 1/0
+n11_twin_class-counts.cpp                    truth 0 now 1/0
+n11_twin_class-sets.cpp                      truth 1 now 1/0
+n18_number_in_a_text-counts.cpp              truth 0 now 0/0
+n18_number_in_a_text-sets.cpp                truth 1 now 1/0
+n34_view_filled_elsewhere-counts.cpp         truth 0 now 1/0
+n34_view_filled_elsewhere-sets.cpp           truth 1 now 1/0
+p22_tied_elsewhere-counts.cpp                truth 0 now 0/0
+p22_tied_elsewhere-sets.cpp                  truth 1 now 1/0
+p22_tied_read_back-sets.cpp                  truth 1 now 1/0
+p26_keeps_the_reference-counts.cpp           truth 0 now 0/0
+p26_keeps_the_reference-sets.cpp             truth 1 now 1/0
+p48_record_in_a_union-counts.c               truth 0 now 0/0
+p48_record_in_a_union-sets.c                 truth 1 now 1/0
+p54_stored_in_numbers-counts.c               truth 0 now 0/0
+p54_stored_in_numbers-sets.c                 truth 1 now 1/0
+p58_same-counts.c                            truth 0 now 0/0
+p58_same-sets.c                              truth 1 now 1/0
+q04_alias_in_a_table-counts.c                truth 0 now 0/0
+q04_alias_in_a_table-sets.c                  truth 1 now 1/0
+q06_ignored-counts.c                         truth 0 now 0/0
+q06_ignored-sets.c                           truth 1 now 1/0
+q13_filled_by_a_join-counts.c                truth 0 now 2/0
+q13_filled_by_a_join-sets.c                  truth 1 now 2/0
+q13_handed_on-counts.c                       truth 0 now 2/0
+q13_handed_on-sets.c                         truth 1 now 2/0
+q13_kept_by_it-sets.c                        truth 1 now 2/0
+q16_creator_of_other_units-counts.c          truth 0 now 0/0
+q16_creator_of_other_units-sets.c            truth 1 now 1/0
+q41_ten_containers-counts.cpp                truth 0 now 0/0
+q41_ten_containers-sets.cpp                  truth 1 now 1/0
+q47_bit_cast-counts.cpp                      truth 0 now 1/0
+q47_bit_cast-sets.cpp                        truth 1 now 1/0
+r12_second_of_a_table-counts.c               truth 0 now 0/0
+r12_second_of_a_table-sets.c                 truth 1 now 1/0
+r49_read_by_an_intrinsic-counts.c            truth 0 now 0/0
+r49_read_by_an_intrinsic-sets.c              truth 1 now 1/0
+v14_destroyed_on_the_thread-counts.cpp       truth 0 now 1/0
+v14_destroyed_on_the_thread-sets.cpp         truth 1 now 1/0
+x08_signalled_outside-counts.c               truth 0 now 0/0
+y37_second_half-counts.c                     truth 0 now 1/0
+y37_second_half-sets.c                       truth 1 now 2/0
+y39_picked_handle-counts.c                   truth 0 now 0/0
+y40_fill_past_the_field-counts.c             truth 0 now 0/0
+y40_fill_past_the_field-sets.c               truth 1 now 2/0
+y45_kept_element-counts.c                    truth 0 now 0/0
+y45_kept_element-sets.c                      truth 1 now 1/0
+y46_from_past_the_end-counts.c               truth 0 now 0/0
+y46_from_past_the_end-sets.c                 truth 1 now 1/0
+y47_constant_text-counts.c                   truth 0 now 0/0
+y61_kept_by_no_caller-counts.c               truth 0 now 0/0
+y61_kept_by_no_caller-sets.c                 truth 1 now 0/0
+z20_visible_table-counts.c                   truth 0 now 0/0
+z20_visible_table-sets.c                     truth 1 now 1/0
+z54_chosen_place-counts.c                    truth 0 now 1/0
+z54_chosen_place-sets.c                      truth 1 now 2/0
+n54_counts                                   truth 0 now 0/0
+n54_sets                                     truth 1 now 1/0
+r54_counts                                   truth 0 now 2/0
+r54_sets                                     truth 1 now 2/0
+y68_counts                                   truth 0 now 0/0
+y68_sets                                     truth 1 now 2/0
+y69_counts                                   truth 0 now 0/0
+y70_counts                                   truth 0 now 0/0
+y70_sets                                     truth 1 now 1/0
+z35_counts                                   truth 0 now 0/0
+z35_sets                                     truth 1 now 1/0
+z48_counts                                   truth 0 now 1/0
+z48_sets                                     truth 1 now 1/0
+39 mutants
+k07_partial_read_merged_as_a_cast NOT NOTICED
+k09_three_conditions NOT NOTICED
+k14_innermost_cycle_weighs NOT NOTICED
+b22_way_back_to_last_entry_only NOT NOTICED
+s09_runs_only_first_without_calls NOT NOTICED
+s10_three_runs_accepted NOT NOTICED
+g15_call_not_among_those_in_sight NOT NOTICED
+g14_started_by_a_thread_too NOT NOTICED
+d16_own_identifier_may_write NOT NOTICED
+v08_result_of_a_constructor_not_followed NOT NOTICED
+v14_destructor_handed_its_own_operand NOT NOTICED
+x08_direct_waits_are_plain NOT NOTICED
+x28_reads_past_a_copy_are_writes NOT NOTICED
+r49_intrinsics_read_no_holder NOT NOTICED
+r53_past_untold noticed by y68_counts 0/0 -> 1/0
+r54_past_of_one_definition_only NOT NOTICED
+z54_footprints_never_go_further noticed by q13_filled_by_a_join-counts.c 2/0 -> 1/0; q13_handed_on-counts.c 2/0 -> 1/0; z54_chosen_place-sets.c 2/0 -> 1/0
+q13_what_is_handed_on_shows NOT NOTICED
+q16_no_other_unit_calls_the_creator noticed by q16_creator_of_other_units-sets.c 1/0 -> 0/0
+q19_functions_are_objects NOT NOTICED
+q21_a_function_handed_nothing_shows_less NOT NOTICED
+q41_what_waits_shows_nothing NOT NOTICED
+q50_what_has_no_class_lies_nowhere NOT NOTICED
+q59_classes_only_declared_are_told NOT NOTICED
+q60_variadic_functions_keep_it NOT NOTICED
+q61_values_after_the_names_forgotten NOT NOTICED
+q62_values_after_the_names_kept NOT NOTICED
+p22_tied_pointers_are_plain NOT NOTICED
+p26_classes_of_the_program_copy NOT NOTICED
+k49_references_of_that_very_size NOT NOTICED
+k50_bytes_hold_nothing_else NOT NOTICED
+k68_a_choice_of_anything_past_a_parameter NOT NOTICED
+n11_first_class_laid_out_alike noticed by n11_twin_class-counts.cpp 1/0 -> 0/0; n11_twin_class-sets.cpp 1/0 -> 0/0
+n18_numbers_handed_to_the_library noticed by n18_number_in_a_text-sets.cpp 1/0 -> 0/0
+n34_views_filled_elsewhere_trusted NOT NOTICED
+n46_iterators_in_registers_lead_to_no_holder NOT NOTICED
+n48_unnamed_reads_reach_no_kept_holder NOT NOTICED
+n49_whole_holders_asked_about NOT NOTICED
+n54_static_pointers_changed_unseen NOT NOTICED
+exit=0

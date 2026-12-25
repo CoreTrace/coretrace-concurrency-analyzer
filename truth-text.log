@@ -1,0 +1,7 @@
+elsewhere-sets.cpp                           race main:missed(0) c87:right(1) now:missed(0)
+number-sets.cpp                              race main:missed(0) c87:right(1) now:right(1)
+pointer-counts.cpp                           none main:right(0) c87:invented(1) now:right(0)
+pointer-sets.cpp                             race main:missed(0) c87:right(1) now:missed(0)
+string-sets.cpp                              race main:missed(0) c87:right(1) now:missed(0)
+text 7 programs main {'missed': 4, 'right': 3}; c87 {'right': 6, 'invented': 1}; now {'missed': 3, 'right': 4}
+exit=0

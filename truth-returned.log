@@ -1,0 +1,9 @@
+a_static_by_main-counts.c                    none main:right(0) c87:invented(1) now:invented(1)
+a_static_by_main-sets.c                      race main:missed(0) c87:right(1) now:right(1)
+b_returns_nothing-counts.c                   none main:right(0) c87:invented(1) now:right(0)
+c_table-counts.c                             none main:right(0) c87:invented(1) now:invented(1)
+f_result_read-counts.c                       none main:right(0) c87:invented(1) now:invented(1)
+g_other_field_returned-counts.c              none main:right(0) c87:invented(1) now:invented(1)
+h_container-counts.cpp                       none main:right(0) c87:invented(1) now:invented(1)
+returned 9 programs main {'right': 8, 'missed': 1}; c87 {'invented': 6, 'right': 3}; now {'invented': 5, 'right': 4}
+exit=0

@@ -1,0 +1,10 @@
+a_named-counts.c                             none main:right(0) c87:invented(1) now:invented(1)
+a_named-sets.c                               race main:missed(0) c87:right(1) now:right(1)
+b_handed-counts.c                            none main:invented(1) c87:invented(1) now:invented(1)
+c_by_function-counts.c                       none main:invented(1) c87:invented(1) now:invented(1)
+d_local-counts.c                             none main:invented(1) c87:invented(1) now:invented(1)
+e_visible-counts.c                           none main:right(0) c87:invented(1) now:invented(1)
+f_visible_tls-counts.c                       none main:right(0) c87:invented(1) now:invented(1)
+h_same_unit_handed-counts.c                  none main:invented(1) c87:invented(1) now:invented(1)
+threadlocal 10 programs main {'right': 5, 'missed': 1, 'invented': 4}; c87 {'invented': 7, 'right': 3}; now {'invented': 7, 'right': 3}
+exit=0
