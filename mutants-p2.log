@@ -27,3 +27,13 @@ p52_any_field_is_a_number KILLED
     suite: 3: cpp_constant_task_laid_out_as_another_whose_handle_a_cast_leads_to_race.cpp 1/1 -> 0/1; cpp_derived_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1; cpp_numbered_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1
 p53_exchanges_give_nothing_back KILLED 
     probes: 2: s08_atomic_compare_exchange.c 1/0 -> 0/0; s08_atomic_compare_exchange.c in a project 1/0 -> 0/0
+p54_addresses_stored_aside_whole SURVIVED 
+p55_texts_hold_addresses KILLED 
+    suite: 1: data_race_task_whose_count_a_queue_leads_to_no_fp.c 0/0 -> 1/0
+p56_every_function_works_on_texts KILLED 
+    suite: 1: data_race_static_task_sending_its_kept_address_race.c 1/0 -> 0/0
+p57_what_is_given_back_kept SURVIVED 
+p58_what_is_given_back_forgotten SURVIVED 
+p59_the_library_keeps_what_it_destroys SURVIVED 
+{'KILLED': 15, 'SURVIVED': 5}
+exit=0

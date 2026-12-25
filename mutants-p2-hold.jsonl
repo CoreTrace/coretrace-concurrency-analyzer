@@ -12,3 +12,9 @@
 {"name": "p51_first_fields_lie_anywhere", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_task_whose_count_a_queue_leads_to_no_fp.c 0/0 -> 1/0"], "seconds": 76}
 {"name": "p52_any_field_is_a_number", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_constant_task_laid_out_as_another_whose_handle_a_cast_leads_to_race.cpp 1/1 -> 0/1", "cpp_derived_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1", "cpp_numbered_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 28}
 {"name": "p53_exchanges_give_nothing_back", "verdict": "KILLED", "stage": "probes", "probes": ["s08_atomic_compare_exchange.c 1/0 -> 0/0", "s08_atomic_compare_exchange.c in a project 1/0 -> 0/0"], "seconds": 502}
+{"name": "p54_addresses_stored_aside_whole", "verdict": "SURVIVED", "seconds": 2734}
+{"name": "p55_texts_hold_addresses", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_task_whose_count_a_queue_leads_to_no_fp.c 0/0 -> 1/0"], "seconds": 86}
+{"name": "p56_every_function_works_on_texts", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_static_task_sending_its_kept_address_race.c 1/0 -> 0/0"], "seconds": 84}
+{"name": "p57_what_is_given_back_kept", "verdict": "SURVIVED", "seconds": 2722}
+{"name": "p58_what_is_given_back_forgotten", "verdict": "SURVIVED", "seconds": 2703}
+{"name": "p59_the_library_keeps_what_it_destroys", "verdict": "SURVIVED", "seconds": 2686}
