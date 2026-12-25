@@ -1,2 +1,10 @@
 {'suite': 743, 'corpus': 1073, 'probes': 2708, 'truth': 3608} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 0
 26 mutants, 19 already judged
+q67_a_class_has_fewer_fields SURVIVED 
+q68_a_class_has_more_fields SURVIVED 
+q52_past_what_a_call_gives_lost KILLED 
+    suite: 3: cpp_task_whose_count_a_list_of_nodes_leads_to_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_a_reference_into_a_list_leads_to_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_a_vector_of_slots_leads_to_no_fp.cpp 0/0 -> 1/0
+q53_what_a_call_gives_is_unnamed SURVIVED 
+q54_destructors_at_exit_put_it KILLED 
+    suite: 1: cpp_task_whose_count_a_list_of_nodes_leads_to_no_fp.cpp 0/0 -> 1/0
+q55_every_function_gives_to_the_library SURVIVED 
