@@ -1,2 +1,12 @@
 {'suite': 743, 'corpus': 1073, 'probes': 2708, 'truth': 2606} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 0
 30 mutants, 0 already judged
+n01_library_stays_where_it_was KILLED 
+    truth: 3: back_to_derived-race.cpp 1/0 -> 0/0; copy_base-thread.cpp 1/0 -> 0/0; emplace_back_base-thread.cpp 1/0 -> 0/0
+n02_no_base_past_the_start KILLED 
+    truth: 3: copy_base-thread.cpp 1/0 -> 0/0; emplace_back_base-thread.cpp 1/0 -> 0/0; fill_base-thread.cpp 1/0 -> 0/0
+n03_no_derived_class KILLED 
+    truth: 1: back_to_derived-race.cpp 1/0 -> 0/0
+n04_every_class_named KILLED 
+    truth: 1: first_base-count.cpp 0/0 -> 1/0
+n05_members_lead_nowhere KILLED 
+    suite: 1: cpp_task_whose_handle_a_pointer_to_a_member_leads_to_race.cpp 1/1 -> 0/1

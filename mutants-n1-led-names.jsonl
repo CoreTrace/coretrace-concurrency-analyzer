@@ -1,0 +1,5 @@
+{"name": "n01_library_stays_where_it_was", "verdict": "KILLED", "stage": "truth", "truth": ["back_to_derived-race.cpp 1/0 -> 0/0", "copy_base-thread.cpp 1/0 -> 0/0", "emplace_back_base-thread.cpp 1/0 -> 0/0"], "seconds": 2213}
+{"name": "n02_no_base_past_the_start", "verdict": "KILLED", "stage": "truth", "truth": ["copy_base-thread.cpp 1/0 -> 0/0", "emplace_back_base-thread.cpp 1/0 -> 0/0", "fill_base-thread.cpp 1/0 -> 0/0"], "seconds": 2231}
+{"name": "n03_no_derived_class", "verdict": "KILLED", "stage": "truth", "truth": ["back_to_derived-race.cpp 1/0 -> 0/0"], "seconds": 2343}
+{"name": "n04_every_class_named", "verdict": "KILLED", "stage": "truth", "truth": ["first_base-count.cpp 0/0 -> 1/0"], "seconds": 2337}
+{"name": "n05_members_lead_nowhere", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_a_pointer_to_a_member_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 90}
