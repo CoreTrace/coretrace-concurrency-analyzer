@@ -1,0 +1,20 @@
+// Truth: 0
+#include <pthread.h>
+#include <utility>
+#include <vector>
+struct Other { long number = 0; };
+using Pair = std::pair<pthread_t, char>;
+struct Task : Other, Pair { char more = 0; int count = 0; };
+static Task task;
+static std::vector<Task*> all;
+static std::vector<Pair*> bases;
+static pthread_t spare;
+static int shared;
+static void* idle(void* x) { return x; }
+static void* writer(void*) { all[0]->count = 1; shared += 1; return nullptr; }
+int main()
+{
+    all.push_back(&task); bases.assign(all.begin(), all.end());
+    pthread_create(&spare, nullptr, idle, nullptr); pthread_create(&task.first, nullptr, writer, nullptr);
+    pthread_join(task.first, nullptr); pthread_join(spare, nullptr); return shared;
+}
