@@ -22,3 +22,6 @@
 {"name": "q30_any_unit_sets_a_future", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_visible_task_whose_thread_runs_code_once_no_fp.cpp 0/0 -> 1/0", "cpp_visible_task_whose_thread_waits_for_a_future_no_fp.cpp 0/0 -> 1/0"], "seconds": 76}
 {"name": "q31_what_a_thread_is_to_run_starts_it", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_visible_task_whose_thread_waits_for_a_future_no_fp.cpp 0/0 -> 1/0"], "seconds": 66}
 {"name": "q32_joins_through_a_pointer_run_anything", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_visible_task_whose_thread_waits_for_a_future_no_fp.cpp 0/0 -> 1/0"], "seconds": 81}
+{"name": "q60_variadic_functions_keep_it", "verdict": "SURVIVED", "seconds": 3157}
+{"name": "q61_values_after_the_names_forgotten", "verdict": "SURVIVED", "seconds": 3158}
+{"name": "q62_values_after_the_names_kept", "verdict": "SURVIVED", "seconds": 3163}
