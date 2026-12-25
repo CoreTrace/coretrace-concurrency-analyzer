@@ -2,3 +2,28 @@
 20 mutants, 0 already judged
 p40_operands_hold_nothing KILLED 
     suite: 3: cpp_constant_task_laid_out_as_another_whose_handle_a_cast_leads_to_race.cpp 1/1 -> 0/1; cpp_derived_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1; cpp_numbered_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1
+p41_unnamed_operands_hold_nothing KILLED 
+    truth: 3: parameter_plain_called.cpp 1/0 -> 0/0; kept_pointer_fill-count.cpp 1/0 -> 0/0; kept_pointer_fill-thread.cpp 1/0 -> 0/0
+p42_its_own_places_hide_the_rest KILLED 
+    suite: 1: cpp_task_whose_handle_a_reference_to_a_padded_class_leads_to_race.cpp 1/1 -> 0/1
+p43_library_stops_at_the_first_pointer KILLED 
+    truth: 1: invoked_through-count.cpp 1/0 -> 0/0
+p44_numbers_kept_in_memory KILLED 
+    truth: 3: bit_cast-count.cpp 1/0 -> 0/0; number-count.cpp 1/0 -> 0/0; number-thread.cpp 1/0 -> 0/0
+p45_only_fields_hold_pointers KILLED 
+    suite: 2: data_race_task_whose_count_a_queue_leads_to_no_fp.c 0/0 -> 1/0; data_race_task_whose_count_a_table_leads_to_no_fp.c 0/0 -> 1/0
+p46_no_number_in_a_record KILLED 
+    suite: 2: data_race_task_whose_count_a_queue_leads_to_no_fp.c 0/0 -> 1/0; data_race_task_whose_count_a_table_leads_to_no_fp.c 0/0 -> 1/0
+p47_unions_lay_out_records KILLED 
+    suite: 1: cpp_task_whose_count_a_named_slot_leads_to_no_fp.cpp 1/0 -> 0/0
+p48_records_looked_for_in_unions SURVIVED 
+p49_arrays_hold_no_bytes_copied KILLED 
+    truth: 2: bytes_one_by_one-race.c 1/0 -> 0/0; words-race.c 1/0 -> 0/0
+p50_arrays_hold_bytes KILLED 
+    suite: 1: data_race_task_whose_count_a_queue_leads_to_no_fp.c 0/0 -> 1/0
+p51_first_fields_lie_anywhere KILLED 
+    suite: 1: data_race_task_whose_count_a_queue_leads_to_no_fp.c 0/0 -> 1/0
+p52_any_field_is_a_number KILLED 
+    suite: 3: cpp_constant_task_laid_out_as_another_whose_handle_a_cast_leads_to_race.cpp 1/1 -> 0/1; cpp_derived_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1; cpp_numbered_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1
+p53_exchanges_give_nothing_back KILLED 
+    probes: 2: s08_atomic_compare_exchange.c 1/0 -> 0/0; s08_atomic_compare_exchange.c in a project 1/0 -> 0/0

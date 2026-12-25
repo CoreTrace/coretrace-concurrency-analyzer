@@ -1,1 +1,14 @@
 {"name": "p40_operands_hold_nothing", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_constant_task_laid_out_as_another_whose_handle_a_cast_leads_to_race.cpp 1/1 -> 0/1", "cpp_derived_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1", "cpp_numbered_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 31}
+{"name": "p41_unnamed_operands_hold_nothing", "verdict": "KILLED", "stage": "truth", "truth": ["parameter_plain_called.cpp 1/0 -> 0/0", "kept_pointer_fill-count.cpp 1/0 -> 0/0", "kept_pointer_fill-thread.cpp 1/0 -> 0/0"], "seconds": 1968}
+{"name": "p42_its_own_places_hide_the_rest", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_a_reference_to_a_padded_class_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 77}
+{"name": "p43_library_stops_at_the_first_pointer", "verdict": "KILLED", "stage": "truth", "truth": ["invoked_through-count.cpp 1/0 -> 0/0"], "seconds": 2722}
+{"name": "p44_numbers_kept_in_memory", "verdict": "KILLED", "stage": "truth", "truth": ["bit_cast-count.cpp 1/0 -> 0/0", "number-count.cpp 1/0 -> 0/0", "number-thread.cpp 1/0 -> 0/0"], "seconds": 661}
+{"name": "p45_only_fields_hold_pointers", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_task_whose_count_a_queue_leads_to_no_fp.c 0/0 -> 1/0", "data_race_task_whose_count_a_table_leads_to_no_fp.c 0/0 -> 1/0"], "seconds": 83}
+{"name": "p46_no_number_in_a_record", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_task_whose_count_a_queue_leads_to_no_fp.c 0/0 -> 1/0", "data_race_task_whose_count_a_table_leads_to_no_fp.c 0/0 -> 1/0"], "seconds": 82}
+{"name": "p47_unions_lay_out_records", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_count_a_named_slot_leads_to_no_fp.cpp 1/0 -> 0/0"], "seconds": 89}
+{"name": "p48_records_looked_for_in_unions", "verdict": "SURVIVED", "seconds": 2734}
+{"name": "p49_arrays_hold_no_bytes_copied", "verdict": "KILLED", "stage": "truth", "truth": ["bytes_one_by_one-race.c 1/0 -> 0/0", "words-race.c 1/0 -> 0/0"], "seconds": 2686}
+{"name": "p50_arrays_hold_bytes", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_task_whose_count_a_queue_leads_to_no_fp.c 0/0 -> 1/0"], "seconds": 75}
+{"name": "p51_first_fields_lie_anywhere", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_task_whose_count_a_queue_leads_to_no_fp.c 0/0 -> 1/0"], "seconds": 76}
+{"name": "p52_any_field_is_a_number", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_constant_task_laid_out_as_another_whose_handle_a_cast_leads_to_race.cpp 1/1 -> 0/1", "cpp_derived_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1", "cpp_numbered_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 28}
+{"name": "p53_exchanges_give_nothing_back", "verdict": "KILLED", "stage": "probes", "probes": ["s08_atomic_compare_exchange.c 1/0 -> 0/0", "s08_atomic_compare_exchange.c in a project 1/0 -> 0/0"], "seconds": 502}
