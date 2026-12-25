@@ -10,3 +10,9 @@
 {"name": "n30_kept_views_unchanged", "verdict": "KILLED", "stage": "truth", "truth": ["more_array_of_iterators.cpp 1/0 -> 0/0", "more_array_of_pointers.cpp 1/0 -> 0/0", "more_iterator_by_kept_pointer.cpp 1/0 -> 0/0"], "seconds": 1026}
 {"name": "n31_no_initial_view", "verdict": "KILLED", "stage": "truth", "truth": ["more_constant_span.cpp 1/0 -> 0/0", "more_initial_span.cpp 1/0 -> 0/0", "more_initial_span_copy.cpp 1/0 -> 0/0"], "seconds": 1035}
 {"name": "n32_copied_views_unread", "verdict": "KILLED", "stage": "truth", "truth": ["more_iterator_by_pointer.cpp 1/0 -> 0/0", "more_iterator_by_reference.cpp 1/0 -> 0/0", "more_iterator_in_struct.cpp 1/0 -> 0/0"], "seconds": 1042}
+{"name": "n33_views_filled_by_calls_unread", "verdict": "KILLED", "stage": "truth", "truth": ["captured_list-count.cpp 0/0 -> 1/0"], "seconds": 2434}
+{"name": "n34_views_filled_elsewhere_trusted", "verdict": "SURVIVED", "seconds": 2429}
+{"name": "n35_library_leaves_views_alone", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 106}
+{"name": "n36_unknown_functions_give_no_view", "verdict": "KILLED", "stage": "truth", "truth": ["more_unknown_iterator.cpp 1/0 -> 0/0", "more_unknown_span.cpp 1/0 -> 0/0"], "seconds": 2363}
+{"name": "n37_parameters_lead_nowhere", "verdict": "KILLED", "stage": "truth", "truth": ["more_param_iterator_struct.cpp 1/0 -> 0/0", "parameter_iterator_called.cpp 1/0 -> 0/0", "parameter_plain_called.cpp 1/0 -> 0/0"], "seconds": 886}
+{"name": "n38_constants_hold_addresses", "verdict": "KILLED", "stage": "truth", "truth": ["through_a_view-count.cpp 0/0 -> 1/0", "view_by_value-count.cpp 0/0 -> 1/0", "generate_span-count.cpp 0/0 -> 1/0"], "seconds": 1555}

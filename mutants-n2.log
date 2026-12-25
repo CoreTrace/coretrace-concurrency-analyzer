@@ -24,3 +24,14 @@ n31_no_initial_view KILLED
     truth: 3: more_constant_span.cpp 1/0 -> 0/0; more_initial_span.cpp 1/0 -> 0/0; more_initial_span_copy.cpp 1/0 -> 0/0
 n32_copied_views_unread KILLED 
     truth: 3: more_iterator_by_pointer.cpp 1/0 -> 0/0; more_iterator_by_reference.cpp 1/0 -> 0/0; more_iterator_in_struct.cpp 1/0 -> 0/0
+n33_views_filled_by_calls_unread KILLED 
+    truth: 1: captured_list-count.cpp 0/0 -> 1/0
+n34_views_filled_elsewhere_trusted SURVIVED 
+n35_library_leaves_views_alone KILLED 
+    suite: 1: cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1
+n36_unknown_functions_give_no_view KILLED 
+    truth: 2: more_unknown_iterator.cpp 1/0 -> 0/0; more_unknown_span.cpp 1/0 -> 0/0
+n37_parameters_lead_nowhere KILLED 
+    truth: 3: more_param_iterator_struct.cpp 1/0 -> 0/0; parameter_iterator_called.cpp 1/0 -> 0/0; parameter_plain_called.cpp 1/0 -> 0/0
+n38_constants_hold_addresses KILLED 
+    truth: 3: through_a_view-count.cpp 0/0 -> 1/0; view_by_value-count.cpp 0/0 -> 1/0; generate_span-count.cpp 0/0 -> 1/0
