@@ -48,3 +48,12 @@ k45_pointers_stay_in_place KILLED
     suite: 1: cpp_task_whose_count_a_list_of_nodes_leads_to_no_fp.cpp 0/0 -> 1/0
 k46_an_array_is_no_range KILLED 
     truth: 2: pool_by_reference-count.cpp 1/0 -> 0/0; pool_of_bytes-count.cpp 1/0 -> 0/0
+k49_references_of_that_very_size SURVIVED 
+k50_bytes_hold_nothing_else SURVIVED 
+k51_no_allocation_has_a_type KILLED 
+    suite: 2: cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0
+k54_nothing_thrown_by_the_library KILLED 
+    truth: 2: exception_ptr-thread.cpp 1/0 -> 0/0; thrown_from_a_static-race.cpp 1/0 -> 0/0
+k58_updates_leave_the_address SURVIVED 
+k59_copies_of_library_memory_lost KILLED 
+    truth: 3: bytes_copied-count.cpp 1/0 -> 0/0; bytes_copied-thread.cpp 1/0 -> 0/0; bytes_in_string-count.cpp 1/0 -> 0/0

@@ -20,3 +20,9 @@
 {"name": "k44_nothing_kept_out_of_sight", "verdict": "SURVIVED", "seconds": 2468}
 {"name": "k45_pointers_stay_in_place", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_count_a_list_of_nodes_leads_to_no_fp.cpp 0/0 -> 1/0"], "seconds": 89}
 {"name": "k46_an_array_is_no_range", "verdict": "KILLED", "stage": "truth", "truth": ["pool_by_reference-count.cpp 1/0 -> 0/0", "pool_of_bytes-count.cpp 1/0 -> 0/0"], "seconds": 2509}
+{"name": "k49_references_of_that_very_size", "verdict": "SURVIVED", "seconds": 2657}
+{"name": "k50_bytes_hold_nothing_else", "verdict": "SURVIVED", "seconds": 2703}
+{"name": "k51_no_allocation_has_a_type", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0", "cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0"], "seconds": 103}
+{"name": "k54_nothing_thrown_by_the_library", "verdict": "KILLED", "stage": "truth", "truth": ["exception_ptr-thread.cpp 1/0 -> 0/0", "thrown_from_a_static-race.cpp 1/0 -> 0/0"], "seconds": 2710}
+{"name": "k58_updates_leave_the_address", "verdict": "SURVIVED", "seconds": 2724}
+{"name": "k59_copies_of_library_memory_lost", "verdict": "KILLED", "stage": "truth", "truth": ["bytes_copied-count.cpp 1/0 -> 0/0", "bytes_copied-thread.cpp 1/0 -> 0/0", "bytes_in_string-count.cpp 1/0 -> 0/0"], "seconds": 692}

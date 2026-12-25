@@ -7,3 +7,6 @@ remote:
 To https://github.com/CoreTrace/coretrace-concurrency-analyzer
  * [new branch]      HEAD -> wip/241-r19r-results-k
 04:19:20 push of k, so far exit=0
+To https://github.com/CoreTrace/coretrace-concurrency-analyzer
+   634e5a2..8cc66b6  HEAD -> wip/241-r19r-results-k
+04:59:22 push of k, so far exit=0
