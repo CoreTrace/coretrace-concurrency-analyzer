@@ -1,0 +1,17 @@
+#include <pthread.h>
+#include <stddef.h>
+struct Task { int value; pthread_t thread; pthread_t spare; struct Task* self; };
+static int shared;
+static void* idle(void* argument) { (void)argument; return NULL; }
+static void* plain(void* argument) { (void)argument; shared += 1; return NULL; }
+static void* rewriting(void* argument) { struct Task* task = argument; task->thread = task->spare; shared += 1; return NULL; }
+static void* through_self(void* argument) { struct Task* task = argument; task->self->thread = task->spare; shared += 1; return NULL; }
+int main(void)
+{
+    struct Task B = {0}; int seen = 0;
+    pthread_create(&B.spare, NULL, idle, NULL);
+    pthread_create(&B.thread, NULL, rewriting, &B);
+    pthread_join(B.thread, NULL);
+    seen += shared;
+    return seen;
+}
