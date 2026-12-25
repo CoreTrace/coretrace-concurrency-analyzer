@@ -1,1 +1,5 @@
 {"name": "q40_nothing_shows_where_it_is_kept", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_address_a_reference_into_a_list_shows_race.cpp 1/0 -> 0/0"], "seconds": 96}
+{"name": "q41_what_waits_shows_nothing", "verdict": "SURVIVED", "seconds": 3511}
+{"name": "q42_every_result_leads_there", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_count_an_array_of_slots_leads_to_no_fp.cpp 0/0 -> 1/0", "cpp_task_whose_count_an_atomic_of_the_library_leads_to_no_fp.cpp 0/0 -> 1/0"], "seconds": 89}
+{"name": "q43_every_parameter_leads_there", "verdict": "KILLED", "stage": "truth", "truth": ["state_slots-count.cpp 0/0 -> 1/0"], "seconds": 3534}
+{"name": "q44_handed_elsewhere_and_kept", "verdict": "KILLED", "stage": "truth", "truth": ["called-int.cpp 1/0 -> 0/0", "called-long.cpp 1/0 -> 0/0", "invoked-int.cpp 1/0 -> 0/0"], "seconds": 1808}
