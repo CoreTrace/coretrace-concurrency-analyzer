@@ -57,3 +57,17 @@ streambuf_cout-static.cpp                    race main:missed(0) c87:right(1) no
 streambuf_cout-visible.cpp                   race main:missed(0) c87:right(1) now:right(1)
 streambuf_sync-static.cpp                    race main:missed(0) c87:missed(0) now:right(1)
 streambuf_sync-visible.cpp                   race main:missed(0) c87:missed(0) now:right(1)
+unique_borrow-local.cpp                      race main:missed(0) c87:right(1) now:right(1)
+unique_borrow-static.cpp                     race main:missed(0) c87:right(1) now:right(1)
+unique_borrow-visible.cpp                    race main:missed(0) c87:right(1) now:right(1)
+unordered_map-local.cpp                      race main:missed(0) c87:right(1) now:right(1)
+unordered_map-static.cpp                     race main:missed(0) c87:right(1) now:right(1)
+unordered_map-visible.cpp                    race main:missed(0) c87:right(1) now:right(1)
+variant-local.cpp                            race main:missed(0) c87:right(1) now:right(1)
+variant-static.cpp                           race main:missed(0) c87:right(1) now:right(1)
+variant-visible.cpp                          race main:missed(0) c87:right(1) now:right(1)
+visit-local.cpp                              race main:missed(0) c87:right(1) now:right(1)
+visit-static.cpp                             race main:missed(0) c87:right(1) now:right(1)
+visit-visible.cpp                            race main:missed(0) c87:right(1) now:right(1)
+lib 137 programs main {'right': 66, 'missed': 71}; c87 {'right': 128, 'missed': 9}; now {'right': 137}
+exit=0
