@@ -1,0 +1,4 @@
+{'suite': 743, 'corpus': 1073, 'probes': 2708, 'truth': 3608} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 0
+27 mutants, 0 already judged
+q01_other_units_set_nothing KILLED 
+    suite: 1: data_race_visible_task_whose_thread_calls_what_another_unit_sets_race.c 1/0 -> 0/0

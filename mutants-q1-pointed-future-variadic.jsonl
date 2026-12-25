@@ -1,0 +1,1 @@
+{"name": "q01_other_units_set_nothing", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_visible_task_whose_thread_calls_what_another_unit_sets_race.c 1/0 -> 0/0"], "seconds": 77}
