@@ -1,2 +1,34 @@
 {'suite': 743, 'corpus': 1073, 'probes': 2708, 'truth': 1838} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 0
 12 mutants, 0 already judged
+k07_partial_read_merged_as_a_cast SURVIVED 
+    oracle: nothing
+k09_three_conditions SURVIVED 
+    oracle: nothing
+k14_innermost_cycle_weighs SURVIVED 
+    oracle: nothing
+c13_other_operation KILLED 
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: a counter or-ed with one runs its block an unknown number of times, not 2
+    oracle: nothing
+c15_volatile_counter_read KILLED 
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: a volatile test runs its block an unknown number of times, not 2
+    oracle: nothing
+c16_volatile_counter_written KILLED 
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: a volatile step runs its block an unknown number of times, not 2
+    oracle: nothing
+c20_second_step KILLED 
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: a counter raised twice runs its block an unknown number of times, not 2
+    oracle: c-2: FAIL f135: block  runs 10 times, bound 2
+c25_value_stored_unconverted KILLED 
+    unit: 1: testBlockRunsFollowACounterThroughItsConversions: an int raised in a byte past 127 runs its block 3 times, not 2
+    oracle: loops-1: FAIL f282: block body runs 1 times, bound 0; loops-3: FAIL f297: block body runs 1 times, bound 0
+b09_unreached_block_runs_once KILLED 
+    unit: 1: testBlockRunsSplitOnTheConditionsBranchesTest: a block no way of the run reaches makes none
+    oracle: nothing
+b22_way_back_to_last_entry_only SURVIVED 
+    oracle: nothing
+b24_raised_entry_left_as_read KILLED 
+    suite: 2: data_race_handle_replaced_from_a_do_while_loop_kept_on_one_value_race.c 3/1 -> 1/1; data_race_handle_replaced_from_a_do_while_loop_kept_on_one_value_race.c in a project 3/1 -> 1/1
+    oracle: loops-1: FAIL f195: block body runs 3 times, bound 2; loops-2: FAIL f107: block body runs 4 times, bound 3
+s09_runs_only_first_without_calls SURVIVED 
+{'SURVIVED': 5, 'KILLED': 7}
+exit=0

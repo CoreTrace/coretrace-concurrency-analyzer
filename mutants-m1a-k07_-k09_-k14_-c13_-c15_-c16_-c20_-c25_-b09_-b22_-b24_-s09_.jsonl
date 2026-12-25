@@ -1,0 +1,12 @@
+{"name": "k07_partial_read_merged_as_a_cast", "verdict": "SURVIVED", "oracle": [], "seconds": 2120}
+{"name": "k09_three_conditions", "verdict": "SURVIVED", "oracle": [], "seconds": 2122}
+{"name": "k14_innermost_cycle_weighs", "verdict": "SURVIVED", "oracle": [], "seconds": 2122}
+{"name": "c13_other_operation", "verdict": "KILLED", "stage": "unit", "unit": ["testBlockRunsFollowACounterThroughItsConversions: a counter or-ed with one runs its block an unknown number of times, not 2"], "oracle": [], "seconds": 125}
+{"name": "c15_volatile_counter_read", "verdict": "KILLED", "stage": "unit", "unit": ["testBlockRunsFollowACounterThroughItsConversions: a volatile test runs its block an unknown number of times, not 2"], "oracle": [], "seconds": 125}
+{"name": "c16_volatile_counter_written", "verdict": "KILLED", "stage": "unit", "unit": ["testBlockRunsFollowACounterThroughItsConversions: a volatile step runs its block an unknown number of times, not 2"], "oracle": [], "seconds": 131}
+{"name": "c20_second_step", "verdict": "KILLED", "stage": "unit", "unit": ["testBlockRunsFollowACounterThroughItsConversions: a counter raised twice runs its block an unknown number of times, not 2"], "oracle": ["c-2: FAIL f135: block  runs 10 times, bound 2"], "seconds": 139}
+{"name": "c25_value_stored_unconverted", "verdict": "KILLED", "stage": "unit", "unit": ["testBlockRunsFollowACounterThroughItsConversions: an int raised in a byte past 127 runs its block 3 times, not 2"], "oracle": ["loops-1: FAIL f282: block body runs 1 times, bound 0", "loops-3: FAIL f297: block body runs 1 times, bound 0"], "seconds": 143}
+{"name": "b09_unreached_block_runs_once", "verdict": "KILLED", "stage": "unit", "unit": ["testBlockRunsSplitOnTheConditionsBranchesTest: a block no way of the run reaches makes none"], "oracle": [], "seconds": 134}
+{"name": "b22_way_back_to_last_entry_only", "verdict": "SURVIVED", "oracle": [], "seconds": 2107}
+{"name": "b24_raised_entry_left_as_read", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_handle_replaced_from_a_do_while_loop_kept_on_one_value_race.c 3/1 -> 1/1", "data_race_handle_replaced_from_a_do_while_loop_kept_on_one_value_race.c in a project 3/1 -> 1/1"], "oracle": ["loops-1: FAIL f195: block body runs 3 times, bound 2", "loops-2: FAIL f107: block body runs 4 times, bound 3", "loops-3: FAIL f213: block body runs 3 times, bound 2", "c-1: FAIL f13: block  runs 10 times, bound 4"], "seconds": 124}
+{"name": "s09_runs_only_first_without_calls", "verdict": "SURVIVED", "seconds": 1972}
