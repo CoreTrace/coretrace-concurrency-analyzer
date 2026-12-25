@@ -1,0 +1,128 @@
+-- The C compiler identification is GNU 13.3.0
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Checking for LLVM >= 20...
+-- Performing Test HAVE_FFI_CALL
+-- Performing Test HAVE_FFI_CALL - Success
+-- Found FFI: /usr/lib/x86_64-linux-gnu/libffi.so  
+-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+-- Found ZLIB: /usr/lib/x86_64-linux-gnu/libz.so (found version "1.3")  
+-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+-- Found LibXml2: /usr/lib/x86_64-linux-gnu/libxml2.so (found version "2.9.14") 
+-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+-- Found LLVM 20.1.8
+-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+-- Found LLVM 20.1.8
+-- Using LLVMConfig.cmake in: /usr/lib/llvm-20/lib/cmake/llvm
+-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+-- Could NOT find LibEdit (missing: LibEdit_INCLUDE_DIRS LibEdit_LIBRARIES) 
+-- Could NOT find zstd (missing: zstd_LIBRARY zstd_INCLUDE_DIR) 
+-- Could NOT find CURL (missing: CURL_LIBRARY CURL_INCLUDE_DIR) 
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE  
+-- Using Clang resource dir: /usr/lib/llvm-20/lib/clang/20
+-- Skipping cli integration tests: ctestfw module not available
+-- Configuring done (3.2s)
+-- Generating done (0.0s)
+-- Build files have been written to: /tmp/cta/build-main
+[1/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/coretrace_concurrency_error.cpp.o
+[2/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/concurrency_symbol_classifier.cpp.o
+[3/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/condition_wait_checker.cpp.o
+[4/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/condition_wait_collector.cpp.o
+[5/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/cross_tu/program_symbol_index.cpp.o
+[6/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/coretrace_concurrency_analysis.cpp.o
+[7/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/interprocedural_bindings.cpp.o
+[8/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/data_race_checker.cpp.o
+[9/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/cross_tu/inter_tu_coordinator.cpp.o
+[10/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/llvm_function_analysis_provider.cpp.o
+[11/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/lock_order_analyzer.cpp.o
+[12/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/lock_state_propagator.cpp.o
+[13/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/missing_join_detector.cpp.o
+[14/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/lock_order_collector.cpp.o
+[15/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/diagnostics/diagnostic_catalog.cpp.o
+[16/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/lock_effect_application.cpp.o
+[17/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/diagnostics/compiler_diagnostic_parser.cpp.o
+[18/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/report_builder.cpp.o
+[19/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/lock_wrapper_summaries.cpp.o
+[20/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/synchronization_effects.cpp.o
+[21/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/ir_utils.cpp.o
+[22/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/lock_scope_tracker.cpp.o
+[23/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/process_lifecycle_checker.cpp.o
+[24/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/process_lifecycle_collector.cpp.o
+[25/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/reporting/report_renderer.cpp.o
+[26/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/atomic_operations.cpp.o
+[27/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/publication_ordering_checker.cpp.o
+[28/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/parameter_footprints.cpp.o
+[29/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/publication_analysis.cpp.o
+In file included from /tmp/cta/tree-main/src/internal/analysis/publication_analysis.cpp:9:
+In destructor 'llvm::APInt::~APInt()',
+    inlined from 'std::optional<llvm::APInt> ctrace::concurrency::internal::analysis::{anonymous}::ConstantFolder::fold(const llvm::Value&, unsigned int)' at /tmp/cta/tree-main/src/internal/analysis/publication_analysis.cpp:143:34:
+/usr/include/llvm-20/llvm/ADT/APInt.h:192:18: warning: 'void operator delete [](void*)' called on a pointer to an unallocated object '1' [-Wfree-nonheap-object]
+  192 |       delete[] U.pVal;
+      |                  ^~~~
+[30/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/task_concurrency_analyzer.cpp.o
+[31/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/shared_access_collector.cpp.o
+[32/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/signal_handler_collector.cpp.o
+[33/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/thread_context_propagator.cpp.o
+[34/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/thread_argument_escape_collector.cpp.o
+[35/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/shared_object_binding_collector.cpp.o
+[36/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/held_member_analysis.cpp.o
+[37/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/contained_entry_analysis.cpp.o
+[38/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/thread_spawn_detector.cpp.o
+[39/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/thread_lifecycle_collector.cpp.o
+[40/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/ir_cache.cpp.o
+[41/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/compilation_database.cpp.o
+[42/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/compilation_backend.cpp.o
+[43/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/compile_command_builder.cpp.o
+[44/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/thread_completion_analysis.cpp.o
+[45/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/ir_loader.cpp.o
+[46/80] Building CXX object _deps/cc-build/CMakeFiles/ct_instrument_runtime.dir/src/runtime/ct_instrument_runtime.cpp.o
+[47/80] Building CXX object _deps/cc-build/CMakeFiles/ct_instrument_runtime.dir/src/runtime/ct_runtime_vtable_shared.cpp.o
+[48/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/coretrace_concurrency_analyzer.cpp.o
+[49/80] Building CXX object _deps/cc-build/CMakeFiles/ct_instrument_runtime.dir/src/runtime/ct_runtime_config.cpp.o
+[50/80] Building CXX object _deps/cc-build/CMakeFiles/ct_instrument_runtime.dir/src/runtime/ct_runtime_autofree_scan.cpp.o
+[51/80] Building CXX object _deps/cc-build/CMakeFiles/ct_instrument_runtime.dir/src/runtime/ct_runtime_backtrace.cpp.o
+[52/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer_lib.dir/src/internal/analysis/tu_facts_builder.cpp.o
+[53/80] Building CXX object CMakeFiles/coretrace_concurrency_analyzer.dir/main.cpp.o
+[54/80] Building CXX object _deps/cc-build/CMakeFiles/ct_instrument_runtime.dir/src/runtime/ct_runtime_env.cpp.o
+[55/80] Building CXX object _deps/cc-build/CMakeFiles/ct_instrument_runtime.dir/src/runtime/ct_runtime_logging.cpp.o
+[56/80] Building CXX object _deps/cc-build/CMakeFiles/ct_instrument_runtime.dir/src/runtime/ct_runtime_alloc.cpp.o
+[57/80] Building CXX object _deps/cc-build/CMakeFiles/ct_instrument_runtime.dir/src/runtime/ct_runtime_state.cpp.o
+[58/80] Building CXX object _deps/cc-build/CMakeFiles/ct_instrument_runtime.dir/src/runtime/ct_runtime_bounds.cpp.o
+[59/80] Building CXX object _deps/cc-build/CMakeFiles/ct_instrument_runtime.dir/src/runtime/ct_runtime_vtable.cpp.o
+[60/80] Building CXX object _deps/cc-build/CMakeFiles/ct_instrument_runtime.dir/src/runtime/ct_runtime_shadow.cpp.o
+[61/80] Building CXX object _deps/cc-build/CMakeFiles/compilerlib_static.dir/src/compilerlib/args.cpp.o
+[62/80] Building CXX object _deps/cc-build/CMakeFiles/ct_instrument_runtime.dir/src/runtime/ct_runtime_trace.cpp.o
+[63/80] Building CXX object _deps/cc-build/CMakeFiles/compilerlib_static.dir/src/compilerlib/toolchain.cpp.o
+[64/80] Building CXX object _deps/cc-build/CMakeFiles/compilerlib_static.dir/src/compilerlib/frontend/optnone_action.cpp.o
+[65/80] Building CXX object _deps/cc-build/CMakeFiles/compilerlib_static.dir/src/compilerlib/instrumentation/alloc_names.cpp.o
+[66/80] Building CXX object _deps/cc-build/CMakeFiles/compilerlib_static.dir/src/compilerlib/emit/llvm_output.cpp.o
+[67/80] Building CXX object _deps/cc-build/CMakeFiles/compilerlib_static.dir/src/compilerlib/instrumentation/alloc.cpp.o
+[68/80] Building CXX object _deps/cc-build/CMakeFiles/compilerlib_static.dir/src/compilerlib/instrumentation/common.cpp.o
+[69/80] Building CXX object _deps/cc-build/CMakeFiles/compilerlib_static.dir/src/compilerlib/compiler.cpp.o
+[70/80] Building CXX object _deps/cc-build/CMakeFiles/compilerlib_static.dir/src/compilerlib/instrumentation/config.cpp.o
+[71/80] Building CXX object _deps/coretrace_logger-build/CMakeFiles/coretrace_logger.dir/src/logger.cpp.o
+[72/80] Building CXX object _deps/coretrace_logger-build/CMakeFiles/coretrace_logger.dir/src/logger_posix.cpp.o
+[73/80] Linking CXX static library _deps/coretrace_logger-build/libcoretrace_logger.a
+[74/80] Linking CXX static library _deps/cc-build/libct_instrument_runtime.a
+[75/80] Building CXX object _deps/cc-build/CMakeFiles/compilerlib_static.dir/src/compilerlib/instrumentation/bounds.cpp.o
+[76/80] Building CXX object _deps/cc-build/CMakeFiles/compilerlib_static.dir/src/compilerlib/instrumentation/trace.cpp.o
+[77/80] Building CXX object _deps/cc-build/CMakeFiles/compilerlib_static.dir/src/compilerlib/instrumentation/vtable.cpp.o
+[78/80] Linking CXX static library _deps/cc-build/libcompilerlib_static.a
+[79/80] Linking CXX static library libcoretrace_concurrency_analyzer_lib.a
+[80/80] Linking CXX executable coretrace_concurrency_analyzer
+exit=0
