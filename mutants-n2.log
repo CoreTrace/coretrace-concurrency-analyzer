@@ -4,3 +4,23 @@ n20_unknown_places_of_views_dropped KILLED
     suite: 1: cpp_task_whose_address_a_view_of_another_unit_takes_race.cpp 1/1 -> 0/1
 n22_stores_through_the_library_lead_nowhere KILLED 
     suite: 3: cpp_task_whose_address_a_reference_into_a_list_shows_race.cpp 1/0 -> 0/0; cpp_task_whose_address_a_view_of_another_unit_takes_race.cpp 1/1 -> 0/1; cpp_task_whose_count_a_named_slot_leads_to_no_fp.cpp 1/0 -> 0/0
+n23_library_stores_lead_nowhere KILLED 
+    truth: 1: generate_span-thread.cpp 1/0 -> 0/0
+n24_code_of_other_units_gives_no_view KILLED 
+    truth: 1: more_invoke_other_unit.cpp 1/0 -> 0/0
+n25_program_gives_the_library_no_view KILLED 
+    truth: 2: more_invoke_reference.cpp 1/0 -> 0/0; more_invoke_result.cpp 1/0 -> 0/0
+n26_every_member_a_container_s KILLED 
+    suite: 1: cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1
+n27_no_container KILLED 
+    truth: 3: accumulate-count.cpp 0/0 -> 1/0; binding-count.cpp 0/0 -> 1/0; map_of_vectors-count.cpp 0/0 -> 1/0
+n28_every_operand_led_to_alone KILLED 
+    suite: 1: cpp_task_whose_handle_an_address_the_library_puts_leads_to_race.cpp 1/1 -> 0/1
+n29_content_of_every_operand KILLED 
+    suite: 3: cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_a_tied_pointer_leads_to_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_an_array_of_slots_leads_to_no_fp.cpp 0/0 -> 1/0
+n30_kept_views_unchanged KILLED 
+    truth: 3: more_array_of_iterators.cpp 1/0 -> 0/0; more_array_of_pointers.cpp 1/0 -> 0/0; more_iterator_by_kept_pointer.cpp 1/0 -> 0/0
+n31_no_initial_view KILLED 
+    truth: 3: more_constant_span.cpp 1/0 -> 0/0; more_initial_span.cpp 1/0 -> 0/0; more_initial_span_copy.cpp 1/0 -> 0/0
+n32_copied_views_unread KILLED 
+    truth: 3: more_iterator_by_pointer.cpp 1/0 -> 0/0; more_iterator_by_reference.cpp 1/0 -> 0/0; more_iterator_in_struct.cpp 1/0 -> 0/0
