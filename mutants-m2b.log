@@ -10,3 +10,16 @@ x24_no_argument_only_read KILLED
     unit: 1: testWhatACallWritesThroughItsOperands: call 0 only reads wr
 x26_direct_reads_are_writes KILLED 
     suite: 1: data_race_text_two_threads_print_no_fp.c 0/0 -> 1/0
+x28_reads_past_a_copy_are_writes SURVIVED 
+x29_strtol_keeps_nothing KILLED 
+    unit: 1: testWhatACallKeepsOfItsOperands: strtol keeps nn- of its operands
+x30_results_never_apart KILLED 
+    unit: 1: testWhatACallWritesThroughItsOperands: call 7 only reads rr
+x31_results_always_apart KILLED 
+    suite: 1: data_race_static_task_handing_what_a_copy_into_it_returns_race.c 1/0 -> 0/0
+    unit: 1: testWhatACallWritesThroughItsOperands: call 0 only reads RR
+r49_intrinsics_read_no_holder SURVIVED 
+r53_past_untold SURVIVED 
+r54_past_of_one_definition_only SURVIVED 
+{'KILLED': 7, 'SURVIVED': 4}
+exit=0
