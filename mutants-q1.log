@@ -2,3 +2,23 @@
 27 mutants, 0 already judged
 q01_other_units_set_nothing KILLED 
     suite: 1: data_race_visible_task_whose_thread_calls_what_another_unit_sets_race.c 1/0 -> 0/0
+q02_every_use_of_a_local_is_known KILLED 
+    truth: 3: apply-by_reference-init-visible.cpp 1/0 -> 0/0; apply-copied-init-visible.cpp 1/0 -> 0/0; bind-by_reference-init-visible.cpp 1/0 -> 0/0
+q03_no_bytes_copied_over_a_pointer KILLED 
+    truth: 3: apply-copied-init-visible.cpp 1/0 -> 0/0; bind-copied-init-visible.cpp 1/0 -> 0/0; call_once-copied-init-visible.cpp 1/0 -> 0/0
+q04_tables_hold_functions_only SURVIVED 
+q05_no_table_changes KILLED 
+    suite: 1: data_race_visible_task_whose_thread_calls_what_another_unit_sets_race.c 1/0 -> 0/0
+q06_numbers_name_code SURVIVED 
+q07_no_address_made_a_number KILLED 
+    truth: 3: integer_store-counts-own.c 1/1 -> 0/1; integer_store-counts-visible.c 1/1 -> 0/1; integer_store-sets-own.c 1/1 -> 0/1
+q08_every_function_shows KILLED 
+    suite: 2: data_race_task_whose_handle_a_function_past_its_record_replaces_race.c 1/1 -> 0/1; data_race_task_whose_handle_a_sort_through_a_pointer_replaces_race.c 1/1 -> 0/1
+q09_every_function_of_c_shows KILLED 
+    suite: 1: data_race_task_whose_handle_a_sort_through_a_pointer_replaces_race.c 1/1 -> 0/1
+q10_no_function_of_c_calls_back KILLED 
+    suite: 1: data_race_task_whose_handle_a_sort_through_a_pointer_replaces_race.c 1/1 -> 0/1
+q11_no_function_of_c_starts_a_thread KILLED 
+    truth: 3: create-counts-own.c 1/1 -> 0/1; create-counts-visible.c 1/1 -> 0/1; create_into-counts-own.c 1/1 -> 0/1
+q12_writes_past_a_record_show KILLED 
+    suite: 1: data_race_task_whose_handle_a_function_past_its_record_replaces_race.c 1/1 -> 0/1

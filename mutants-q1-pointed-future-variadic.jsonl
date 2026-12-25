@@ -1,1 +1,12 @@
 {"name": "q01_other_units_set_nothing", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_visible_task_whose_thread_calls_what_another_unit_sets_race.c 1/0 -> 0/0"], "seconds": 77}
+{"name": "q02_every_use_of_a_local_is_known", "verdict": "KILLED", "stage": "truth", "truth": ["apply-by_reference-init-visible.cpp 1/0 -> 0/0", "apply-copied-init-visible.cpp 1/0 -> 0/0", "bind-by_reference-init-visible.cpp 1/0 -> 0/0"], "seconds": 1905}
+{"name": "q03_no_bytes_copied_over_a_pointer", "verdict": "KILLED", "stage": "truth", "truth": ["apply-copied-init-visible.cpp 1/0 -> 0/0", "bind-copied-init-visible.cpp 1/0 -> 0/0", "call_once-copied-init-visible.cpp 1/0 -> 0/0"], "seconds": 1955}
+{"name": "q04_tables_hold_functions_only", "verdict": "SURVIVED", "seconds": 3204}
+{"name": "q05_no_table_changes", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_visible_task_whose_thread_calls_what_another_unit_sets_race.c 1/0 -> 0/0"], "seconds": 86}
+{"name": "q06_numbers_name_code", "verdict": "SURVIVED", "seconds": 3246}
+{"name": "q07_no_address_made_a_number", "verdict": "KILLED", "stage": "truth", "truth": ["integer_store-counts-own.c 1/1 -> 0/1", "integer_store-counts-visible.c 1/1 -> 0/1", "integer_store-sets-own.c 1/1 -> 0/1"], "seconds": 1171}
+{"name": "q08_every_function_shows", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_task_whose_handle_a_function_past_its_record_replaces_race.c 1/1 -> 0/1", "data_race_task_whose_handle_a_sort_through_a_pointer_replaces_race.c 1/1 -> 0/1"], "seconds": 77}
+{"name": "q09_every_function_of_c_shows", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_task_whose_handle_a_sort_through_a_pointer_replaces_race.c 1/1 -> 0/1"], "seconds": 80}
+{"name": "q10_no_function_of_c_calls_back", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_task_whose_handle_a_sort_through_a_pointer_replaces_race.c 1/1 -> 0/1"], "seconds": 82}
+{"name": "q11_no_function_of_c_starts_a_thread", "verdict": "KILLED", "stage": "truth", "truth": ["create-counts-own.c 1/1 -> 0/1", "create-counts-visible.c 1/1 -> 0/1", "create_into-counts-own.c 1/1 -> 0/1"], "seconds": 1215}
+{"name": "q12_writes_past_a_record_show", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_task_whose_handle_a_function_past_its_record_replaces_race.c 1/1 -> 0/1"], "seconds": 93}
