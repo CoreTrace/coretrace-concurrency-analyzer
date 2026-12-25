@@ -1,0 +1,27 @@
+{"name": "y33_wider_than_the_walk_kept", "verdict": "KILLED", "stage": "truth", "truth": ["back_in_helper.c 1/1 -> 0/1", "back_in_helper_walk.c 1/1 -> 0/1"], "seconds": 1392}
+{"name": "y34_before_an_element_kept", "verdict": "KILLED", "stage": "unit", "unit": ["testPlacesOfAPointerStayInTheirArray: a place before an element, and no other one, is out of the array"], "seconds": 60}
+{"name": "y35_moves_forgotten", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_global_task_whose_thread_walks_all_its_bytes_race.c 1/0 -> 0/0"], "unit": ["testPlacesOfAPointerStayInTheirArray: moved lies at task+4"], "seconds": 60}
+{"name": "y36_first_side_only", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_handle_of_one_of_two_tasks_replaced_through_a_choice_race.c 1/1 -> 0/1"], "unit": ["testPlacesOfAPointerStayInTheirArray: either lies at task+4"], "seconds": 60}
+{"name": "y37_next_element_forgotten", "verdict": "SURVIVED", "seconds": 1393}
+{"name": "y38_element_of_the_handle_forgotten", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_constant_task_laid_out_as_another_whose_handle_a_cast_leads_to_race.cpp 1/1 -> 0/1", "cpp_derived_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1", "cpp_numbered_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1"], "seconds": 25}
+{"name": "y39_picked_held_certain", "verdict": "SURVIVED", "seconds": 1393}
+{"name": "y40_fills_of_any_length_end_in_the_field", "verdict": "SURVIVED", "seconds": 1401}
+{"name": "y41_writes_in_an_array_taken_for_the_whole", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_global_task_whose_thread_walks_its_text_no_fp.c 0/0 -> 1/0", "data_race_pool_handed_to_its_thread_no_fp.c 0/0 -> 1/0"], "seconds": 49}
+{"name": "y42_whole_writes_taken_for_an_array", "verdict": "KILLED", "stage": "truth", "truth": ["back_in_helper.c 1/1 -> 0/1", "back_in_helper_walk.c 1/1 -> 0/1"], "seconds": 1375}
+{"name": "y43_elements_of_a_handed_pool_anywhere", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_count_its_thread_chooses_in_its_task_no_fp.c 0/0 -> 1/0", "data_race_global_task_whose_thread_walks_its_text_no_fp.c 0/0 -> 1/0", "data_race_pool_handed_to_its_thread_no_fp.c 0/0 -> 1/0"], "seconds": 39}
+{"name": "y44_elements_past_a_call_anywhere", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_pool_handed_to_its_thread_no_fp.c 0/0 -> 1/0"], "seconds": 49}
+{"name": "y45_address_of_an_element_anywhere", "verdict": "SURVIVED", "seconds": 1388}
+{"name": "y46_no_pointer_past_the_object", "verdict": "SURVIVED", "seconds": 1386}
+{"name": "y47_constants_written", "verdict": "SURVIVED", "seconds": 1382}
+{"name": "y60_parameter_kept_is_a_yes", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_started_by_a_function_whose_thread_prints_its_text_no_fp.cpp 0/0 -> 1/0", "data_race_task_whose_address_its_start_saves_no_fp.c 0/0 -> 1/0"], "seconds": 63}
+{"name": "y61_no_call_in_sight_is_a_no", "verdict": "SURVIVED", "seconds": 1388}
+{"name": "y62_visible_objects_as_static_ones", "verdict": "KILLED", "stage": "suite", "suite": ["main.c in a project 1/0 -> 0/0"], "seconds": 57}
+{"name": "y63_other_units_keep_nothing", "verdict": "KILLED", "stage": "truth", "truth": ["a.c in a project 1/1 -> 0/1", "a.c in a project 1/0 -> 0/0", "a.c in a project 1/1 -> 0/1"], "seconds": 1399}
+{"name": "y64_visible_objects_anywhere", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0", "cpp_visible_kept_task_whose_thread_fills_containers_no_fp.cpp 0/0 -> 1/0"], "seconds": 57}
+{"name": "y65_own_unit_keeps_for_others", "verdict": "KILLED", "stage": "truth", "truth": ["a.c in a project 0/0 -> 1/0", "a.c in a project 0/0 -> 1/0"], "seconds": 1382}
+{"name": "y66_pointers_of_other_units_forgotten", "verdict": "KILLED", "stage": "truth", "truth": ["a.c in a project 1/1 -> 0/1", "a.c in a project 1/1 -> 0/1", "a.c in a project 1/0 -> 0/0"], "seconds": 1391}
+{"name": "y67_pointers_of_other_units_anywhere", "verdict": "KILLED", "stage": "truth", "truth": ["a.c in a project 0/0 -> 1/0", "a.c in a project 0/0 -> 1/0", "a.c in a project 0/0 -> 1/0"], "seconds": 1402}
+{"name": "y68_other_units_arrays_forgotten", "verdict": "SURVIVED", "seconds": 1405}
+{"name": "y69_library_s_own_writes_told", "verdict": "SURVIVED", "seconds": 1405}
+{"name": "y70_program_s_code_run_by_the_library_untold", "verdict": "SURVIVED", "seconds": 1406}
+{"name": "y71_exceptions_are_any_object", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0"], "seconds": 57}

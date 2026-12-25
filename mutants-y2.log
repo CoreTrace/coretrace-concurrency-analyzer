@@ -1,0 +1,50 @@
+{'suite': 743, 'corpus': 1073, 'probes': 2708, 'truth': 1623} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 0
+27 mutants, 0 already judged
+y33_wider_than_the_walk_kept KILLED 
+    truth: 2: back_in_helper.c 1/1 -> 0/1; back_in_helper_walk.c 1/1 -> 0/1
+y34_before_an_element_kept KILLED 
+    unit: 1: testPlacesOfAPointerStayInTheirArray: a place before an element, and no other one, is out of the array
+y35_moves_forgotten KILLED 
+    suite: 1: data_race_global_task_whose_thread_walks_all_its_bytes_race.c 1/0 -> 0/0
+    unit: 1: testPlacesOfAPointerStayInTheirArray: moved lies at task+4
+y36_first_side_only KILLED 
+    suite: 1: data_race_handle_of_one_of_two_tasks_replaced_through_a_choice_race.c 1/1 -> 0/1
+    unit: 1: testPlacesOfAPointerStayInTheirArray: either lies at task+4
+y37_next_element_forgotten SURVIVED 
+y38_element_of_the_handle_forgotten KILLED 
+    suite: 3: cpp_constant_task_laid_out_as_another_whose_handle_a_cast_leads_to_race.cpp 1/1 -> 0/1; cpp_derived_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1; cpp_numbered_task_whose_handle_a_shared_pointer_leads_to_race.cpp 1/1 -> 0/1
+y39_picked_held_certain SURVIVED 
+y40_fills_of_any_length_end_in_the_field SURVIVED 
+y41_writes_in_an_array_taken_for_the_whole KILLED 
+    suite: 2: data_race_global_task_whose_thread_walks_its_text_no_fp.c 0/0 -> 1/0; data_race_pool_handed_to_its_thread_no_fp.c 0/0 -> 1/0
+y42_whole_writes_taken_for_an_array KILLED 
+    truth: 2: back_in_helper.c 1/1 -> 0/1; back_in_helper_walk.c 1/1 -> 0/1
+y43_elements_of_a_handed_pool_anywhere KILLED 
+    suite: 3: data_race_count_its_thread_chooses_in_its_task_no_fp.c 0/0 -> 1/0; data_race_global_task_whose_thread_walks_its_text_no_fp.c 0/0 -> 1/0; data_race_pool_handed_to_its_thread_no_fp.c 0/0 -> 1/0
+y44_elements_past_a_call_anywhere KILLED 
+    suite: 1: data_race_pool_handed_to_its_thread_no_fp.c 0/0 -> 1/0
+y45_address_of_an_element_anywhere SURVIVED 
+y46_no_pointer_past_the_object SURVIVED 
+y47_constants_written SURVIVED 
+y60_parameter_kept_is_a_yes KILLED 
+    suite: 2: cpp_task_started_by_a_function_whose_thread_prints_its_text_no_fp.cpp 0/0 -> 1/0; data_race_task_whose_address_its_start_saves_no_fp.c 0/0 -> 1/0
+y61_no_call_in_sight_is_a_no SURVIVED 
+y62_visible_objects_as_static_ones KILLED 
+    suite: 1: main.c in a project 1/0 -> 0/0
+y63_other_units_keep_nothing KILLED 
+    truth: 3: a.c in a project 1/1 -> 0/1; a.c in a project 1/0 -> 0/0; a.c in a project 1/1 -> 0/1
+y64_visible_objects_anywhere KILLED 
+    suite: 2: cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0; cpp_visible_kept_task_whose_thread_fills_containers_no_fp.cpp 0/0 -> 1/0
+y65_own_unit_keeps_for_others KILLED 
+    truth: 2: a.c in a project 0/0 -> 1/0; a.c in a project 0/0 -> 1/0
+y66_pointers_of_other_units_forgotten KILLED 
+    truth: 3: a.c in a project 1/1 -> 0/1; a.c in a project 1/1 -> 0/1; a.c in a project 1/0 -> 0/0
+y67_pointers_of_other_units_anywhere KILLED 
+    truth: 3: a.c in a project 0/0 -> 1/0; a.c in a project 0/0 -> 1/0; a.c in a project 0/0 -> 1/0
+y68_other_units_arrays_forgotten SURVIVED 
+y69_library_s_own_writes_told SURVIVED 
+y70_program_s_code_run_by_the_library_untold SURVIVED 
+y71_exceptions_are_any_object KILLED 
+    suite: 1: cpp_visible_kept_task_whose_thread_catches_and_sorts_no_fp.cpp 0/0 -> 1/0
+{'KILLED': 17, 'SURVIVED': 10}
+exit=0
