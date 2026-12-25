@@ -11,3 +11,12 @@ r12_initial_array_at_its_start KILLED
 r30_field_from_the_pointer_on KILLED 
     suite: 1: data_race_global_task_whose_thread_fills_its_fields_through_calls_no_fp.c 0/0 -> 1/0
     oracle: nothing
+r35_global_written_anywhere KILLED 
+    truth: 1: a.c in a project 0/0 -> 1/0
+r36_global_written_at_its_start SURVIVED 
+r39_locks_kept SURVIVED 
+r40_identifiers_kept KILLED 
+    suite: 1: data_race_local_task_known_to_a_static_pointer_joined_by_a_function_other_units_may_call_no_fp.c 0/0 -> 1/0
+w05_what_touches_no_memory_keeps SURVIVED 
+{'SURVIVED': 7, 'KILLED': 5}
+exit=0

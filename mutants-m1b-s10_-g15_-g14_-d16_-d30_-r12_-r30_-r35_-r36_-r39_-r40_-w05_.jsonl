@@ -5,3 +5,8 @@
 {"name": "d30_displaced_not_told_apart", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_handle_filled_twice_two_calls_down_then_joined_by_a_function_race.c 1/1 -> 0/1"], "seconds": 100}
 {"name": "r12_initial_array_at_its_start", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_static_task_beside_the_first_place_of_a_table_handed_no_fp.c 0/0 -> 1/0", "data_race_static_task_handed_from_the_second_place_of_a_table_race.c 1/0 -> 0/0"], "seconds": 112}
 {"name": "r30_field_from_the_pointer_on", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_global_task_whose_thread_fills_its_fields_through_calls_no_fp.c 0/0 -> 1/0"], "oracle": [], "seconds": 166}
+{"name": "r35_global_written_anywhere", "verdict": "KILLED", "stage": "truth", "truth": ["a.c in a project 0/0 -> 1/0"], "seconds": 2600}
+{"name": "r36_global_written_at_its_start", "verdict": "SURVIVED", "seconds": 2601}
+{"name": "r39_locks_kept", "verdict": "SURVIVED", "seconds": 2529}
+{"name": "r40_identifiers_kept", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_local_task_known_to_a_static_pointer_joined_by_a_function_other_units_may_call_no_fp.c 0/0 -> 1/0"], "seconds": 89}
+{"name": "w05_what_touches_no_memory_keeps", "verdict": "SURVIVED", "seconds": 2604}
