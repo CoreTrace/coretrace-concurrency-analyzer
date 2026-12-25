@@ -29,3 +29,5 @@
 {"name": "n51_functions_give_no_place", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_count_a_registry_leads_to_no_fp.cpp 0/0 -> 1/0"], "seconds": 101}
 {"name": "n52_static_pointers_give_no_place", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_count_a_named_holder_leads_to_no_fp.cpp 0/0 -> 1/0", "data_race_visible_task_whose_thread_calls_through_pointers_no_fp.c 0/0 -> 1/0"], "seconds": 96}
 {"name": "n53_parameters_of_another_call_skipped", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_task_whose_handle_a_function_choosing_twice_leads_to_race.c 1/1 -> 0/1"], "seconds": 94}
+{"name": "n54_static_pointers_changed_unseen", "verdict": "SURVIVED", "seconds": 2415}
+{"name": "n55_first_value_of_a_static_pointer_forgotten", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_locked_thread_calls_pointer_swapping_its_handle_race.c 1/0 -> 0/0", "data_race_locked_thread_sorts_with_comparator_read_from_memory_race.c 1/0 -> 0/0"], "seconds": 107}
