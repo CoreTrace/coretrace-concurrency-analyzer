@@ -1,0 +1,65 @@
+# The mutants of what changed since proto135: a function reached through a pointer, what the library runs for a future, what it
+# gives and shows, and variadic functions.
+CLA, THC = ('src/internal/analysis/' + f for f in ('concurrency_symbol_classifier.cpp', 'thread_completion_analysis.cpp'))
+POINTED = [
+ ('q01_other_units_set_nothing', THC, 'return function.hasLocalLinkage() ? callsInto(function)\n                                                  : std::optional<std::vector<CallInto>>{};', 'return callsInto(function);'),
+ ('q02_every_use_of_a_local_is_known', THC, '                                             : !llvm::isa<llvm::LoadInst>(use.getUser()))\n                        functions.push_back(nullptr);', '                                             : !llvm::isa<llvm::LoadInst>(use.getUser()))\n                        continue;'),
+ ('q03_no_bytes_copied_over_a_pointer', THC, '(!llvm::isa<llvm::IntrinsicInst>(call) ||\n                                                llvm::isa<llvm::MemIntrinsic>(call)) &&', '!llvm::isa<llvm::IntrinsicInst>(call) &&'),
+ ('q04_tables_hold_functions_only', THC, 'return function != nullptr ||\n                   llvm::isa<llvm::ConstantData, llvm::GlobalVariable>(constant);', 'return true;'),
+ ('q05_no_table_changes', THC, 'if (table == nullptr || !table->isConstant() ||\n                    !table->hasDefinitiveInitializer() ||', 'if (table == nullptr || !table->hasDefinitiveInitializer() ||'),
+ ('q06_numbers_name_code', THC, 'number != nullptr && llvm::isa<llvm::ConstantInt>(number->getOperand(0)))\n                    continue;', 'false)\n                    continue;'),
+ ('q07_no_address_made_a_number', THC, 'number != nullptr && llvm::isa<llvm::ConstantInt>(number->getOperand(0)))\n                    continue;', 'number != nullptr)\n                    continue;'),
+ ('q08_every_function_shows', THC, 'if (run != nullptr && !shows(*run))', 'if (false && !shows(*run))'),
+ ('q09_every_function_of_c_shows', THC, 'return isLibraryFunction(function) && operandsCalledBack(function).empty() &&\n                           classifier.classify(function) == CallKind::Unknown;', 'return true;'),
+ ('q10_no_function_of_c_calls_back', THC, 'return isLibraryFunction(function) && operandsCalledBack(function).empty() &&', 'return isLibraryFunction(function) &&'),
+ ('q11_no_function_of_c_starts_a_thread', THC, 'operandsCalledBack(function).empty() &&\n                           classifier.classify(function) == CallKind::Unknown;', 'operandsCalledBack(function).empty();'),
+ ('q12_writes_past_a_record_show', THC, 'return footprint.all.writesWholeObject ||\n                                                footprint.handedOn;', 'return footprint.handedOn;'),
+ ('q13_what_is_handed_on_shows', THC, 'return footprint.all.writesWholeObject ||\n                                                footprint.handedOn;', 'return footprint.all.writesWholeObject;'),
+ ('q14_no_function_shows', THC, 'if (run != nullptr && !shows(*run))', 'if (run != nullptr)'),
+ ('q15_only_local_functions_are_handed', THC, '{ return callsHere(function, footprints.classifier()); };', '{ return callsIntoLocal(function, footprints.classifier()); };'),
+ ('q16_no_other_unit_calls_the_creator', THC, 'return llvm::is_contained(runners, &function) ? callsIntoLocal(function, classifier)\n                                                              : callsHere(function, classifier);', 'return callsHere(function, classifier);'),
+ ('q17_only_names_are_called_back', THC, 'handed != nullptr ? !handed->isIntrinsic()\n                                      : ConcurrencySymbolClassifier::takesFunction(\n                                            call, call.getArgOperandNo(&argument)))', 'handed != nullptr && !handed->isIntrinsic())'),
+ ('q18_c_calls_back_names_only', THC, '                for (const unsigned position : operandsCalledBack(*callee))\n                    if (position < call.arg_size())\n                        add(*call.getArgOperand(position));', '                (void)callee;'),
+ ('q19_functions_are_objects', THC, '        std::erase_if(places, [](const RootedPlace& place)\n                      { return llvm::isa_and_nonnull<llvm::Function>(place.object); });\n', ''),
+ ('q21_a_function_handed_nothing_shows_less', THC, '                if (!handsPointer)\n                    return true;\n', ''),
+ ('q20_functions_are_unnamed', THC, 'if (llvm::isa<llvm::Function>(base) || llvm::isa<llvm::GlobalVariable>(base) ||', 'if (llvm::isa<llvm::GlobalVariable>(base) ||'),
+]
+FUTURE = [
+ ('q30_any_unit_sets_a_future', THC, 'return name.contains("EEcl") && !name.contains("__future_base") &&', 'return name.contains("EEcl") &&'),
+ ('q31_what_a_thread_is_to_run_starts_it', CLA, 'name.count("6thread") != name.count("6thread8_Invoker"))', 'name.contains("6thread"))'),
+ ('q32_joins_through_a_pointer_run_anything', THC, '            if (call.getFunction()->getName().starts_with("_ZSt13__invoke_implIvMSt6threadFvvE"))\n                return call.getFunction();\n', ''),
+]
+GIVEN = [
+ ('q40_nothing_shows_where_it_is_kept', THC, '                else\n                    unknown_ = unknown_ || goesElsewhere(pointer);\n', ''),
+ ('q41_what_waits_shows_nothing', THC, 'return found == nullptr || found->unknown();\n        }\n\n        const AddressHolders*', 'return found != nullptr && found->unknown();\n        }\n\n        const AddressHolders*'),
+ ('q42_every_result_leads_there', THC, 'take(call, ledToBy(typeGivenBack(callee)), at);', 'follow(call, at);'),
+ ('q43_every_parameter_leads_there', THC, 'take(parameter, ledToBy(typeOf(parameter)), at);', 'follow(parameter, at);'),
+ ('q44_handed_elsewhere_and_kept', THC, '                    unknown_ = unknown_ || runsCodeElsewhere(call, classifier_);\n                    if (handed.mayBeKept ||', '                    if (handed.mayBeKept ||'),
+ ('q45_its_memory_is_kept', THC, '                                       (handed.mayBeKept && !keepInOperands(call, operand, kept) &&\n                                        !isGivenByLibrary());', '                                       (handed.mayBeKept && !keepInOperands(call, operand, kept));'),
+ ('q46_numbers_given_lead_there', THC, 'if (!givesNumber(*classifier_.directCallee(call)))', 'if (true)'),
+ ('q47_bytes_cast_are_numbers', THC, 'return !function.getName().contains("bit_cast") &&', 'return'),
+ ('q48_any_class_lies_there', THC, 'return lies.ends_with(name);', 'return !name.empty() || lies.empty();'),
+ ('q49_any_size_lies_there', THC, 'std::max(size, bytes) - std::min(size, bytes) <', 'std::min(size, bytes) - std::min(size, bytes) <'),
+ ('q50_what_has_no_class_lies_nowhere', THC, '(names.empty() || lies.empty()', '(names.empty()'),
+ ('q51_names_of_types_hide_them', THC, '? withoutNames(named->getBaseType())', '? type'),
+ ('q57_bases_have_no_name', THC, '(part->getTag() == llvm::dwarf::DW_TAG_inheritance ||', '('),
+ ('q58_every_base_starts_there', THC, '!part->isStaticMember() && part->getOffsetInBits() == 0 &&', '!part->isStaticMember() &&'),
+ ('q59_classes_only_declared_are_told', THC, ': record->isForwardDecl() ? ""', ': record == nullptr ? ""'),
+ ('q66_fields_with_no_name_may_be_any', THC, 'const bool unnamed = field && record == type && record->getName().empty();', 'const bool unnamed = false;'),
+ ('q63_numbers_end_no_class', THC, 'if (const llvm::StringRef numbered = name.rtrim("0123456789");\n                    numbered.ends_with("."))\n                    name = numbered.drop_back();', 'name = name.rtrim("0123456789");\n                name.consume_back(".");'),
+ ('q64_every_padding_tells_a_class', THC, '(&one == &record || layout_.getTypeAllocSize(&lies) < pointerBytes());', '&one == &record;'),
+ ('q65_bases_are_one_field', THC, '                        addStarts(*inner, at, starts);', '                        starts.insert(at);'),
+ ('q67_a_class_has_fewer_fields', THC, 'return startIn(record, type) && startIn(type, record) &&', 'return startIn(record, type) &&'),
+ ('q68_a_class_has_more_fields', THC, 'return startIn(record, type) && startIn(type, record) &&', 'return startIn(type, record) &&'),
+ ('q52_past_what_a_call_gives_lost', THC, 'giving != nullptr && callsStandardLibrary(*giving, classifier_))\n                {\n                    keepInLibrary(', 'false && callsStandardLibrary(*giving, classifier_))\n                {\n                    keepInLibrary('),
+ ('q53_what_a_call_gives_is_unnamed', THC, 'if (place.object == nullptr &&\n                            !llvm::isa_and_nonnull<llvm::CallBase>(place.through))', 'if (place.object == nullptr)'),
+ ('q54_destructors_at_exit_put_it', THC, '                                     !registersDestructor(*call) &&\n', ''),
+ ('q55_every_function_gives_to_the_library', THC, '                            !returnsWhatItIsHanded(function) &&\n', ''),
+ ('q56_short_reads_beyond_give_it', THC, 'if (bytes.has_value() && *bytes < pointerBytes())\n                    return addresses;', ''),
+]
+VARIADIC = [
+ ('q60_variadic_functions_keep_it', THC, 'if (runs == nullptr || runs->isDeclaration() || runs->isInterposable())\n', 'if (runs == nullptr || runs->isDeclaration() || runs->isInterposable() || runs->isVarArg())\n'),
+ ('q61_values_after_the_names_forgotten', THC, 'return {.mayBeKept = !runs->isVarArg() ||', 'return {.mayBeKept = false && !runs->isVarArg() ||'),
+ ('q62_values_after_the_names_kept', THC, 'return {.mayBeKept = !runs->isVarArg() ||', 'return {.mayBeKept = true ||'),
+]
+LISTS = {'pointed': POINTED, 'future': FUTURE, 'given': GIVEN, 'variadic': VARIADIC}
