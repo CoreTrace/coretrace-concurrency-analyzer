@@ -1,0 +1,8 @@
+{'suite': 743, 'corpus': 1073, 'probes': 2708, 'truth': 2762} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 0
+25 mutants, 0 already judged
+p01_replaced_packs_unread KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: iterators over numbers and references to some lead to numbers, not those to tasks or to pairs / call 24 hands v v, expected v -
+    oracle: nothing
+p02_packs_of_aliases_unread KILLED 
+    unit: 1: testWhatTheStandardLibraryTakesIsToldByItsTypes: call 25 hands v v, expected m c
+    oracle: nothing

@@ -1,0 +1,2 @@
+{"name": "p01_replaced_packs_unread", "verdict": "KILLED", "stage": "unit", "unit": ["testWhatTheStandardLibraryTakesIsToldByItsTypes: iterators over numbers and references to some lead to numbers, not those to tasks or to pairs / call 24 hands v v, expected v -"], "oracle": [], "seconds": 173}
+{"name": "p02_packs_of_aliases_unread", "verdict": "KILLED", "stage": "unit", "unit": ["testWhatTheStandardLibraryTakesIsToldByItsTypes: call 25 hands v v, expected m c"], "oracle": [], "seconds": 176}
