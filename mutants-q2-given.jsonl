@@ -1,0 +1,1 @@
+{"name": "q40_nothing_shows_where_it_is_kept", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_address_a_reference_into_a_list_shows_race.cpp 1/0 -> 0/0"], "seconds": 96}

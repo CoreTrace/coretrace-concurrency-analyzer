@@ -1,0 +1,4 @@
+{'suite': 743, 'corpus': 1073, 'probes': 2708, 'truth': 3608} inputs, 166 of the suite in a project too, 0 missing; errors in the base: 0
+26 mutants, 0 already judged
+q40_nothing_shows_where_it_is_kept KILLED 
+    suite: 1: cpp_task_whose_address_a_reference_into_a_list_shows_race.cpp 1/0 -> 0/0
