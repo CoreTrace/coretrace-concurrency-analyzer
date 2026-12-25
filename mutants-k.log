@@ -40,3 +40,11 @@ k30_consts_change_a_local KILLED
     suite: 3: cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0; cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0; cpp_task_whose_count_a_listed_holder_leads_to_no_fp.cpp 0/0 -> 1/0
 k31_calls_leave_a_local_alone KILLED 
     suite: 1: data_race_task_whose_handle_a_printed_address_leads_to_race.c 1/1 -> 0/1
+k32_what_comes_back_forgotten KILLED 
+    truth: 3: base_of_task-thread.cpp 1/0 -> 0/0; direct_method-task-count.cpp 1/0 -> 0/0; library_method-copy-task-count.cpp 1/0 -> 0/0
+k40_records_by_value_hold_addresses SURVIVED 
+k44_nothing_kept_out_of_sight SURVIVED 
+k45_pointers_stay_in_place KILLED 
+    suite: 1: cpp_task_whose_count_a_list_of_nodes_leads_to_no_fp.cpp 0/0 -> 1/0
+k46_an_array_is_no_range KILLED 
+    truth: 2: pool_by_reference-count.cpp 1/0 -> 0/0; pool_of_bytes-count.cpp 1/0 -> 0/0

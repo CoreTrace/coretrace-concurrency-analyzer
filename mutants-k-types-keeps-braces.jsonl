@@ -15,3 +15,8 @@
 {"name": "k23_function_pointers_are_records", "verdict": "KILLED", "stage": "unit", "unit": ["testWhatTheStandardLibraryTakesIsToldByItsTypes: call 2 hands Vr Vr r, expected Vr Vr - / call 3 hands Vr Vr r, expected Vr Vr -"], "seconds": 75}
 {"name": "k30_consts_change_a_local", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_listed_task_whose_thread_goes_through_the_list_no_fp.cpp 0/0 -> 1/0", "cpp_listed_task_whose_thread_works_on_its_own_no_fp.cpp 0/0 -> 1/0", "cpp_task_whose_count_a_listed_holder_leads_to_no_fp.cpp 0/0 -> 1/0"], "seconds": 40}
 {"name": "k31_calls_leave_a_local_alone", "verdict": "KILLED", "stage": "suite", "suite": ["data_race_task_whose_handle_a_printed_address_leads_to_race.c 1/1 -> 0/1"], "seconds": 89}
+{"name": "k32_what_comes_back_forgotten", "verdict": "KILLED", "stage": "truth", "truth": ["base_of_task-thread.cpp 1/0 -> 0/0", "direct_method-task-count.cpp 1/0 -> 0/0", "library_method-copy-task-count.cpp 1/0 -> 0/0"], "seconds": 1878}
+{"name": "k40_records_by_value_hold_addresses", "verdict": "SURVIVED", "seconds": 2462}
+{"name": "k44_nothing_kept_out_of_sight", "verdict": "SURVIVED", "seconds": 2468}
+{"name": "k45_pointers_stay_in_place", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_count_a_list_of_nodes_leads_to_no_fp.cpp 0/0 -> 1/0"], "seconds": 89}
+{"name": "k46_an_array_is_no_range", "verdict": "KILLED", "stage": "truth", "truth": ["pool_by_reference-count.cpp 1/0 -> 0/0", "pool_of_bytes-count.cpp 1/0 -> 0/0"], "seconds": 2509}
