@@ -3,3 +3,8 @@
 {"name": "q42_every_result_leads_there", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_count_an_array_of_slots_leads_to_no_fp.cpp 0/0 -> 1/0", "cpp_task_whose_count_an_atomic_of_the_library_leads_to_no_fp.cpp 0/0 -> 1/0"], "seconds": 89}
 {"name": "q43_every_parameter_leads_there", "verdict": "KILLED", "stage": "truth", "truth": ["state_slots-count.cpp 0/0 -> 1/0"], "seconds": 3534}
 {"name": "q44_handed_elsewhere_and_kept", "verdict": "KILLED", "stage": "truth", "truth": ["called-int.cpp 1/0 -> 0/0", "called-long.cpp 1/0 -> 0/0", "invoked-int.cpp 1/0 -> 0/0"], "seconds": 1808}
+{"name": "q45_its_memory_is_kept", "verdict": "SURVIVED", "seconds": 3538}
+{"name": "q46_numbers_given_lead_there", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_count_an_atomic_of_the_library_leads_to_no_fp.cpp 0/0 -> 1/0"], "seconds": 100}
+{"name": "q47_bytes_cast_are_numbers", "verdict": "SURVIVED", "seconds": 3497}
+{"name": "q48_any_class_lies_there", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_count_an_array_of_slots_leads_to_no_fp.cpp 0/0 -> 1/0", "cpp_task_whose_count_an_atomic_of_the_library_leads_to_no_fp.cpp 0/0 -> 1/0"], "seconds": 96}
+{"name": "q49_any_size_lies_there", "verdict": "KILLED", "stage": "suite", "suite": ["cpp_task_whose_count_an_array_of_slots_leads_to_no_fp.cpp 0/0 -> 1/0", "cpp_task_whose_count_an_atomic_of_the_library_leads_to_no_fp.cpp 0/0 -> 1/0"], "seconds": 97}
